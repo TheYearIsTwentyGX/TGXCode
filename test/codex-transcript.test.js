@@ -173,7 +173,10 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
     assert.strictEqual(m.titleSource, 'prompt');
 
     assert.strictEqual(reader.scanMeta(fixture('plan')).permissionMode, 'plan');
-    assert.strictEqual(reader.scanMeta(fixture('plain')).permissionMode, 'manual', 'untrusted');
+    // Each recorded in a mode of ours, by the adapter's own settings (record.js).
+    assert.strictEqual(reader.scanMeta(fixture('plain')).permissionMode, 'auto', 'on-request, auto_review');
+    assert.strictEqual(reader.scanMeta(fixture('command-approval')).permissionMode, 'manual', 'untrusted');
+    assert.strictEqual(reader.scanMeta(fixture('interrupt')).permissionMode, 'dontAsk', 'never, workspace-write');
     assert.strictEqual(reader.scanMeta(fixture('fork.1')).forkedFrom, '01a218f9-8893-7253-a2ab-8922b522cc48');
     assert.strictEqual(reader.scanMeta(path.join(TMP, 'missing.jsonl')), null);
     ok('scanMeta reads the row off session_meta, turn_context and the person\'s own messages');

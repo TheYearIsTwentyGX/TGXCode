@@ -20,7 +20,9 @@ const { randomUUID } = require('crypto');
 
 const FIX = path.join(__dirname, 'fixtures', 'codex');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-hooks-'));
-const THREAD = '01a218f8-f9d0-7ea3-857e-f3b0b8756bbc';          // plain's
+// The thread plain.ndjson's `thread/start` minted.
+const THREAD = fs.readFileSync(path.join(FIX, 'plain.ndjson'), 'utf8').split('\n').filter(Boolean)
+    .map(l => JSON.parse(l).msg).find(m => m.result && m.result.thread).result.thread.id;
 const SESSIONS = path.join(root, 'codex', 'sessions');
 const walker = path.join(root, 'codex-walker.js');
 

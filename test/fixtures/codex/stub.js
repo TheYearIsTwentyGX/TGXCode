@@ -21,9 +21,38 @@
 // Timing is not replayed. Order is, and order is what a client depends on; a
 // test that needed the gaps would be testing the network.
 //
-// A mismatch is logged and the walk carries on, so a test sees every divergence
-// rather than the first. When the fixture runs out the stub stays up until stdin
-// ends, as the real server does, and logs anything else it is sent as `extra`.
+// A mismatch is logged, so a test sees every divergence rather than the first,
+// and the walk recovers without ever answering one request with the reply
+// recorded for another (that is what made a Codex create on a stub-backed dev
+// bridge time out: `thread/start` got plain.ndjson's `model/list` reply, with no
+// thread in it, and the bridge waited thirty seconds for an id):
+//
+//   - a message the recording has further on is skipped forward to, and the
+//     lines in between, which answer what was skipped, are dropped;
+//   - a request it never made is answered `-32601`, and the walk stays put;
+//   - anything else it never made is dropped, and the walk stays put.
+//
+// So one fixture serves every app-server a bridge starts, each a fresh stub: the
+// session's own, which walks it in order, and the short-lived ones that only ask
+// `model/list` or `account/rateLimits/read`, which skip to those. plain.ndjson is
+// recorded for that (record.js, `plain`). When the fixture runs out the stub
+// stays up until stdin ends, as the real server does, and logs anything else it
+// is sent as `extra` (a request among them answered `-32601`).
+//
+// A dev bridge on it, with nothing of Codex's touched:
+//
+//   printf '#!%s\nrequire("%s");\n' "$(command -v node)" "$PWD/test/fixtures/codex/stub.js" > /tmp/codex
+//   chmod +x /tmp/codex
+//   TGXCODE_CODEX_BIN=/tmp/codex FAKE_CODEX_FIXTURE=$PWD/test/fixtures/codex/plain.ndjson \
+//     CODEX_HOME=$(mktemp -d) npm run dev:headless
+//
+// A Codex create there answers with plain's thread at once, and its first turn
+// says "pong". Two limits, both of a replay: every Codex session on that bridge
+// mints the same recorded thread id, so it holds one at a time (a best-of-N group
+// with two Codex attempts loses one as "did not start"), and there is no
+// rollout, so the session is in the runner and not in the rail's index. A second
+// message to it is refused `-32601`; test/fixtures/codex/walker.js is the
+// replay that keeps going.
 
 const fs = require('fs');
 const readline = require('readline');
@@ -63,13 +92,30 @@ function kind(m) {
     return 'response:' + (m.error ? 'error' : 'result');
 }
 
+/** Is the client's `m` what the recorded `want` was? Answers must name the same server request. */
+function same(m, want) {
+    return kind(m) === kind(want) && (typeof want.method === 'string' || m.id === want.id);
+}
+
+/** Nothing recorded to answer `m` with: a request gets "method not found", as Codex says it. */
+function refuse(m) {
+    if (typeof m.method !== 'string' || m.id === undefined) return;
+    process.stdout.write(JSON.stringify({ id: m.id,
+        error: { code: -32601, message: `not in this recording: ${m.method}` } }) + '\n');
+}
+
 function onClient(m) {
     log({ got: m });
-    if (!waiting) { log({ extra: m }); return; }
-    const want = waiting.msg;
-    const ok = kind(m) === kind(want)
-        && (typeof want.method === 'string' || m.id === want.id);
-    if (!ok) log({ mismatch: { at, want: kind(want), wantId: want.id, got: kind(m), gotId: m.id } });
+    if (!waiting) { log({ extra: m }); refuse(m); return; }
+    let want = waiting.msg;
+    if (!same(m, want)) {
+        const j = entries.findIndex((e, i) => i > at && e.dir === 'send' && same(m, e.msg));
+        log({ mismatch: { at, want: kind(want), wantId: want.id, got: kind(m), gotId: m.id,
+            ...(j > 0 ? { skippedTo: j } : {}) } });
+        if (j < 0) { refuse(m); return; }
+        at = j;
+        want = entries[at].msg;
+    }
     if (typeof want.method === 'string' && want.id !== undefined && m.id !== undefined) {
         idMap.set(want.id, m.id);
     }

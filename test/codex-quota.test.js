@@ -155,8 +155,10 @@ function fixture(name, pairs) {
         const limits = recv.find(m => m.method === 'account/rateLimits/updated');
         const a = new CodexAdapter({ rpc: async () => ({}) });
         a.threadId = usage.params.threadId;
+        // The last request's total against the model's window, as recorded.
+        const { last, modelContextWindow } = usage.params.tokenUsage;
         assert.deepStrictEqual(a.read(usage),
-            [{ type: 'context', context: { usedTokens: 14950, windowTokens: 258400 } }]);
+            [{ type: 'context', context: { usedTokens: last.totalTokens, windowTokens: modelContextWindow } }]);
         assert.deepStrictEqual(a.read({ ...usage, params: { ...usage.params, threadId: 'a-subagent' } }), [],
             'a child thread\'s window is not this conversation\'s');
         assert.deepStrictEqual(a.read(limits), [{ type: 'limits', limits: limits.params.rateLimits }]);
@@ -175,8 +177,13 @@ function fixture(name, pairs) {
     }
 
     // --- context use from the rollout -------------------------------------------------------------
-    assert.deepStrictEqual(scanMeta(path.join(FIXTURES, 'plain.rollout.jsonl')).context,
-        { usedTokens: 14950, windowTokens: 258400 });
+    {
+        // What the live process said last, the transcript says too.
+        const usage = lines('plain.ndjson').map(e => e.msg)
+            .filter(m => m.method === 'thread/tokenUsage/updated').pop().params.tokenUsage;
+        assert.deepStrictEqual(scanMeta(path.join(FIXTURES, 'plain.rollout.jsonl')).context,
+            { usedTokens: usage.last.totalTokens, windowTokens: usage.modelContextWindow });
+    }
     ok('a session with no process reads it from the transcript');
 
     // --- the version ------------------------------------------------------------------------------

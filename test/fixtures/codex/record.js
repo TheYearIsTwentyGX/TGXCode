@@ -21,10 +21,27 @@
 // is how the signed-out fixtures were recorded without touching ~/.codex; the
 // signed-in ones need the home that `codex login` wrote to.
 //
+// **A conversation opens the way the bridge opens one.** `r.session()` runs the
+// real adapter's handshake (bridge/runtimes/codex/process.js) over the recorder's
+// connection, and `r.sessionTurn()` sends the adapter's own `turn/start`, so the
+// first `send` lines of a recording are exactly what a Codex session sends today:
+// initialize, initialized, account/read, then thread/start carrying the thread
+// config (our MCP server among it). That is what lets stub.js stand in for
+// `codex` behind a whole bridge, and test/codex-stub.test.js fails when the
+// adapter's handshake moves and plain.ndjson has not been re-recorded. A scenario
+// that needs a request the bridge makes elsewhere (`model/list`, the quota's
+// `account/rateLimits/read`) makes it after the turn, never inside the handshake.
+//
+// The MCP server in that config is bridge/mcp.js on TGXCODE_PORT. Record with a
+// dev bridge of your own on that port (and its XDG_DATA_HOME, for the token), or
+// the recording shows the server failing to reach a bridge, which no user sees.
+//
 // The repo is public, so what is written is scrubbed: $HOME becomes /home/user,
-// and an email, a ChatGPT user or account id, and anything that looks like a
-// bearer token become placeholders. Look at a new recording before committing
-// it anyway — the scrub only knows the shapes it was written for.
+// this checkout /home/user/tgxcode, a scratch XDG directory /tmp/xdg, the Codex
+// home /home/user/.codex, and an email, a ChatGPT user or account id, and
+// anything that looks like a bearer token become placeholders. Look at a new
+// recording before committing it anyway — the scrub only knows the shapes it
+// was written for.
 
 const fs = require('fs');
 const os = require('os');
@@ -33,6 +50,7 @@ const zlib = require('zlib');
 
 const { spawnAppServer, initialize } = require('../../../bridge/codex/client');
 const { RpcError } = require('../../../bridge/codex/rpc');
+const { CodexAdapter } = require('../../../bridge/runtimes/codex/process');
 
 const HERE = __dirname;
 
@@ -42,6 +60,8 @@ const scrubbers = [];
 function addSecret(value, placeholder) {
     if (typeof value === 'string' && value.length >= 6) scrubbers.push([value, placeholder]);
 }
+addSecret(path.resolve(__dirname, '..', '..', '..'), '/home/user/tgxcode');
+for (const k of ['XDG_DATA_HOME', 'XDG_CACHE_HOME']) addSecret(process.env[k], `/tmp/xdg/${k.slice(4, -5).toLowerCase()}`);
 addSecret(os.homedir(), '/home/user');
 
 // The login name turns up in `ls -l` output a turn ran, at any length.
@@ -50,7 +70,9 @@ const LOGIN_RE = new RegExp(`\\b${LOGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\
 
 function scrub(text) {
     let out = text;
-    for (const [v, p] of scrubbers) out = out.split(v).join(p);
+    // Longest first, so a path inside $HOME (this checkout, a scratch --home) goes
+    // whole rather than as $HOME and a tail.
+    for (const [v, p] of [...scrubbers].sort((a, b) => b[0].length - a[0].length)) out = out.split(v).join(p);
     return out
         .replace(LOGIN_RE, 'user')
         .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, 'user@example.com')
@@ -101,6 +123,8 @@ class Recording {
         const env = { ...process.env };
         if (home) env.CODEX_HOME = home;
         this.codexHome = home || process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+        // A scratch home (`--home`) is named in replies and rollouts; say ~/.codex.
+        addSecret(path.resolve(this.codexHome), '/home/user/.codex');
         try {
             const codexHome = this.codexHome;
             addSecret(fs.readFileSync(path.join(codexHome, 'installation_id'), 'utf8').trim(),
@@ -169,6 +193,46 @@ class Recording {
         const r = await this.rpc.request('account/read', { refreshToken: false });
         learnAccount(r);
         return r;
+    }
+
+    /**
+     * The bridge's own handshake, by the adapter that makes it, for a new
+     * session in `mode`. Resolves with the thread its `thread/start` minted.
+     */
+    async session({ permissionMode = 'auto' } = {}) {
+        let reply = null;
+        this.adapter = new CodexAdapter({
+            rpc: async (method, params) => {
+                const result = await this.rpc.request(method, params);
+                if (method === 'account/read') learnAccount(result);
+                if (method === 'thread/start') reply = result;
+                return result;
+            },
+            notify: (o) => this.rpc.notify(o.method, o.params),
+        });
+        await this.adapter.handshake({ cwd: this.cwd, isNew: true, permissionMode });
+        this.adapter.threadId = reply.thread.id;
+        this.adapter.model = reply.model;
+        return { ...reply.thread, model: reply.model };
+    }
+
+    /**
+     * The adapter's `turn/start` for `text`, sent. Resolves with the turn/start
+     * reply and a promise of its turn/completed params.
+     */
+    async sessionTurnStart(text) {
+        const line = this.adapter.turn({ uuid: `fixture-${Date.now()}`, text }, { handOver: false });
+        const tid = this.adapter.threadId;
+        const done = this.waitFor('turn/completed', (p) => p.threadId === tid);
+        const started = await this.rpc.request(line.method, line.params);
+        this.adapter.turnId = started.turn && started.turn.id;
+        return { started, done };
+    }
+
+    /** As sessionTurnStart, and wait for the turn to end. */
+    async sessionTurn(text) {
+        const { done } = await this.sessionTurnStart(text);
+        return done;
     }
 
     async startThread(extra = {}) {
@@ -267,22 +331,24 @@ const SCENARIOS = {
         await r.turn(t.id, 'Reply with the single word: pong');
     },
 
+    /**
+     * A new session's whole life as the bridge drives it: the handshake, one
+     * turn. Then the two requests the bridge's short-lived app-servers make
+     * (bridge/codex/models.js, quota.js), so a stub standing in for `codex`
+     * behind a bridge has their answers too.
+     */
     async plain(r) {
-        await r.init();
-        await r.account();
+        await r.session();
+        await r.sessionTurn('Reply with the single word: pong. Do not run any commands.');
         await r.rpc.request('model/list', {});
         await r.rpc.request('account/rateLimits/read', {}).catch(e => e);
-        const t = await r.startThread();
-        await r.turn(t.id, 'Reply with the single word: pong. Do not run any commands.');
     },
 
+    /** In `manual` (untrusted, read-only), where a command asks. */
     async 'command-approval'(r) {
-        await r.init();
-        await r.account();
         r.rpc.handle('item/commandExecution/requestApproval', () => ({ decision: 'accept' }));
-        const t = await r.startThread(ASK);
-        await r.turn(t.id, 'Use the shell to run exactly this command: touch made-by-codex.txt',
-            ASK);
+        await r.session({ permissionMode: 'manual' });
+        await r.sessionTurn('Use the shell to run exactly this command: touch made-by-codex.txt');
     },
 
     async 'file-change-approval'(r) {
@@ -300,18 +366,14 @@ const SCENARIOS = {
             + 'add a second line that says "second line". Make no other changes.', ASK);
     },
 
+    /** A stop while a command runs, in `dontAsk` (never asks, workspace-write). */
     async interrupt(r) {
-        await r.init();
-        await r.account();
-        const free = { approvalPolicy: 'never', sandboxPolicy: { type: 'workspaceWrite' } };
-        const t = await r.startThread(free);
-        const started = r.waitFor('item/started',
+        await r.session({ permissionMode: 'dontAsk' });
+        const running = r.waitFor('item/started',
             (p) => p.item && p.item.type === 'commandExecution');
-        const done = r.waitFor('turn/completed', (p) => p.threadId === t.id);
-        const turn = await r.rpc.request('turn/start', { threadId: t.id,
-            input: [{ type: 'text', text: 'Use the shell to run exactly: sleep 60' }], ...free });
-        await started;
-        await r.rpc.request('turn/interrupt', { threadId: t.id, turnId: turn.turn.id });
+        const { done } = await r.sessionTurnStart('Use the shell to run exactly: sleep 60');
+        await running;
+        await r.adapter.interrupt();
         await done;
     },
 
