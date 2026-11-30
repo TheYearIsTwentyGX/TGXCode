@@ -31,6 +31,12 @@
 //     is the difference between "no files changed" and the truth, and it is why
 //     rows carry which agent made them: clicking one has to open that agent's
 //     pane rather than hunting for a tool call the conversation never had.
+//   * **Since your last message.** `scope: 'turn'` keeps only the edits made
+//     after the latest message that started a turn. The conversation's own edits
+//     are placed by transcript *order*, never by timestamp: an edit and the message
+//     before it can share a second, and an order cannot tie. A subagent's
+//     transcript has no order in common with the conversation's, so its edits are
+//     placed by time, which is the only thing the two files share.
 
 const path = require('path');
 
@@ -60,13 +66,22 @@ const CACHE_SESSIONS = 8;
  * agent, and both only advance past complete lines.
  *
  * @type {Map<string, {main: Holder, agents: Map<string, Holder>}>}
- * @typedef {{offset: number, files: Map<string, any>, pending: Map<string, any>, done: Set<string>}} Holder
+ * @typedef {{offset: number, files: Map<string, any>, pending: Map<string, any>, done: Set<string>,
+ *            turn: Turn}} Holder
+ * @typedef {{n: number, since: {id: string, ts: string|null}|null}} Turn
+ *   How many messages have started a turn so far, and the latest of them. An edit
+ *   made in the conversation carries the `n` it was made under.
  */
 const cache = new Map();
 
 const holder = () => ({
     offset: 0, files: new Map(), pending: new Map(), done: new Set(),
+    turn: { n: 0, since: null },
 });
+
+// The events that start a turn: a message you sent, and a message an orchestrator
+// sent its worker. The same moments the turn rail marks (bridge/turn-index.js).
+const TURN_KINDS = new Set(['user', 'orchestrator-message']);
 
 function stateOf(sessionId) {
     let entry = cache.get(sessionId);
@@ -147,14 +162,18 @@ function pathOf(ev) {
  *
  * @param {Array} events render events, from `buildEvents`
  * @param {{into?: Map<string, any>, pending?: Map<string, any>, done?: Set<string>,
- *          agent?: {toolUseId, agentType, description}, runtime?: string}} opts
+ *          agent?: {toolUseId, agentType, description}, runtime?: string, turn?: Turn}} opts
  *   `runtime` picks whose tool names count as edits; Claude's when absent.
+ *   `turn` is advanced by every message that starts a turn, and each edit records
+ *   the turn it was *called* in — a result that lands after the next message
+ *   still belongs to the turn that asked for it.
  */
 function fromEvents(events, {
     into = new Map(), pending = new Map(), done = new Set(), agent = null, runtime = null,
+    turn = { n: 0, since: null },
 } = {}) {
     const edits = runtime ? runtimes.toolsOf(runtime).edits : EDIT_TOOLS;
-    const add = (file, id, ts, added, deleted) => {
+    const add = (file, id, ts, added, deleted, n) => {
         let row = into.get(file);
         if (!row) {
             row = { path: file, added: 0, deleted: 0, edits: [] };
@@ -162,9 +181,9 @@ function fromEvents(events, {
         }
         row.added += added;
         row.deleted += deleted;
-        row.edits.push({ toolId: id, ts, added, deleted, agent });
+        row.edits.push({ toolId: id, ts, added, deleted, agent, turn: n });
     };
-    const record = (ev) => {
+    const record = (ev, n) => {
         // A patch over several files: one row per file, counted off its own diff.
         const many = ev.input && Array.isArray(ev.input.changes) ? ev.input.changes : null;
         if (many) {
@@ -173,7 +192,7 @@ function fromEvents(events, {
             for (const c of many) {
                 if (!c || !c.path) continue;
                 const { added, deleted } = countDiff(c.diff);
-                add(c.movePath || c.path, ev.id, ev.resultTs || ev.ts || null, added, deleted);
+                add(c.movePath || c.path, ev.id, ev.resultTs || ev.ts || null, added, deleted, n);
             }
             return;
         }
@@ -183,15 +202,20 @@ function fromEvents(events, {
         done.add(ev.id);
 
         const { added, deleted } = countEdit(ev);
-        add(file, ev.id, ev.resultTs || ev.ts || null, added, deleted);
+        add(file, ev.id, ev.resultTs || ev.ts || null, added, deleted, n);
     };
 
     for (const ev of events || []) {
+        if (TURN_KINDS.has(ev.kind)) {
+            turn.n++;
+            turn.since = { id: ev.id, ts: ev.ts || null };
+            continue;
+        }
         if (ev.kind === 'tool-result') {
             const call = pending.get(ev.toolId);
             if (!call) continue;
             pending.delete(ev.toolId);
-            if (ev.status === 'ok') record({ ...call, ...ev, id: call.id });
+            if (ev.status === 'ok') record({ ...call, ...ev, id: call.id }, call.turnN);
             continue;
         }
         if (ev.kind !== 'tool' || !edits.has(ev.name)) continue;
@@ -199,8 +223,8 @@ function fromEvents(events, {
         // A call that failed changed nothing, and a call still running has not
         // changed anything yet. Either would otherwise land as a 0/0 row that
         // the panel counts as a changed file.
-        if (ev.status === 'ok') record(ev);
-        else if (ev.status === 'pending') pending.set(ev.id, ev);
+        if (ev.status === 'ok') record(ev, turn.n);
+        else if (ev.status === 'pending') pending.set(ev.id, { ...ev, turnN: turn.n });
     }
     return into;
 }
@@ -244,6 +268,10 @@ function summarize(byPath, { root = null } = {}) {
             firstTs: first ? first.ts : null,
             lastTs: edits.length ? edits[edits.length - 1].ts : null,
             toolId: mine ? mine.toolId : null,
+            // Every edit this conversation made to the file, in order — what a
+            // client needs to draw exactly these edits and no others. A subagent's
+            // are not here: they are in its transcript, not this one.
+            toolIds: [...new Set(edits.filter(e => !e.agent).map(e => e.toolId))],
             // Only when nothing in this conversation touched the file, so that a
             // file both worked on jumps to the transcript rather than sideways.
             agent: mine ? null : (first && first.agent) || null,
@@ -252,6 +280,40 @@ function summarize(byPath, { root = null } = {}) {
     // Most recently touched first: the panel sits beside a live transcript, and
     // the file being worked on now is the one you are looking for.
     out.sort((a, b) => (Date.parse(b.lastTs) || 0) - (Date.parse(a.lastTs) || 0));
+    return out;
+}
+
+/**
+ * Only the edits made since the latest message that started a turn.
+ *
+ * The conversation's own edits are kept when they were called in the current
+ * turn (`turn === current`), so an edit stamped in the same millisecond as the
+ * message still lands on the right side of it. A subagent's carry no turn, and
+ * are kept when made at or after the message's time — the one clock the two
+ * transcripts share. With no message at all there is no boundary, and every
+ * edit is kept.
+ *
+ * @param {Map<string, any>} byPath the merged accumulator
+ * @param {Turn} turn the conversation's
+ * @returns {Map<string, any>} a new accumulator; rows left with no edit are dropped
+ */
+function sinceTurn(byPath, turn) {
+    if (!turn || !turn.since) return byPath;
+    const at = Date.parse(turn.since.ts);
+    const keep = (e) => (e.agent
+        ? !Number.isFinite(at) || (Date.parse(e.ts) || 0) >= at
+        : e.turn === turn.n);
+    const out = new Map();
+    for (const [file, row] of byPath) {
+        const edits = row.edits.filter(keep);
+        if (!edits.length) continue;
+        out.set(file, {
+            ...row,
+            edits,
+            added: edits.reduce((n, e) => n + e.added, 0),
+            deleted: edits.reduce((n, e) => n + e.deleted, 0),
+        });
+    }
     return out;
 }
 
@@ -335,9 +397,10 @@ function fromTranscript(index, sessionId) {
         pending: state.main.pending,
         done: state.main.done,
         runtime,
+        turn: state.main.turn,
     });
     state.main.offset = delta.offset;
-    return state.main.files;
+    return state.main;
 }
 
 /** Drop what is remembered about a session — it was deleted, or forked away. */
@@ -350,29 +413,35 @@ function forget(sessionId) {
  *
  * @param {import('./sessions').SessionIndex} index
  * @param {string} sessionId
- * @param {{sessionDir: string|null, root?: string|null}} opts
+ * @param {{sessionDir: string|null, root?: string|null, scope?: 'session'|'turn'}} opts
  * @returns {{files: Array, agents: {total:number, edited:number}, added:number,
- *            deleted:number}|null} null when there is no such session
+ *            deleted:number, scope: string, since: {id, ts}|null}|null}
+ *   null when there is no such session
  */
-function forSession(index, sessionId, { sessionDir, root = null }) {
+function forSession(index, sessionId, { sessionDir, root = null, scope = 'session' }) {
     const mine = fromTranscript(index, sessionId);
     if (!mine) return null;
 
     // A copy, because what `fromTranscript` returns is the cache itself and the
     // subagents' rows are merged in on top.
-    const byPath = merge(new Map(), mine);
+    let byPath = merge(new Map(), mine.files);
     const subs = sessionDir
         ? fromSubagents(sessionId, sessionDir)
         : { byPath: new Map(), agents: { total: 0, edited: 0 } };
     merge(byPath, subs.byPath);
+    if (scope === 'turn') byPath = sinceTurn(byPath, mine.turn);
 
     const files = summarize(byPath, { root });
     return {
         files,
+        scope,
+        since: mine.turn.since,
         agents: subs.agents,
         added: files.reduce((n, f) => n + f.added, 0),
         deleted: files.reduce((n, f) => n + f.deleted, 0),
     };
 }
 
-module.exports = { fromEvents, countEdit, countPatch, summarize, forSession, forget, EDIT_TOOLS };
+module.exports = {
+    fromEvents, countEdit, countPatch, summarize, sinceTurn, merge, forSession, forget, EDIT_TOOLS,
+};

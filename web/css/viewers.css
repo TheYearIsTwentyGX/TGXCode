@@ -228,3 +228,81 @@
     .diff-note { display: none; }
 }
 
+
+/* ── review comments ─────────────────────────────────────────────────────────
+   web/transcript/diff-review.js. diff2html's markup is never edited, so all of
+   this is either a hover rule on its gutter or a layer of our own laid over the
+   body, measured off its rows. The layer is the body's positioned child: it
+   scrolls with the rows it marks. */
+.diff-body { position: relative; }
+.diff-body.commentable td.d2h-code-linenumber:hover,
+.diff-body.commentable td.d2h-code-side-linenumber:hover {
+    color: var(--blue);
+    box-shadow: inset 3px 0 var(--blue);
+}
+.dc-layer {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 0;
+    z-index: 3;
+    pointer-events: none;
+}
+.dc-sel, .dc-mark {
+    position: absolute;
+    left: var(--sp-9);
+    right: var(--sp-9);
+    border-left: 3px solid var(--blue);
+    background: color-mix(in srgb, var(--blue) 14%, transparent);
+}
+.dc-mark {
+    border-left-color: var(--yellow);
+    background: color-mix(in srgb, var(--yellow) 8%, transparent);
+}
+.dc-mark.on { background: color-mix(in srgb, var(--yellow) 16%, transparent); }
+.dc-badge {
+    position: absolute;
+    right: calc(var(--sp-9) + var(--sp-3));
+    min-width: 20px;
+    height: 18px;
+    margin-top: 1px;
+    padding: 0 var(--sp-3);
+    border: 0;
+    border-radius: var(--pill);
+    background: var(--yellow);
+    color: var(--bg);
+    font: 600 var(--fs-xs)/18px var(--sans);
+    cursor: pointer;
+    pointer-events: auto;
+}
+.dc-offer {
+    position: absolute;
+    left: calc(var(--sp-9) + 8em);
+    pointer-events: auto;
+    box-shadow: var(--shadow-float);
+}
+.dc-editor {
+    position: absolute;
+    left: calc(var(--sp-9) + 4em);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    padding: var(--sp-5);
+    border-radius: var(--r-sm);
+    background: var(--s2);
+    box-shadow: var(--shadow-float);
+    pointer-events: auto;
+}
+.dc-editor-head { font: 400 var(--fs-sm)/var(--lh-snug) var(--mono); color: var(--text-3); }
+.dc-editor textarea {
+    resize: vertical;
+    min-height: 64px;
+    padding: var(--sp-4);
+    border: 1px solid var(--outline-soft);
+    border-radius: var(--r-xs);
+    background: var(--bg);
+    color: var(--text);
+    font: 400 var(--fs-md)/var(--lh-base) var(--sans);
+}
+.dc-editor textarea:focus { outline: none; border-color: var(--blue); }
+.dc-editor-foot { display: flex; align-items: center; gap: var(--sp-4); }
+.dc-hint { flex: 1; font: 400 var(--fs-xs)/var(--lh-snug) var(--sans); color: var(--text-4); }

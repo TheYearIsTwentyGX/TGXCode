@@ -1171,6 +1171,58 @@
 .ch-del { color: var(--red); }
 .ch-meta { flex: none; min-width: 2.5ch; text-align: right; color: var(--text-4); }
 
+/* The whole session, or since your last message — the diff dialog's segmented
+   control, under its own class so the narrow-window rule that hides that one
+   leaves this alone. */
+.ch-scope {
+    display: flex;
+    flex: none;
+    align-self: flex-start;
+    margin: var(--sp-5) var(--sp-2) 0;
+    padding: var(--sp-1);
+    border-radius: var(--pill);
+    background: var(--s1);
+}
+.ch-scope .diff-seg-btn { height: 22px; padding: 0 var(--sp-5); font-size: var(--fs-xs); }
+
+/* A Viewed box beside each edited file. A viewed row goes quiet rather than
+   away: the count beside the heading is what says how far through you are. */
+.ch-viewable { display: flex; align-items: center; gap: var(--sp-2); }
+.ch-viewable .ch-row { flex: 1; min-width: 0; }
+.ch-viewed { flex: none; margin: 0 0 0 var(--sp-2); accent-color: var(--blue); cursor: pointer; }
+.ch-viewable.viewed .ch-row { color: var(--text-4); }
+.ch-viewable.viewed .ch-row .fbase { text-decoration: line-through; text-decoration-color: var(--text-4); }
+.ch-viewed-tally { margin-top: 0; font-size: var(--fs-xs); }
+
+/* Review comments waiting to be sent: chips, then Send and Clear. */
+.ch-review {
+    flex: none;
+    margin: var(--sp-4) 0 0;
+    padding: 0 0 var(--sp-4);
+    border-bottom: 1px solid var(--outline-soft);
+}
+.dc-chips { list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-2) var(--sp-3); }
+.dc-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    border-radius: var(--pill);
+    background: var(--yellow-cont);
+}
+.dc-chip button { border: 0; background: none; color: var(--text-2); cursor: pointer; }
+.dc-chip-go {
+    min-width: 0;
+    padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-5);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 400 var(--fs-xs)/var(--lh-snug) var(--mono);
+}
+.dc-chip-x { padding: var(--sp-1) var(--sp-4) var(--sp-1) var(--sp-2); font-size: var(--fs-sm); color: var(--text-4); }
+.dc-chip:hover { background: var(--yellow-cont-hover); }
+.dc-chip-x:hover { color: var(--text); }
+.dc-actions { display: flex; gap: var(--sp-3); padding: 0 var(--sp-2); }
+
 /* The scratchpad is the third list and the least asked-for, so it gets the
    smaller share; the tree above keeps the 45% it had with two. */
 .ch-sec + .ch-sec + .ch-sec { max-height: 30%; }

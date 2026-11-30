@@ -90,6 +90,7 @@ import {
     closeDiff, collapseChanges, fetchDiff, jumpFromDiff, loadChanges, renderChanges,
     resetChanges, setDiffOpt, showChanges,
 } from './transcript/changes.js';
+import { wireDiffReview } from './transcript/diff-review.js';
 import {
     collapseChecklist, renderChecklist, resetChecklist, showChecklist,
 } from './transcript/checklist.js';
@@ -4267,6 +4268,8 @@ dom.diffCopy.addEventListener('click', async () => {
     }
 });
 dom.diffJump.addEventListener('click', jumpFromDiff);
+// Review comments: clicks on the line numbers, drag-selections, and Send.
+wireDiffReview();
 dom.diffOpen.addEventListener('click', () => {
     if (state.diff.absPath) openPath(state.diff.absPath);
 });

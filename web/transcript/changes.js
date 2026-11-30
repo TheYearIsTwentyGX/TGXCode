@@ -37,6 +37,7 @@ import { slidePane, syncPaneInsets } from './layout.js';
 import { openAgent } from './subagents.js';
 import { jumpToTurn } from './turn-rail.js';
 import { loadAll } from './earlier.js';
+import { afterDiffPaint, isViewed, resetReview, reviewBlock, revealComment, setViewed } from './diff-review.js';
 
 // ── what this session changed ────────────────────────────────────────────
 //
@@ -111,20 +112,30 @@ export async function loadChanges({ refresh = false } = {}) {
     if (!s || state.changes.loading) return;
     const id = s.sessionId;
 
+    const scope = state.changes.scope;
     state.changes.loading = true;
     state.changes.error = null;
     renderChanges();
+    let again = false;
     try {
+        const q = new URLSearchParams({ scope });
+        if (refresh) q.set('refresh', '1');
         // The scratchpad is asked alongside and allowed to fail on its own: it is
         // the third section, and a bridge that predates the route should still
         // draw the other two.
         const [d, scratch] = await Promise.all([
-            get(`/api/sessions/${id}/changes${refresh ? '?refresh=1' : ''}`),
+            get(`/api/sessions/${id}/changes?${q}`),
             get(`/api/sessions/${id}/scratchpad`).catch(() => null),
         ]);
         // Another conversation was opened while this was in flight; that one owns
         // the drawer now.
         if (!state.current || state.current.sessionId !== id) return;
+        // The scope was switched while this was in flight: ask again for the one
+        // on screen rather than draw the other under its heading.
+        if (state.changes.scope !== scope) {
+            again = true;
+            return;
+        }
         state.changes.data = d;
         state.changes.scratch = scratch;
         state.changes.sessionId = id;
@@ -140,7 +151,20 @@ export async function loadChanges({ refresh = false } = {}) {
     } finally {
         state.changes.loading = false;
         renderChanges();
+        if (again) loadChanges();
     }
+}
+
+/** Switch the drawer between the whole session and since your last message. */
+export function setChangesScope(scope) {
+    if (state.changes.scope === scope) return;
+    state.changes.scope = scope;
+    localStorage.setItem('changesScope', scope);
+    // What is on screen is the other scope's answer; say so rather than show it.
+    state.changes.data = null;
+    state.changes.at = 0;
+    renderChanges();
+    loadChanges();
 }
 
 // The row a context menu was opened from, if it was one of this drawer's, and the
@@ -214,24 +238,48 @@ function changesTree(d) {
     return [editsSection(d), treeSection(d.git), scratchSection(state.changes.scratch)];
 }
 
+/**
+ * The whole session, or only since your last message. Above the edits rather
+ * than in the header, because it changes only this list: the working tree has no
+ * turns, so the bridge answers it the same under both.
+ */
+function scopeSwitch() {
+    const on = state.changes.scope;
+    const btn = (scope, label, tip) => html`<button type="button" class="diff-seg-btn"
+            aria-pressed=${String(on === scope)} title=${tip}
+            onClick=${() => setChangesScope(scope)}>${label}</button>`;
+    return html`<div key="scope" class="ch-scope" role="group" aria-label="Which changes">
+        ${btn('session', 'Whole session', 'Every file this session changed')}
+        ${btn('turn', 'Since your last message', 'Only what changed after the last message that started a turn')}
+    </div>`;
+}
+
 /** The transcript's answer. */
 function editsSection(d) {
     const edits = d.edits || [];
     const fromAgents = edits.filter(f => f.agent).length;
+    const turn = state.changes.scope === 'turn';
+    const sid = state.changes.sessionId;
+    const seen = edits.filter(f => isViewed(sid, f)).length;
 
     const rows = edits.length
         ? edits.map(editRow)
-        : html`<p key="none" class="ch-note">${d.agents && d.agents.total
-            ? 'Nothing in this conversation or its subagents changed a file.'
-            : 'Nothing in this conversation changed a file.'}</p>`;
+        : html`<p key="none" class="ch-note">${turn
+            ? (d.since ? 'Nothing changed since your last message.' : 'No message yet, and nothing changed.')
+            : d.agents && d.agents.total
+                ? 'Nothing in this conversation or its subagents changed a file.'
+                : 'Nothing in this conversation changed a file.'}</p>`;
 
     // Only worth a line when some of the work was not done in this
     // conversation at all — which is exactly when the count looks wrong.
     return html`<section key="edits" class="ch-sec">
+        ${scopeSwitch()}
+        ${reviewBlock(sid)}
         <div class="ch-head">
-            <span class="ch-title">Changed by this session</span>
+            <span class="ch-title">${turn ? 'Changed since your last message' : 'Changed by this session'}</span>
             ${edits.length ? plusMinus(d) : null}
         </div>
+        ${edits.length > 1 ? html`<p class="ch-note ch-viewed-tally">${seen} of ${edits.length} viewed</p>` : null}
         ${fromAgents
             ? html`<p class="ch-note">${fromAgents} of these ${fromAgents === 1 ? 'was' : 'were'} edited by a subagent.</p>`
             : null}
@@ -262,15 +310,49 @@ function editRow(f) {
     // One word, not the agent's type: the types run to `general-purpose` and the
     // column would then be wider than the paths. Which agent it was is in the
     // tooltip, where there is room for the description too.
-    return html`<li key=${f.path}>
+    const sid = state.changes.sessionId;
+    const seen = isViewed(sid, f);
+    // Under "since your last message" the diff is those edits' own patches, so
+    // that is what opens — the tree's answer would be everything uncommitted.
+    const only = state.changes.scope === 'turn' && f.toolIds && f.toolIds.length ? f.toolIds : null;
+    return html`<li key=${f.path} class=${`ch-viewable${seen ? ' viewed' : ''}`}>
+        <input type="checkbox" class="ch-viewed" checked=${seen}
+               title=${seen ? 'Viewed — unmark' : 'Mark as viewed'}
+               aria-label=${`Viewed: ${f.relPath}`}
+               onChange=${(e) => setViewed(sid, f, e.currentTarget.checked)} />
         <button class="ch-row" type="button" title=${tip}
-                onClick=${() => openDiff(fileTarget(f, 'edit'), 'edit')}
+                onClick=${() => openDiff(fileTarget(f, 'edit'), 'edit', { viewRow: viewRowOf(f), only })}
                 onContextMenu=${(e) => rowMenu(e, () => openFileMenu(e, f, 'edit'))}>
             ${filePath(f.relPath)}
             ${plusMinus(f)}
             <span class="ch-meta">${agent ? 'agent' : `${f.edits}×`}</span>
         </button>
     </li>`;
+}
+
+/** The scalars a Viewed mark is keyed on — see viewKey in diff-comments.js. */
+const viewRowOf = (f) => ({ path: f.path, edits: f.edits, lastTs: f.lastTs, added: f.added, deleted: f.deleted });
+
+/**
+ * Open the diff a review comment was written on, at its lines.
+ *
+ * By path, against the drawer as it is now: an edit row first, then the tree's.
+ * The comment remembers what it quoted, so if those lines have moved on it says
+ * so rather than pointing at whatever is there now.
+ */
+export function openDiffAt(c) {
+    const d = state.changes.data || {};
+    const edit = (d.edits || []).find(f => f.relPath === c.path || f.path === c.path);
+    const tree = ((d.git && d.git.sample) || []).find(f => f.path === c.path);
+    if (edit) {
+        const only = state.changes.scope === 'turn' && edit.toolIds && edit.toolIds.length
+            ? edit.toolIds : null;
+        openDiff(fileTarget(edit, 'edit'), 'edit', { viewRow: viewRowOf(edit), only, reveal: c });
+    } else if (tree) {
+        openDiff(fileTarget(tree, 'tree'), 'tree', { reveal: c });
+    } else {
+        toast(`${c.path} is not in the list any more.`, 'warn');
+    }
 }
 
 /** The working tree's answer. */
@@ -463,12 +545,16 @@ const DIFF_HEAVY = 400_000;
  *
  * `row` is scalars copied out of a drawer row, never the row: see `state.diff`.
  */
-function openDiff(row, kind) {
+function openDiff(row, kind, { viewRow = null, only = null, reveal = null } = {}) {
     // A composer popover left open under a modal is debris. Same call openNew makes.
     closeMenus(live);
     closeContextMenu({ focus: false });
 
     const d = state.diff;
+    resetReview();
+    d.viewRow = viewRow;
+    d.only = only;
+    d.reveal = reveal;
     d.open = true;
     d.sessionId = state.current ? state.current.sessionId : null;
     d.kind = kind;
@@ -477,6 +563,10 @@ function openDiff(row, kind) {
     d.status = row.status || null;
     d.toolId = row.toolId || null;
     d.agent = row.agent || null;
+    // The repository root, when the row says where it is: the transcript's
+    // answer names files by it, and a review comment cites the name it shows.
+    d.root = row.absPath && row.path && row.absPath.endsWith(`/${row.path}`)
+        ? row.absPath.slice(0, -(row.path.length + 1)) : null;
     d.scratchKey = row.key || null;
     d.mode = 'worktree';
     d.source = null;
@@ -503,6 +593,9 @@ export function closeDiff() {
     // Any answer still in flight is now for a dialog nobody is looking at.
     d.req++;
     d.text = null;
+    resetReview();
+    d.viewRow = null;
+    d.reveal = null;
     // A five-thousand-line side-by-side diff is around twenty thousand nodes.
     // Leaving them attached to a hidden dialog costs that until the next open —
     // but only once it has faded, or it fades out empty.
@@ -519,6 +612,26 @@ export async function fetchDiff() {
     d.loading = true;
     d.error = null;
     paintDiff();
+
+    // Since your last message: these edits' own patches, which the conversation
+    // holds. Asking the tree would answer a different question — everything
+    // uncommitted — and it is the question the drawer was switched away from.
+    if (d.only) {
+        if (state.windowStart) {
+            await loadAll();
+            if (d.req !== seq || !d.open) return;
+        }
+        const mine = transcriptDiff(d.absPath || d.path, { only: d.only });
+        if (mine) {
+            d.loading = false;
+            d.source = 'transcript';
+            d.text = mine.text;
+            d.meta = { ...(d.meta || {}), edits: mine.edits, turn: true };
+            return paintDiff();
+        }
+        // Not loaded, or not in this transcript after all: the tree's answer,
+        // which is at least the file's.
+    }
 
     const q = new URLSearchParams({ path: d.path, mode: d.mode });
     let answer = null;
@@ -644,15 +757,22 @@ function wholeFile(rel, text) {
  * backwards and are wrong in both directions. Separate blocks are honest, and
  * diff2html's file list then indexes them.
  */
-function transcriptDiff(absPath) {
+function transcriptDiff(absPath, { only = null } = {}) {
     if (!absPath) return null;
     const rel = state.diff.root && absPath.startsWith(state.diff.root + '/')
         ? absPath.slice(state.diff.root.length + 1)
         : absPath;
+    const wanted = only ? new Set(only) : null;
 
     const blocks = [];
     for (const { ev } of state.tools.values()) {
-        if (!ev || ev.kind !== 'tool' || !EDIT_TOOLS.has(ev.name)) continue;
+        if (!ev || ev.kind !== 'tool') continue;
+        if (wanted && !wanted.has(ev.id)) continue;
+        if (ev.name === 'apply_patch') {
+            blocks.push(...codexBlocks(ev, absPath, rel));
+            continue;
+        }
+        if (!EDIT_TOOLS.has(ev.name)) continue;
         const r = ev.result || {};
         const input = ev.input || {};
         const target = r.filePath || input.file_path || input.notebook_path;
@@ -690,6 +810,36 @@ function transcriptDiff(absPath) {
     }
     if (!blocks.length) return null;
     return { text: `${blocks.join('\n')}\n`, edits: blocks.length };
+}
+
+/**
+ * A Codex `apply_patch`'s blocks for one file. One call can touch several files,
+ * each with the unified diff Codex computed (docs/api.md, *Codex rows*). A new
+ * file's diff can be bare `+` lines with no hunk header; it gets one, the way a
+ * Claude Write that created a file does above. An update with no header has no
+ * line numbers to draw and is left out rather than given invented ones.
+ */
+function codexBlocks(ev, absPath, rel) {
+    if (ev.status && ev.status !== 'ok') return [];
+    const out = [];
+    for (const c of (ev.input && Array.isArray(ev.input.changes)) ? ev.input.changes : []) {
+        if (!c || (c.movePath || c.path) !== absPath || typeof c.diff !== 'string') continue;
+        const lines = c.diff.split('\n');
+        if (lines.length && lines[lines.length - 1] === '') lines.pop();
+        const head = [`diff --git a/${rel} b/${rel}`];
+        if (lines.some(l => l.startsWith('@@'))) {
+            const body = lines.filter(l => !l.startsWith('--- ') && !l.startsWith('+++ '));
+            head.push(c.kind === 'add' ? '--- /dev/null' : `--- a/${rel}`, `+++ b/${rel}`, ...body);
+        } else if (c.kind === 'add') {
+            const added = lines.filter(l => l.startsWith('+'));
+            head.push('new file mode 100644', '--- /dev/null', `+++ b/${rel}`,
+                `@@ -0,0 +1,${added.length} @@`, ...added);
+        } else {
+            continue;
+        }
+        out.push(head.join('\n'));
+    }
+    return out;
 }
 
 function diffConfig() {
@@ -760,6 +910,7 @@ function paintDiff() {
     dom.diffReload.classList.toggle('accent', d.stale);
     dom.diffNote.textContent = diffNote();
 
+    if (d.loading || d.error || !d.text) afterDiffPaint(false);
     if (d.loading) {
         return dom.diffBody.replaceChildren(el('p', { class: 'ch-note' },
             file ? 'Reading…' : 'Asking git…'));
@@ -779,9 +930,32 @@ function paintDiff() {
     // diff2html escapes the content it is given, the same guarantee renderMarkdown
     // and el()'s `html` rely on. Its word-level <ins>/<del> markup is where an
     // escaping bug would land, so it is worth knowing that is what this trusts.
-    dom.diffBody.innerHTML = d2h.html(file ? wholeFile(d.path, d.text) : d.text, diffConfig());
-    syncSideScroll(dom.diffBody);
+    //
+    // Only when what it would draw has changed. A paint that only says "the tree
+    // moved", or that a comment was added, would otherwise rebuild twenty
+    // thousand nodes — and take a comment half-typed over them with it.
+    const source = file ? wholeFile(d.path, d.text) : d.text;
+    const config = diffConfig();
+    const key = `${JSON.stringify(config)}\n${source}`;
+    const fresh = !(painted.key === key && painted.node && painted.node.parentNode === dom.diffBody);
+    if (fresh) {
+        dom.diffBody.innerHTML = d2h.html(source, config);
+        painted.key = key;
+        painted.node = dom.diffBody.firstElementChild;
+        syncSideScroll(dom.diffBody);
+    }
+    afterDiffPaint(fresh);
+    if (fresh && d.reveal) {
+        const c = d.reveal;
+        d.reveal = null;
+        revealComment(c);
+    }
 }
+
+// What diff2html last drew, and the node it drew it into, so an unchanged paint
+// can keep it. A body emptied since (a spinner, an error, the dialog closing)
+// has lost the node, and the next paint draws afresh.
+const painted = { key: null, node: null };
 
 /** The sentence under the controls: which answer this is, and what is missing from it. */
 function diffNote() {
@@ -790,7 +964,8 @@ function diffNote() {
     const bits = [];
     if (d.source === 'transcript') {
         const n = d.meta && d.meta.edits;
-        bits.push(n ? `From the conversation — ${n} ${n === 1 ? 'edit' : 'edits'}, in order.`
+        const since = d.meta && d.meta.turn ? 'since your last message' : 'in order';
+        bits.push(n ? `From the conversation — ${n} ${n === 1 ? 'edit' : 'edits'}, ${since}.`
             : 'From the conversation.');
     }
     if (d.meta && d.meta.fileTruncated) bits.push('Showing the first 1 MB of a larger file.');

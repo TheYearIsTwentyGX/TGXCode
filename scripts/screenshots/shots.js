@@ -227,6 +227,35 @@ const shots = [
         },
     },
 
+    // Review comments on a diff: one written, a second being written, and the
+    // chip the first has already put in the drawer behind the dialog.
+    {
+        name: 'diff-comments',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openSession(page, 'Add due dates to tasks');
+            await page.click('#btn-changes');
+            await settle(page, 1200);
+            await page.locator('#changes-body .ch-row', { hasText: 'tasks.js' }).first().click();
+            await settle(page, 1500);
+            if (await page.getAttribute('#diff-split', 'aria-pressed') !== 'true') {
+                await page.click('#diff-split');
+                await settle(page, 600);
+            }
+            const added = page.locator('#diff-body td.d2h-code-side-linenumber.d2h-ins');
+            await added.nth(1).click();
+            await added.nth(4).click({ modifiers: ['Shift'] });
+            await page.fill('.dc-editor textarea',
+                'Check it is a real date too — 2026-02-31 passes this pattern.');
+            await page.click('.dc-editor button:has-text("Comment")');
+            await settle(page, 400);
+            await added.nth(6).click();
+            await page.fill('.dc-editor textarea', 'Put the value in the message, so a bad date in a long list can be found.');
+            await settle(page, 600);
+            return page.screenshot();
+        },
+    },
+
     // Every image in the chat, once each.
     {
         name: 'images',
