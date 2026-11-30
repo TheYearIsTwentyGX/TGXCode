@@ -61,6 +61,10 @@ the transcript and go to the agent as one message, each citing its file and line
 queued behind a turn that is still running. Switch the list to *Since your last
 message* to review only what the latest turn did, and tick files off as viewed.
 
+**Start from an issue.** The New session dialog lists the project's open GitHub
+issues. Picking one writes the first message, names a worktree and asks for
+`Closes #N` on the PR; what the issue says goes in as quoted data, not instructions.
+
 **Worktrees that arrive ready to build.** A worktree the app makes gets the
 gitignored files your `.worktreeinclude` names (`.env` and friends), ten ports of
 its own as `TGXCODE_WORKTREE_PORT`, and your `.tgxcode/worktree.json` setup command,
@@ -458,7 +462,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/dashboard.js` | `/api/dashboard` and `/api/prs` |
 | `bridge/routes/analytics.js` | `/api/analytics` and `/api/analytics/sessions/:id` |
 | `bridge/routes/search.js` | `/api/search` — full text across every transcript, with the same test/temp filtering as the list |
-| `bridge/routes/github.js` | `/api/github/*`: account, templates, teams, repo state, name check, publish; repos, resolve, clone-target, clone |
+| `bridge/routes/github.js` | `/api/github/*`: account, templates, teams, repo state, name check, publish; repos, resolve, clone-target, clone; issues |
 | `bridge/routes/worktrees.js` | `/api/worktrees*`: the worktree janitor's listing, a worktree's prep and Run setup, and the removal and setup refused to remote callers |
 | `bridge/routes/attempts.js` | `/api/attempts*`: comparing the attempts of a prompt run several ways, and keeping one, which archives the others and can remove their worktrees through the janitor |
 | `bridge/routes/autopilot.js` | `/api/autopilot` (PR autopilot's toggle and state) and `/api/autopilot/merge` (Merge when ready) |
@@ -492,6 +496,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/pulls.js` | Everything this app asks GitHub about a pull request, what its status *is*, and the review it leaves behind |
 | `bridge/github-clone.js` | Cloning an existing repository: reading `owner/repo` / `owner\repo` / URL forms, the logged-in account's repo list, resolving with `gh repo view`, destination checks, `gh repo clone` |
 | `bridge/github.js` | Publishing a directory to GitHub: who gh is logged in as, `git init`, starter files, a first commit, `gh repo create --source --push` and `gh repo edit` |
+| `bridge/github-issues.js` | A directory's open GitHub issues, and one issue as a first message (its text wrapped as data) and a worktree name |
 | `bridge/pr-store.js` | When to ask, and last time's answer kept on disk — so no route ever waits on GitHub. Two lists of a repository, diffed, are the pull request events schedule triggers fire on |
 | `bridge/pr-refresh.js` | The clock that fills it: one pass over the repositories in play, and `prs-changed` when the answer moved |
 | `bridge/pr-reviews.js` | The nightly review read back: from the gate session's transcript, else the PR comment off the refresher's clock, parsed into findings |
@@ -586,7 +591,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/schedule.js` | Sessions that start on a clock — the store, the cron, and what counts as new since last time |
 | `bridge/scheduler.js` | The firing half: the tick, Run now's shared path, a schedule on the wire, and a finished turn attributed back; event triggers turned into deliveries and runs |
 | `bridge/schedule-triggers.js` | What else may start a schedule — pull request events and `/fire` — its filters, the event ids that dedup it, the prompt that keeps event data quoted, and the trigger and delivery stores beside `schedules.json` |
-| `bridge/untrusted.js` | Text from somebody other than the user (a PR body, an API payload) wrapped for a prompt: nonce markers, quoted, defanged, `@path` mentions neutralised |
+| `bridge/untrusted.js` | Text from somebody other than the user (a PR body, an issue, an API payload) wrapped for a prompt: nonce markers, quoted, defanged, `@path` mentions neutralised |
 | `bridge/pr-gate.js` | A pull-request schedule's GitHub side — what is due, its range, the sweep's budget, and posting the review. A `test` schedule never posts |
 | `bridge/mcp.js` | The tools this app gives a session: offer the next piece of work, find the other sessions, hand one of them a fact, search and take up suggested tasks, schedule a session, install an APK on the phone, read the agent brief's sections, open a page in the preview |
 | `bridge/mcp-calls.js` | An MCP tool call read the same way from a Claude `mcp__<server>__<tool>` block and a Codex `{server, tool}` item, and `parseSuggestion`, which makes a suggestion card of either |
@@ -719,6 +724,7 @@ Two rules worth knowing before you send a patch:
 | `web/composer/wispr.js` | The Wispr Flow transform buttons, their Settings group, and `wisprAvailable` |
 | `web/new-session/` | The Start-a-session dialog. Same top-level rule as `composer/` |
 | `web/new-session/dialog.js` | Opening and closing it, the working-directory box, the values Start and Save send, and its first-message box (`newC`) |
+| `web/new-session/issues.js` | "From an issue…": the issue list and what picking one fills in |
 | `web/new-session/picker.js` | The Recent and Browse tabs over one directory, and the New-folder row |
 | `web/github/publish.js` | The Publish to GitHub dialog, opened from the project ⋮ menu and from Start-a-session |
 | `web/github/clone.js` | The Clone from GitHub dialog, opened from Start-a-session |

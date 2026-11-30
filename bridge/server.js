@@ -551,6 +551,12 @@ function remoteRefusal(pathname, method) {
     if (pathname === '/api/github/publish') {
         return 'a repository can only be published from the machine it lives on';
     }
+    // The exception among those GETs. These answer with what a repository's
+    // issues say, private ones included, read through the user's own gh login
+    // and charged to its API quota. Nothing off this machine asks for them.
+    if (pathname === '/api/github/issues' || pathname.startsWith('/api/github/issues/')) {
+        return 'a repository’s issues can only be read from the machine it lives on';
+    }
     // Cloning writes a repository onto this machine's disk, under whatever
     // account gh is logged in as — the same direction of travel as publish, and
     // the same exact-equality match. `repos`, `resolve` and `clone-target` read.

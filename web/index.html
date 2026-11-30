@@ -1790,6 +1790,10 @@
               <div id="new-snip-menu" class="snip-menu" role="listbox" hidden
                    aria-label="Snippets"></div>
             </div>
+            <!-- web/new-session/issues.js. Shown only where the directory has a
+                 GitHub origin and gh can read it. -->
+            <button id="new-issue" class="btn small" type="button" hidden
+                    aria-expanded="false" aria-controls="new-issue-panel">From an issue…</button>
             <div class="wispr-wrap" hidden>
               <button id="new-btn-wispr" class="btn small btn-wispr-small" type="button"
                       aria-haspopup="listbox" aria-expanded="false"
@@ -1798,6 +1802,13 @@
               <div id="new-wispr-menu" class="snip-menu later-menu wispr-menu" role="listbox" hidden
                    aria-label="Wispr Flow transforms"></div>
             </div>
+          </div>
+          <div id="new-issue-panel" class="issue-panel" hidden>
+            <input id="new-issue-filter" class="picker-filter" type="text" spellcheck="false"
+                   autocomplete="off" placeholder="Search issues by number, title or label"
+                   aria-label="Search issues">
+            <div id="new-issue-list" class="picker" aria-label="Open issues"></div>
+            <div id="new-issue-note" class="note"></div>
           </div>
           <div class="compose-foot" id="new-attach-row">
             <input id="new-attach-input" type="file" multiple hidden aria-hidden="true">

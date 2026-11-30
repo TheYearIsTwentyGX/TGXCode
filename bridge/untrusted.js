@@ -14,8 +14,9 @@
 // and then pose as the next instruction, because it never saw the nonce.
 //
 // Moved out of bridge/pr-autopilot.js, which still re-exports `wrapUntrusted`, so
-// schedule triggers (bridge/schedule-triggers.js) and anything else that quotes a
-// stranger use one implementation rather than a copy each. The `label` names the
+// schedule triggers (bridge/schedule-triggers.js), "start a session from an
+// issue" (bridge/github-issues.js) and anything else that quotes a stranger use
+// one implementation rather than a copy each. The `label` names the
 // source; the default keeps autopilot's output, and its loop guard that matches
 // `<<<GITHUB DATA`, byte-for-byte what it was.
 
@@ -39,8 +40,11 @@ const MENTION = /(^|[\s\u3002\u3001\uff1f\uff01])@(?!\s)/g;
 
 // A plain GitHub login after the `@` — `@bob`, `@renovate[bot]` — which a section
 // title may keep: autopilot's headings say "Comment by @mallory", and they stay
-// byte-for-byte what they were.
-const LOGIN_AFTER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?(?=$|[\s.,:;)])/;
+// byte-for-byte what they were. A `.` does not end a login here: `@secrets.env`
+// is a file. A login has no `/`, `.` or `~`, so the most an exempted one could
+// name is an extensionless entry of the working directory. Text that is wholly
+// somebody else's belongs in a body, where there is no exemption.
+const LOGIN_AFTER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?(?=$|[\s,:;)])/;
 
 /** Anything shaped like a marker or a file mention, made harmless. Applied to every untrusted byte. */
 const defang = (s) => String(s)

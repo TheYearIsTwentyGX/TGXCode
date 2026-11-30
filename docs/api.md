@@ -273,6 +273,7 @@ of `/api/terminals/*`; all of `/api/runs/*`; `POST /api/commands/run`; all of
 `/api/shutdown`; `/api/restart` (both methods); `/api/shell-build*` (both methods); `POST /api/claude-version/update`; `/api/devservers/stop`; `/api/devbrowser/*`; `/api/preview/*`;
 `POST /api/sessions/:id/reveal`; `POST /api/sessions/:id/open-file`;
 `POST /api/sessions/:id/handoff`; `POST /api/fs/mkdir`; `POST /api/github/publish`; `POST /api/github/clone`;
+`GET /api/github/issues` and `GET /api/github/issues/:number` (§*Issues*);
 `POST /api/worktrees/remove`; `POST /api/autopilot/merge` (§*PR autopilot* — the
 toggle, `POST /api/autopilot`, stays open);
 the orchestrator tools — `POST /api/sessions/:id/orchestrator/{spawn,next,send,answer,read,stop,close,summary}`
@@ -8709,7 +8710,8 @@ token of its own.
 
 All of these need the token, and the POST needs `X-TGXCode-Client: 1` like every
 write. **`POST /api/github/publish` and `POST /api/github/clone` are refused to remote
-callers** (`403 {error, remote: true}`). The GETs are allowed remotely.
+callers** (`403 {error, remote: true}`). The GETs are allowed remotely, **except the
+issue routes** (§*Issues*), which are refused too.
 
 ### `GET /api/github/account[?refresh=1]`
 
@@ -8969,6 +8971,64 @@ Otherwise **200**, whatever git said:
 - Afterwards `/api/origin` and the pull-request refresher see the new checkout
   straight away.
 
+
+### Issues
+
+Starting a session from a GitHub issue (the desktop's **From an issue…**). Two GETs
+over `gh issue list` and `gh issue view`; nothing here writes to GitHub. **Both are
+refused to remote callers** (`403 {error, remote: true}`): they return what a private
+repository's issues say.
+
+The repository is the directory's **`origin`** (`owner/name` on github.com), also for a
+subdirectory or a worktree of it. A fork lists its own issues, not its parent's.
+`cwd` is required and roots-scoped (`403` outside).
+
+#### `GET /api/github/issues?cwd=<dir>&probe=1`
+
+Whether there is anything to offer, without listing: `{available: bool,
+repo: string|null, reason: string|null}`. Always **200**. `available` is false with a
+`reason` for no GitHub origin, no `gh`, or a `gh` that is not signed in (the account
+answer is memoised for five minutes).
+
+#### `GET /api/github/issues?cwd=<dir>[&q=<text>]`
+
+Open issues, in the order `gh` gives them, **at most 100**:
+
+```
+{ repo: "owner/name",
+  issues: [{ number: number, title: string, labels: string[], updatedAt: string|null }],
+  truncated: bool }     // 100 came back, so there may be more
+```
+
+`q` (cut to 200 characters) is passed to `gh issue list --search`, so it uses GitHub's
+search syntax and reaches past the first hundred. `404 {error}` for no GitHub origin;
+`502 {error}` when `gh` fails (not installed, not signed in, issues disabled).
+
+#### `GET /api/github/issues/:number?cwd=<dir>`
+
+One issue, ready to start a session with. It starts nothing: send `prompt` to
+`POST /api/sessions`.
+
+```
+{ repo: "owner/name", number: number, url: string,
+  title: string,          // the issue's own, on one line
+  name: string,           // "#<number> <title>", at most 200: a suggested session `title`
+  worktreeName: string,   // "issue-<number>-<words>", a valid `worktree.name`
+  prompt: string }        // the suggested first message
+```
+
+`prompt` is composed by the bridge. Outside the data block it holds only the number, the
+repository and the URL, a sentence saying the block is data, and **"When you open a PR,
+include `Closes #<number>` in its description."** The title, the body and the comments
+are between `<<<GITHUB DATA <nonce> BEGIN>>>` and `…END>>>`, quoted with `> `, with
+marker brackets defanged and every `@` that Claude Code would read as a file mention
+replaced by a fullwidth `＠`. Minimised comments are left out; a long body or comment
+is clipped, and the block is capped at about 16,000 characters with a line saying more
+was left out. **A client that edits the prompt should keep the block whole**, and one
+that shows it should not render it as the user's own words.
+
+`404`/`502` as for the list. `:number` is a positive integer; anything else in that
+segment is a `404` like any unknown route.
 
 ## Worktrees that arrive ready
 
