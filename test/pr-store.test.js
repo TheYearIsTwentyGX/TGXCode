@@ -154,6 +154,10 @@ const session = (over = {}) => ({
         'a quiet repository is asked about on the idle floor');
     assert.strictEqual(store.interval(quiet, true), store.ACTIVE_MS,
         'one whose conversation just moved is asked about sooner');
+    assert.strictEqual(store.interval(quiet, false, Date.now(), true), store.CHECKS_MS,
+        'a repository with a PR on autopilot is asked about at the checks interval');
+    assert.strictEqual(store.interval(quiet, true, Date.now(), true), store.ACTIVE_MS,
+        'and activity still wins over that');
 
     const building = { ...quiet, pulls: [pull({ checks: { total: 2, failed: 0, pending: 1, passed: 1 } })] };
     assert.strictEqual(store.interval(building, false), store.CHECKS_MS,

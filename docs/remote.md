@@ -511,6 +511,16 @@ refused for: those execute whatever a repository declares, this executes one
 fixed operation with nowhere new to reach, and only one can be in flight at a
 time so it cannot be turned into a fan of processes.
 
+**PR autopilot's toggle, `POST /api/autopilot`, is allowed too**, and its sibling,
+**Merge when ready**, is not (table below). Turning Auto-fix on has the bridge send the
+PR's own session a message when the PR moves. A phone can already send that session
+any message through `/send`, so the toggle grants nothing a phone did not have. Three
+things bound it:
+
+- the wake goes out in the session's own mode, so it cannot escalate one;
+- it reaches only the session that raised the PR;
+- it stops after the attempt cap (3 by default, 10 at most).
+
 **Refused, with a 403 from the route rather than a missing button:**
 
 | | Why |
@@ -530,6 +540,7 @@ time so it cannot be turned into a fan of processes.
 | `POST /api/sessions` with `worktree` | Starting an ordinary session stays allowed; starting one in a *new worktree* is not. It runs `git worktree add`, which creates a directory and a branch in a repository on this machine — the `POST /api/fs/mkdir` row above, plus a ref. Refused whatever the mode, before the create limit is charged, and before the directory is even resolved, so the answer says nothing about whether `cwd` is a repository. |
 | `POST /api/pr-review/fix` that needs a new worktree | The same rule, reached another way. Fixing a review finding runs on the pull request's branch: where a worktree already has it checked out, a remote caller may start the session there, as it may start any session; where the bridge would have to fetch the branch and `git worktree add` it, the request is refused exactly as `worktree` on `POST /api/sessions` is. The mode refusal and the create limit apply as they do there. |
 | `POST /api/github/publish` | Creates a repository under the account `gh` is logged in as on this machine, and pushes this machine's files to it. Both are outward-facing, and the files are what a phone cannot see before sending. The `GET /api/github/*` reads stay allowed: which account and which organisations, and what a directory is. |
+| `POST /api/autopilot/merge` | Merge when ready: `gh pr merge --auto`, as the account `gh` is logged in as on this machine. It writes to GitHub on the user's behalf and lands code on a branch other people build from, which a phone cannot take back, and a leaked token should not be able to do it. The toggle beside it stays open (see above), as do `GET /api/autopilot` and the `autopilot` field on the PR reads. Independent of remoteness, it is refused on every bridge for a PR any `test` session raised, before `gh` is asked anything. |
 | `POST /api/worktrees/remove` | Deletes a directory and possibly a branch on this machine. The bridge only removes worktrees it judges clean, pushed, finished and unused, but removing one is still a decision for somebody looking at that machine. `GET /api/worktrees` stays allowed, because listing what is there is a read. |
 | `PUT /api/prefs` | The mkdir clause with a longer reach: it writes a file in the user's home directory, and one of the keys in it — `quota.beaconDir` — names a directory this app then starts `claude` in. `GET /api/prefs` stays allowed, so the asymmetry is on the method rather than the path: how somebody wants a transcript folded is not a capability, and a phone has a use for the answer. |
 | `/api/claude-config`, **every method** | Claude Code's own settings, and the one family where the *read* is refused too. The contrast with `/api/prefs` above is the whole entry: that file is this app's own and its worst key names a directory; these files name hook commands, permission rules and the values of environment variables, and no client off this machine configures the CLI. So there is nothing to weigh against caution, and a leaked token should not be able to read them. The refusal is on the prefix with no method test, so whatever is added under it later is refused by default rather than by somebody remembering to. If a phone ever needs one of these reads, the answer is a narrower route — not a deleted refusal. |

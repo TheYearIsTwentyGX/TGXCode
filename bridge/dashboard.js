@@ -41,6 +41,7 @@ const git = require('./git');
 const pulls = require('./pulls');
 const prStore = require('./pr-store');
 const prReviews = require('./pr-reviews');
+const prAutopilot = require('./pr-autopilot');
 
 // Enough to see who has been in here without the row becoming a list.
 const SESSIONS_PER_WORKSPACE = 6;
@@ -179,7 +180,8 @@ async function build(index, { includeTest = false, refresh = false } = {}) {
     const record = (pr, matched) => {
         const { status, label } = pulls.resolveStatus(pr);
         const review = prReviews.summaryFor(pr.repo, pr.number, pr.headSha);
-        return { ...pr, matched, status, label, review };
+        const autopilot = prAutopilot.summaryFor(pr.repo, pr.number);
+        return { ...pr, matched, status, label, review, autopilot };
     };
 
     // -- match pull requests to what is on disk ------------------------------

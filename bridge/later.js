@@ -105,11 +105,12 @@ const TERMINAL = new Set(['sent', 'missed', 'failed']);
  * message — written in the composer, delivered as typed
  * wake    — a session's own `wake_me_up`
  * limit   — set by the bridge when a turn ended on the usage limit
+ * autopilot — set by the bridge when a PR on autopilot moved (bridge/pr-autopilot.js)
  *
  * Anything else reads as `message`, so a row from a newer bridge with a kind this
  * one has never heard of is still delivered as the text it carries.
  */
-const KINDS = new Set(['message', 'wake', 'limit']);
+const KINDS = new Set(['message', 'wake', 'limit', 'autopilot']);
 
 /** `null` unless it is a non-empty string. */
 function orNull(v) {

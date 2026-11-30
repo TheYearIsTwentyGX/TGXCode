@@ -28,6 +28,7 @@ import { applySessionSpend, loadAnalytics, loadSessionSpend, renderAnalytics } f
 import { loadHooks, renderHooks } from './hooks/page.js';
 import { loadSkills, renderSkills } from './skills/page.js';
 import { closeHeaderReview, forgetReviews } from './pr-review.js';
+import { closeHeaderAutopilot } from './pr-autopilot.js';
 import { renderNotes } from './boards/history.js';
 import { applyDrafts, loadDrafts, renderDrafts, showDrafts } from './drafts.js';
 import { jumpToHit, openSearch, showSearch, wireSearch } from './search.js';
@@ -2922,6 +2923,25 @@ function connect() {
         if (state.dash.open) loadDash({ silent: true });
     });
 
+    // PR autopilot moved: a PR armed, disarmed or stopped, or a wake queued. The
+    // `autopilot` field rides on the two PR fetches below, so refetch them, as
+    // for a review.
+    es.addEventListener('autopilot-changed', () => {
+        if (state.current) loadPrStatus();
+        if (state.dash.open) loadDash({ silent: true });
+    });
+    // A wake on its way to a session. The message itself lands in that session's
+    // transcript; this says so in whichever window is looking at it.
+    es.addEventListener('autopilot-wake', (e) => {
+        const w = JSON.parse(e.data);
+        if (state.current && state.current.sessionId === w.sessionId) {
+            const why = (w.reasons || []).map(r => ({ 'checks-failed': 'checks failed',
+                review: 'review feedback', conflicting: 'conflicts' })[r] || r).join(', ');
+            toast(`Auto-fix woke this session about #${w.number}: ${why} `
+                + `(attempt ${w.attempt} of ${w.maxAttempts}).`, 'info');
+        }
+    });
+
     // The nightly review of some PR was read or rewritten. The rows' verdict chips
     // come with the two fetches below; the findings of an open one are asked for
     // again when the redraw finds them forgotten.
@@ -4686,6 +4706,7 @@ document.addEventListener('keydown', (e) => {
     // The review panel under the conversation header is a popover too, but one
     // that only exists with no whole-screen panel over it, so it sits here.
     if (e.key === 'Escape' && !state.dash.open && closeHeaderReview()) return;
+    if (e.key === 'Escape' && !state.dash.open && closeHeaderAutopilot()) return;
     if (e.key === 'Escape' && state.taskboard.open) { showTaskboard(false); return; }
     if (e.key === 'Escape' && state.dash.open) { showDash(false); return; }
     if (e.key === 'Escape' && state.analytics.open) { showAnalytics(false); return; }

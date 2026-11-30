@@ -16,6 +16,7 @@ const cfg = require('./config');
 const pulls = require('./pulls');
 const prStore = require('./pr-store');
 const prReviews = require('./pr-reviews');
+const prAutopilot = require('./pr-autopilot');
 const { mapLimit } = require('./memo');
 const { broadcast } = require('./events');
 
@@ -91,7 +92,9 @@ async function runPrPass(force) {
     const extraRepos = (await mapLimit(roots, 8, (dir) => pulls.repoOf(dir)))
         .filter(Boolean);
 
-    const result = await prStore.tick({ sessions, running, extraRepos, force });
+    const result = await prStore.tick({
+        sessions, running, extraRepos, force, autopilot: prAutopilot.watchedRepos(),
+    });
 
     // Only when something actually moved. The store compares the answer it got
     // against the one it had, so a pass that re-lists a quiet repository and finds
@@ -103,6 +106,12 @@ async function runPrPass(force) {
             try { onChanged(); } catch (err) { console.error(`[tgxcode] after a PR pass: ${err.message}`); }
         }
     }
+
+    // PR autopilot: every armed PR whose state moved wakes its session. After the
+    // broadcast, so a window has the new colour before the wake lands. Off the
+    // snapshot this pass just wrote; only a PR that moved costs a gh call.
+    await prAutopilot.pass().catch(err => console.error(
+        `[tgxcode] PR autopilot pass failed: ${err.message}`));
 
     // The nightly review's comment, for a labelled PR this bridge did not review
     // itself — read here, on the clock, so the route that shows it never has to.

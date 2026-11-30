@@ -1,0 +1,137 @@
+/* PR autopilot, inside the app — web/pr-autopilot.js.
+
+   The Auto-fix chip beside a PR (the dashboard's row signals and the conversation
+   header) and the panel it opens: under the dashboard row, or in
+   #pr-autopilot-pop under the header, which borrows .prr-pop's sizing. Only
+   existing tokens; the mode decides one hue, `--ap-tint`. */
+
+.ap-chip,
+.ap-panel { --ap-tint: var(--text-3); }
+:is(.ap-chip, .ap-panel)[data-mode="on"] { --ap-tint: var(--blue); }
+:is(.ap-chip, .ap-panel)[data-mode="stopped"] { --ap-tint: var(--yellow); }
+
+/* ── the chip ─────────────────────────────────────────────────────────────── */
+
+.ap-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 20px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--pill);
+    background: color-mix(in srgb, var(--ap-tint) 12%, transparent);
+    color: var(--ap-tint);
+    font: 500 var(--fs-xs)/var(--lh-none) var(--sans);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--t-fast) var(--ease);
+}
+.ap-chip:hover,
+.ap-chip.on { background: color-mix(in srgb, var(--ap-tint) 24%, transparent); }
+.ap-chip:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+/* Off is an offer, not a state worth colour: quieter until hovered. */
+.ap-chip[data-mode="off"] { background: transparent; box-shadow: inset 0 0 0 1px var(--outline-soft); }
+.ap-chip[data-mode="off"]:hover,
+.ap-chip[data-mode="off"].on { background: var(--s3); }
+
+.ap-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+.ap-chip[data-mode="off"] .ap-dot { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+
+.ap-chip.sig { height: 26px; padding: 0 11px; }
+.conv-sub .ap-chip { height: 18px; font-size: var(--fs-xs); }
+
+/* ── the panel ────────────────────────────────────────────────────────────── */
+
+.ap-panel {
+    position: relative;
+    margin: 8px 0 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--s4);
+    border-left: 3px solid var(--ap-tint);
+    border-radius: var(--r-sm);
+    background: var(--s2);
+    font: 400 var(--fs-md)/var(--lh-snug) var(--sans);
+    color: var(--text-2);
+}
+.ap-pop .ap-panel { margin: 8px 0 0; }
+
+.ap-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.ap-head strong { color: var(--text); font-weight: 600; }
+.ap-close {
+    margin-left: auto;
+    border: 0;
+    padding: 2px 4px;
+    background: none;
+    color: var(--text-3);
+    font-size: var(--fs-md);
+    cursor: pointer;
+}
+.ap-close:hover { color: var(--text); }
+
+.ap-what,
+.ap-status,
+.ap-last { margin: 6px 0 0; }
+.ap-what,
+.ap-last { color: var(--text-3); font-size: var(--fs-sm); }
+.ap-status { color: var(--ap-tint); font-weight: 500; }
+
+.ap-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 10px;
+}
+.ap-merge { padding-top: 10px; border-top: 1px solid var(--s4); }
+
+.ap-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-3);
+    font-size: var(--fs-sm);
+}
+.ap-field select {
+    height: 24px;
+    border: 1px solid var(--outline-soft);
+    border-radius: var(--r-sm);
+    background: var(--s3);
+    color: var(--text);
+    font: inherit;
+}
+
+.ap-btn {
+    flex: none;
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid var(--outline-soft);
+    border-radius: var(--pill);
+    background: var(--s3);
+    color: var(--text);
+    font: 500 var(--fs-sm)/var(--lh-none) var(--sans);
+    cursor: pointer;
+    transition: background var(--t-fast) var(--ease);
+}
+.ap-btn:hover:not(:disabled) { background: var(--s4); }
+.ap-btn.primary {
+    border-color: transparent;
+    background: var(--blue-cont);
+    color: var(--blue);
+}
+.ap-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 26%, transparent); }
+.ap-btn:disabled { opacity: 0.6; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+    .ap-chip, .ap-btn { transition: none; }
+}
