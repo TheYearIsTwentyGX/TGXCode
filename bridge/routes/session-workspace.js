@@ -30,6 +30,7 @@ const git = require('../git');
 const { NEXT, readJson, send } = require('../http');
 const prStore = require('../pr-store');
 const prReviews = require('../pr-reviews');
+const prAutopilot = require('../pr-autopilot');
 const pulls = require('../pulls');
 const scratchpad = require('../scratchpad');
 
@@ -345,6 +346,7 @@ async function handle(req, res, url, pathname, seg, who) {
             for (const pr of out.prs || []) {
                 const open = pr.repo ? prStore.lookup(pr.repo, pr.number, pr.url) : null;
                 pr.review = prReviews.summaryFor(pr.repo, pr.number, open && open.headSha);
+                pr.autopilot = prAutopilot.summaryFor(pr.repo, pr.number);
             }
             return send(res, 200, { ...out, repo: repo || null });
         }

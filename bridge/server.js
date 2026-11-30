@@ -66,6 +66,7 @@ const prReviews = require('./pr-reviews');
 const prOwners = require('./pr-owners');
 const laterDelivery = require('./later-delivery');
 const wakes = require('./wakes');
+const prAutopilot = require('./pr-autopilot');
 const { Orchestrators } = require('./orchestrators');
 const orchestration = require('./orchestration');
 const { pair } = require('./pairing');
@@ -457,6 +458,11 @@ function remoteRefusal(pathname, method) {
     if (pathname === '/api/skills' || pathname.startsWith('/api/skills/')) {
         return 'skills can only be managed on the machine they live on';
     }
+    // Merging is a write to GitHub as the user, and nothing a phone can take back.
+    // Turning autopilot on stays open; docs/remote.md says why the two differ.
+    if (pathname === '/api/autopilot/merge') {
+        return 'merging can only be started from the machine the pull request was raised on';
+    }
     if (pathname === '/api/shutdown') {
         return 'the bridge can only be shut down from the machine it runs on';
     }
@@ -712,6 +718,16 @@ wakes.init({
     changed: () => { broadcast('later-changed', laterPayload()); laterDelivery.armNext(); },
 });
 
+// PR autopilot wakes a PR's session through the same store; see
+// bridge/pr-autopilot.js. Its pass runs at the end of each PR refresh.
+prAutopilot.init({
+    index, pool, later, sessionCwd,
+    kickLater: () => tickLater().catch(err => console.error(
+        `[tgxcode] autopilot delivery failed: ${err.message}`)),
+    laterChanged: () => broadcast('later-changed', laterPayload()),
+    notify: (entry) => filed(notifications.record(entry)),
+});
+
 /**
  * Log a remote request, once per minute per source rather than per request.
  *
@@ -781,6 +797,7 @@ const ROUTES = [
     require('./routes/github'),
     require('./routes/worktrees'),
     require('./routes/pr-reviews'),
+    require('./routes/autopilot'),
     require('./routes/quota'),
     require('./routes/analytics'),
     require('./routes/orchestrators'),

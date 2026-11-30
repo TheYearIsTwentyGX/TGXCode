@@ -51,6 +51,9 @@ the turn reads it.
 **What actually changed.** Per project: every directory with uncommitted work and
 every open pull request, linked back to the session that did it. PR status —
 draft, approved, checks failing, conflicting, merged — sits on the session title.
+Turn on **Auto-fix** for a PR and the session that raised it is woken when checks
+fail, a review arrives or the branch conflicts, at most three times; **Merge when
+ready** sits beside it.
 
 **Review the diff, then send it back.** Click a line in a session's diff, or drag
 across several, and say what should change. The comments collect as chips beside
@@ -437,6 +440,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/search.js` | `/api/search` — full text across every transcript, with the same test/temp filtering as the list |
 | `bridge/routes/github.js` | `/api/github/*`: account, templates, teams, repo state, name check, publish; repos, resolve, clone-target, clone |
 | `bridge/routes/worktrees.js` | `/api/worktrees*`: the worktree janitor's listing, and the removal refused to remote callers |
+| `bridge/routes/autopilot.js` | `/api/autopilot` (PR autopilot's toggle and state) and `/api/autopilot/merge` (Merge when ready) |
 | `bridge/routes/pr-reviews.js` | `/api/pr-review` (the nightly review's findings) and `/api/pr-review/fix` (a session on the PR's branch to fix them) |
 | `bridge/routes/quota.js` | `/api/quota` and refreshing it |
 | `bridge/routes/session.js` | One session's conversation: read, delete, send, later, wake, handoff, stop, queue, permission, flags, attachments, suggestions, tasks, subagents |
@@ -467,6 +471,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/pr-refresh.js` | The clock that fills it: one pass over the repositories in play, and `prs-changed` when the answer moved |
 | `bridge/pr-reviews.js` | The nightly review read back: from the gate session's transcript, else the PR comment off the refresher's clock, parsed into findings |
 | `bridge/code-reviews.js` | The code reviews a session ran: the skill runs whose skill is a configured review type, with target, verdict and findings (a fork's ReportFindings, a JSON block, or the review's text) |
+| `bridge/pr-autopilot.js` | PR autopilot: when an armed PR's checks fail, a review lands or it conflicts, a framed `later` row wakes the session that raised it; the attempt cap, the stop conditions, the `test` rule and `gh pr merge --auto` |
 | `bridge/pr-owners.js` | The way back: which conversation raised each PR, keyed `owner/name#N` — `GET /api/pr-owners` |
 | `bridge/overview.js` | The live board: what every session is doing right now |
 | `bridge/taskboard.js` | The task board: everything outstanding, in a column per state |
@@ -695,6 +700,7 @@ Two rules worth knowing before you send a patch:
 | `web/term-pane.js` | The app's side of the terminal pane: the one `TerminalPane`, open per session, its height and head, and the shell/run tabs |
 | `web/markdown.js` | The transcript's markdown renderer |
 | `web/pr-refs.js` | A `#151` in a message: whose PR it is (hover card) and the chat that raised it (click) |
+| `web/pr-autopilot.js` | The Auto-fix chip beside a PR and its panel (the toggle, attempts, last wake, Merge when ready) — on the board and under the conversation header |
 | `web/pr-review.js` | The nightly review's verdict chip beside a PR, its findings, and the Fix this / Fix all buttons — on the board and under the conversation header |
 | `web/highlight.js` | The syntax highlighter behind it |
 | `web/sw.js` | A service worker for one thing only: buttons on a notification. No `fetch` handler |
@@ -739,6 +745,7 @@ Two rules worth knowing before you send a patch:
 | `web/css/preview.css` | The browser preview pane |
 | `web/css/search.css` | The Search transcripts panel. Last in the cascade and self-contained, reading only the shared tokens |
 | `web/css/digest.css` | The while-you-were-away card (web/digest.js), from existing tokens only |
+| `web/css/pr-autopilot.css` | The Auto-fix chip and its panel (web/pr-autopilot.js), from existing tokens only. Right after pr-review.css, whose popover host it shares |
 | `web/css/templates.css` | The template rows in the Start-a-session dialog. Layout only, pending the dialog restyle |
 | `web/css/reviews.css` | The Reviews pane, the code-review findings dialog and Settings › Code reviews, from existing tokens only. After pr-review.css, whose finding rows it reuses |
 | `web/css/images.css` | The Images pane's grid and the image preview's occurrence stepper, from existing tokens only. After reviews.css |

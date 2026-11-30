@@ -144,11 +144,16 @@ function laterChip(m) {
     // A wake-up (bridge/wakes.js) rides on the same store and the same chip, and
     // says which it is: one the session set for itself, or the bridge's own after
     // a usage-limit stop. Its mode is the session's own, so it is not shown loud.
-    const wake = m.kind === 'wake' || m.kind === 'limit';
-    const tag = m.kind === 'limit' ? 'after limit' : m.kind === 'wake' ? 'wake-up' : null;
+    // PR autopilot's wake (bridge/pr-autopilot.js) is the third kind: the bridge
+    // telling the session its pull request moved.
+    const wake = m.kind === 'wake' || m.kind === 'limit' || m.kind === 'autopilot';
+    const tag = m.kind === 'limit' ? 'after limit' : m.kind === 'wake' ? 'wake-up'
+        : m.kind === 'autopilot' ? 'auto-fix' : null;
     const tagTitle = m.kind === 'limit'
         ? `Resumes this session after the ${m.reason || 'usage limit'} resets. Turn this off in Settings → Quota.`
-        : `This session set this wake-up for itself${m.reason ? `: ${m.reason}` : ''}`;
+        : m.kind === 'autopilot'
+            ? `PR autopilot: ${m.reason || 'a pull request moved'}. Turn it off from the PR's Auto-fix chip.`
+            : `This session set this wake-up for itself${m.reason ? `: ${m.reason}` : ''}`;
     return html`<div key=${m.id} data-id=${m.id}
         class=${`later-chip${open ? ' open' : ''}${done ? ' done' : ''}${bad ? ' bad' : ''}${wake ? ' wake' : ''}`}>
         <span class="later-when" title=${new Date(m.at).toLocaleString()}>${laterWhen(m)}</span>

@@ -30,6 +30,7 @@ import { openSession } from '../transcript/conversation.js';
 import { openWorktrees } from '../worktrees.js';
 import { icon, paint } from './parts.js';
 import { reviewChip, reviewKey, reviewPanel } from '../pr-review.js';
+import { autopilotChip, autopilotKey, autopilotPanel } from '../pr-autopilot.js';
 
 export async function loadDash({ refresh = false, silent = false } = {}) {
     if (state.dash.loading) return;
@@ -179,7 +180,22 @@ function dashRow(project, w) {
                 },
             }));
         }
+        // Auto-fix and Merge when ready, for an open PR. The bridge picks the
+        // session that raised it, and says so when no session here did.
+        if (pr.repo && (!pr.state || pr.state === 'OPEN')) {
+            const key = autopilotKey(pr.repo, pr.number);
+            signals.push(autopilotChip(pr.autopilot, {
+                key: `${pr.url}-autopilot`, cls: 'sig', open: state.dash.autopilotOpen === key,
+                onToggle: () => {
+                    state.dash.autopilotOpen = state.dash.autopilotOpen === key ? null : key;
+                    renderDash();
+                },
+            }));
+        }
     }
+    const piloting = state.dash.autopilotOpen
+        ? w.prs.find(pr => pr.repo && autopilotKey(pr.repo, pr.number) === state.dash.autopilotOpen)
+        : null;
     const reviewing = state.dash.reviewOpen
         ? w.prs.find(pr => pr.repo && reviewKey(pr.repo, pr.number) === state.dash.reviewOpen)
         : null;
@@ -203,6 +219,11 @@ function dashRow(project, w) {
                         : null}
                 </ul>` : null}
             ${reviewing ? reviewPanel(reviewing, w.dir || project.cwd, { rerender: renderDash }) : null}
+            ${piloting ? autopilotPanel(piloting, {
+                rerender: renderDash,
+                onChanged: () => loadDash({ silent: true }),
+                onClose: () => { state.dash.autopilotOpen = null; renderDash(); },
+            }) : null}
             <div class="ws-sessions">
                 ${w.sessions.map(s => dashSession(s))}
                 ${w.moreSessions ? html`<span key="more" class="ws-more">${`+${w.moreSessions} older`}</span>` : null}

@@ -37,6 +37,7 @@ import { staleFor } from '../quota.js';
 import { state } from '../state.js';
 import { notePrRepo } from '../pr-refs.js';
 import { renderHeaderReview, reviewChip, reviewKey, toggleHeaderReview } from '../pr-review.js';
+import { autopilotChip, autopilotKey, renderHeaderAutopilot, toggleHeaderAutopilot } from '../pr-autopilot.js';
 import { loadCommands } from '../commands.js';
 import { holdOrchestrator, loadOrchestrator, paintOrchestratorButton } from '../orchestrator.js';
 import { dur as motionMs, enter, exit, fill, isUp, settle } from '../motion.js';
@@ -526,6 +527,16 @@ export function renderHeader() {
                 onToggle: () => toggleHeaderReview(key, renderHeader),
             }));
         }
+        // Auto-fix: drawn for every PR the status fetch placed, so that it can be
+        // turned on. The attempt count rides on the chip. See web/pr-autopilot.js.
+        const settled = live && (live.status === 'merged' || live.status === 'closed');
+        if (live && live.repo && can('send', s) && (!settled || live.autopilot)) {
+            const key = autopilotKey(live.repo, live.number);
+            bits.push(autopilotChip(live.autopilot, {
+                key: `${pr.url}-autopilot`, open: state.autopilotOpen === key,
+                onToggle: () => toggleHeaderAutopilot(key, renderHeader),
+            }));
+        }
     }
     // Clipped to fit, so the whole path was only ever in a tooltip nobody could
     // select. A click copies it.
@@ -534,6 +545,8 @@ export function renderHeader() {
 
     render(bits, dom.convSub);
     renderHeaderReview(state.prStatus ? [...state.prStatus.values()] : [], s.cwd, renderHeader);
+    renderHeaderAutopilot(state.prStatus ? [...state.prStatus.values()] : [], s.sessionId,
+        renderHeader, loadPrStatus);
     renderHeaderActions();
     paintComposerAccess();
 }

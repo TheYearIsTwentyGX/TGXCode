@@ -252,7 +252,7 @@ const mergeUnknown = (entry) => (entry.pulls || [])
  * A failed call backs off regardless of activity: gh being down is not something
  * that typing fixes, and asking harder is how a rate limit becomes a ban.
  */
-function interval(entry, active, now = Date.now()) {
+function interval(entry, active, now = Date.now(), watched = false) {
     if (!entry.ok) {
         const n = Math.min(Math.max(entry.attempts, 1), BACKOFF_MS.length) - 1;
         return BACKOFF_MS[n];
@@ -261,7 +261,9 @@ function interval(entry, active, now = Date.now()) {
     if (unknown && (entry.unknownStreak || 0) <= UNKNOWN_TRIES) return UNKNOWN_MS;
     if (entry.baseMovedAt && now - entry.baseMovedAt < MERGED_WINDOW_MS) return UNKNOWN_MS;
     if (active) return ACTIVE_MS;
-    if (unknown || checksRunning(entry)) return CHECKS_MS;
+    // `watched` is a repository with a PR on autopilot (bridge/pr-autopilot.js):
+    // somebody has asked to be told when it moves, so the idle floor is too slow.
+    if (watched || unknown || checksRunning(entry)) return CHECKS_MS;
     return IDLE_MS;
 }
 
@@ -270,13 +272,14 @@ function interval(entry, active, now = Date.now()) {
  *
  * 0 for one never asked about, which sorts it ahead of everything.
  */
-function dueAt(repo, active = false) {
+function dueAt(repo, active = false, watched = false) {
     const entry = state.repos.get(repo);
     if (!entry || !entry.checkedAt) return 0;
-    return entry.checkedAt + interval(entry, active);
+    return entry.checkedAt + interval(entry, active, Date.now(), watched);
 }
 
-const isDue = (repo, active = false, now = Date.now()) => dueAt(repo, active) <= now;
+const isDue = (repo, active = false, now = Date.now(), watched = false) =>
+    dueAt(repo, active, watched) <= now;
 
 /**
  * Mark a repository due immediately.
@@ -638,9 +641,13 @@ async function reposFor(sessions) {
  *   project with no PR linked anywhere still wants listing.
  * @param {boolean} [opts.force] list everything regardless of when it was last
  *   asked. The board's explicit Refresh, and nothing else.
+ * @param {Set<string>} [opts.autopilot] repositories with a PR on autopilot, which
+ *   are asked about at CHECKS_MS rather than the idle floor.
  * @returns {Promise<{changed: boolean, refreshed: string[], repos: Set<string>}>}
  */
-async function tick({ sessions = [], running = new Set(), extraRepos = [], force = false } = {}) {
+async function tick({
+    sessions = [], running = new Set(), extraRepos = [], force = false, autopilot = new Set(),
+} = {}) {
     load();
     const now = Date.now();
     const { bySession, repos } = await reposFor(sessions);
@@ -676,7 +683,8 @@ async function tick({ sessions = [], running = new Set(), extraRepos = [], force
     // Before deciding what is due, because a moved base makes its repository due.
     const watched = await watchBases(repos, now);
 
-    const due = [...repos].filter(repo => force || isDue(repo, active.has(repo), now));
+    const due = [...repos].filter(repo => force
+        || isDue(repo, active.has(repo), now, autopilot.has(repo)));
 
     let changed = false;
     if (due.length) {
@@ -730,6 +738,13 @@ function prune(sessions, repos) {
     keepOnly(state.terminal, wanted);
 }
 
+/** The head of a base branch as `watchBases` last saw it, or null. */
+function baseSha(repo, base) {
+    load();
+    const entry = state.repos.get(repo);
+    return (entry && entry.baseShas && entry.baseShas[base]) || null;
+}
+
 /** Everything the store holds, for tests and for a health route. */
 const snapshot = () => {
     load();
@@ -765,7 +780,7 @@ function reset() {
 }
 
 module.exports = {
-    openPulls, terminalPull, lookup, checkedAt, ghError,
+    openPulls, terminalPull, lookup, checkedAt, ghError, baseSha,
     forSession, forSessions,
     tick, invalidate, refreshRepo, resolveTerminal, reposFor, watchBases,
     dueAt, isDue, interval, checksRunning, mergeUnknown, carryMergeable,

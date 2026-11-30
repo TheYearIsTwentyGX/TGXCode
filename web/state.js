@@ -122,6 +122,12 @@ export const state = {
     prReviewOpen: null,
     // '<key>:<finding index>' or '<key>:all' while a Fix button's request is out.
     prReviewFixing: new Set(),
+    // PR autopilot (web/pr-autopilot.js): the panel open under the conversation
+    // header, by 'owner/name#N'; each panel's unsaved choices ({max, method}); and
+    // '<key>:toggle' / '<key>:merge' while a request is out.
+    autopilotOpen: null,
+    autopilotForm: new Map(),
+    autopilotBusy: new Set(),
     // {sessionId, repo} — the repository that session's checkout points at, from the
     // same response. What a bare `#N` in it means; see web/pr-refs.js.
     prRepo: null,
@@ -376,7 +382,7 @@ export const state = {
     },
     // The board of unfinished work. `at` is when the bridge last answered, so
     // opening it again does not re-run git over every worktree on the machine.
-    dash: { open: false, data: null, at: 0, loading: false, quiet: false, error: null, files: new Set(), reviewOpen: null },
+    dash: { open: false, data: null, at: 0, loading: false, quiet: false, error: null, files: new Set(), reviewOpen: null, autopilotOpen: null },
     // The analytics board (web/boards/analytics.js): the last rollup, for `days`.
     analytics: { open: false, data: null, at: 0, days: 30, loading: false, error: null },
     // The open conversation's spend, for its header: `/api/analytics/sessions/:id`,

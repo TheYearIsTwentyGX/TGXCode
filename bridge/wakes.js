@@ -75,7 +75,10 @@ function init(deps) {
     if (Number.isFinite(deps.limitGraceMs)) limitGraceMs = deps.limitGraceMs;
 }
 
-const isWake = (row) => !!row && (row.kind === 'wake' || row.kind === 'limit');
+// `autopilot` rides the same rules — never missed, as you were, dropped once sent
+// — because it is the bridge waking a session about its own pull request, which is
+// what a wake-up is. bridge/pr-autopilot.js says when one is set.
+const isWake = (row) => !!row && (row.kind === 'wake' || row.kind === 'limit' || row.kind === 'autopilot');
 
 // ---------------------------------------------------------------------------
 // When
@@ -309,6 +312,8 @@ function onTurnComplete(r) {
  * turned off or an orchestrator paused since it was set is honoured.
  */
 function dropReason(row) {
+    // Required here rather than at the top: pr-autopilot.js requires this file.
+    if (row && row.kind === 'autopilot') return require('./pr-autopilot').dropReason(row);
     if (!row || row.kind !== 'limit') return null;
     if (!limitPrefOn()) return 'resuming after the usage limit is turned off in Settings';
     if (handledByOrchestrator(row.sessionId)) return 'its orchestrator resumes it';
@@ -330,6 +335,6 @@ function deliveredText(row) {
 
 module.exports = {
     init, isWake, setWake, listWakes, cancelWakes, onTurnComplete, dropReason, deliveredText,
-    handledByOrchestrator, limitResetsAt, resolveWhen, parseIn, parseAt,
+    handledByOrchestrator, limitResetsAt, resolveWhen, parseIn, parseAt, settingsOf,
     MAX_SELF_WAKES, LIMIT_TEXT,
 };

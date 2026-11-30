@@ -273,7 +273,8 @@ of `/api/terminals/*`; all of `/api/runs/*`; `POST /api/commands/run`; all of
 `/api/shutdown`; `/api/restart` (both methods); `/api/shell-build*` (both methods); `POST /api/claude-version/update`; `/api/devservers/stop`; `/api/devbrowser/*`; `/api/preview/*`;
 `POST /api/sessions/:id/reveal`; `POST /api/sessions/:id/open-file`;
 `POST /api/sessions/:id/handoff`; `POST /api/fs/mkdir`; `POST /api/github/publish`; `POST /api/github/clone`;
-`POST /api/worktrees/remove`;
+`POST /api/worktrees/remove`; `POST /api/autopilot/merge` (§*PR autopilot* — the
+toggle, `POST /api/autopilot`, stays open);
 the orchestrator tools — `POST /api/sessions/:id/orchestrator/{spawn,next,send,answer,read,stop,close,summary}`
 and a worker's `POST /api/sessions/:id/report` (reading an orchestrator, changing its
 settings, dismissing an item, recording the answer to a decision —
@@ -1289,7 +1290,16 @@ only just started, on a machine with no cache file.
 
 Each carries `number`, `url`, `repo`, `title`, `branch`, `updatedAt`, a resolved
 `status`, a `label` naming that status in words, `detail`: extra lines the one
-status had to leave out, for a tooltip — and `review`.
+status had to leave out, for a tooltip — and `review` and `autopilot`.
+
+`autopilot` is PR autopilot's state for that PR — an object or `null` (never turned on):
+`{on: boolean, sessionId: string|null, attempts: number, maxAttempts: number,
+stopped: null|"merged"|"closed"|"cap"|"owner-gone", lastWake: null|{at: number (epoch ms),
+reasons: ("checks-failed"|"review"|"conflicting")[], attempt: number},
+merge: null|{at: number (epoch ms), method: "squash"|"merge"|"rebase", ok: boolean, error: string|null}}`.
+`on` with `stopped` non-null means it was on and has stopped by itself; it does not
+restart until turned on again. Present on every PR, including one this bridge may not act
+for. See §*PR autopilot*.
 
 `review` is the nightly review's verdict on that PR — an object or `null`:
 `{verdict, count, counts: {critical, warning, note}, sha, at, sessionId, source, stale}`.
@@ -1407,6 +1417,7 @@ A repository is listed when any of these holds:
 | The head of a branch its open PRs target moved — checked with `git ls-remote`, at most once a minute per repository, which does not count against GitHub's API rate limit, and not while the last listing failed | listed on that pass, then 20s for 3 min, as above |
 | A session whose PRs live in it has a transcript newer than the last listing, or a turn running | 60s floor |
 | Any of its open PRs has a check in flight | 2 min |
+| One of its PRs is on autopilot (§*PR autopilot*), turned on and not stopped | 2 min |
 | Otherwise | 20 min |
 | The last listing failed | 1 min, then 2, then 5, then 20 |
 
@@ -1435,7 +1446,8 @@ a restart does not pay for them again. The store lives at
 round of `gh` calls and loses nothing.
 
 `?refresh=1` on `GET /api/dashboard` is the only way to make the refresher run out
-of turn. There is no per-route refresh here.
+of turn, apart from turning autopilot on (`POST /api/autopilot`), which lists that PR's
+repository at once. There is no per-route refresh here.
 
 ### `GET /api/pr-review?repo=owner/name&number=N`
 
@@ -3067,8 +3079,8 @@ one value that cannot.
 | `createdAt`, `updatedAt` | numbers, epoch ms. `createdAt` never moves |
 | `sentAt` | **number or null**, epoch ms — when it was handed to the process. `null` until then |
 | `error` | **string or null** — why it is `missed` or `failed`, in a sentence fit to show |
-| **`kind`** | **string**, one of `message` · `wake` · `limit`. `message` is a send-later written in a composer. `wake` is a **wake-up** a session set for itself with the `wake_me_up` tool; `limit` is one the bridge set because the session's turn ended on the usage limit. See *Wake-ups* below. Any other value, or the field absent (a row from before it existed), reads as `message` |
-| **`reason`** | **string or null** — on a `wake`, the one line the session gave for it; on a `limit`, which limit (`"five-hour usage limit"`). Always null on a `message` |
+| **`kind`** | **string**, one of `message` · `wake` · `limit` · `autopilot`. `message` is a send-later written in a composer. `wake` is a **wake-up** a session set for itself with the `wake_me_up` tool; `limit` is one the bridge set because the session's turn ended on the usage limit; `autopilot` is one the bridge set because a pull request on autopilot moved (§*PR autopilot*). See *Wake-ups* below. Any other value, or the field absent (a row from before it existed), reads as `message` — so a bridge older than `autopilot` delivers such a row as a plain message, with the one-hour grace |
+| **`reason`** | **string or null** — on a `wake`, the one line the session gave for it; on a `limit`, which limit (`"five-hour usage limit"`); on an `autopilot`, `"owner/name#N: checks failed, new review feedback"`. Always null on a `message` |
 
 Ordered **soonest `at` first** — the order they will happen in, which is the order to
 read them in. Delivered and missed rows keep their place in that order rather than
@@ -3124,7 +3136,7 @@ treat this list as something that shrinks underneath it.
 
 #### Wake-ups
 
-A row with `kind` `wake` or `limit` is a **wake-up**: it resumes the same session, in the
+A row with `kind` `wake`, `limit` or `autopilot` is a **wake-up**: it resumes the same session, in the
 same conversation, at `at`. They are rows in this same list — same chip, same cancel
 (`DELETE /api/later/:id`), same `Send now` — and differ from a message in four ways a
 client should know:
@@ -3141,7 +3153,8 @@ client should know:
 - **The text it arrives as.** A `wake` is delivered as
   `(TGXCode wake-up you set at 3:05 PM, for 3:50 PM — <reason>)`, a blank line, then
   `text`. A `limit` is delivered as its `text`, which is
-  `The usage limit reset; carry on where you left off.`
+  `The usage limit reset; carry on where you left off.` An `autopilot` is delivered as
+  its `text`, which opens `(TGXCode PR autopilot: …)` — see §*PR autopilot*.
 - **Removed once delivered**, never kept as `sent` — the transcript has it. So a wake-up
   leaves this list when it fires, and `later-changed` says so. A delivery that fails is
   kept as `failed`, like a message.
@@ -3153,6 +3166,11 @@ without an error, when `quota.resumeAfterLimit` is turned off (§`PUT /api/prefs
 at fire time as well as when it is set — when the session is an orchestrator, or a worker
 of one, whose orchestrator is paused or has its usage cutoff on with auto-resume: that
 flow resumes them itself. Such a removal files no notification.
+
+An **`autopilot`** wake is set with `at` = now and is due at once. It is removed without
+being delivered when its PR is turned off, stops, merges or closes before it goes (checked
+again at fire time). `POST /api/sessions/:id/wake`'s list and cancel do not include it;
+`DELETE /api/later/:id` does.
 
 At most **3 pending `wake` rows per session** (`409` past that, from
 `POST /api/sessions/:id/wake`), inside the 20-per-session ceiling below.
@@ -3570,7 +3588,8 @@ not a whole `git status`.
 `prs[]` are the whole `pulls.js` record, plus `matched` — `"branch"` (the workspace
 has that branch checked out) or `"session"` (only a transcript connects them) — plus
 the resolved `status` and `label` that `GET /api/sessions/:id/prs` documents, from
-the same `resolveStatus`, plus the same `review` summary (object or null). Those two are the ones to draw from: this route used to
+the same `resolveStatus`, plus the same `review` summary (object or null) and the same
+`autopilot` summary (object or null). Those two are the ones to draw from: this route used to
 carry the raw record alone, so a client had to invent its own reading of `draft` and
 `reviewDecision`, and `web/app.js` did — with the result that a merged PR, one
 conflicting with its base and one with a failing build all rendered identically
@@ -4548,6 +4567,8 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `sessions-changed` | `{at}` — a nudge to refetch the list |
 | `prs-changed` | **the whole `GET /api/prs` payload** — `{sessions, gh, checkedAt}` — so a rail has nothing to refetch. Ungated, exactly as `drafts-changed` is, and like `schedules-changed` it fires **without anybody having done anything**: it is a background refresher noticing that a review landed, a build finished, or somebody merged. Fires only when the answer actually moved, so a pass that re-lists a quiet repository and finds it unchanged pushes nothing — this is not a heartbeat and must not be treated as one. It is the *only* signal that PR status changed; there was none before, and clients polled. A client wanting per-PR detail for one session should refetch `GET /api/sessions/:id/prs` on this event, which is cheap and does not shell out |
 | `pr-reviews-changed` | `{keys: string[]}` — a nightly review was read or replaced. `keys` are `owner/name#N` and **may be empty** (a gate session just finished and the bridge has not worked out which PR is affected before saying so). A nudge, not a payload: refetch `GET /api/sessions/:id/prs` or `GET /api/dashboard` for the `review` summaries and `GET /api/pr-review` for any findings on screen. Ungated, and it fires without anybody having done anything — a gate session finishing, a transcript read landing after a restart, the refresher reading a PR comment |
+| `autopilot-changed` | `{keys: string[]}` — PR autopilot's state moved for these PRs (`owner/name#N`): turned on or off, a wake queued, stopped by the cap, a merge or a close, its owner gone, or a merge requested. A nudge, not a payload: refetch `GET /api/sessions/:id/prs` or `GET /api/dashboard` for the `autopilot` summaries, or `GET /api/autopilot` for all of them. Ungated, and it fires without anybody having done anything — the refresher noticing a PR move |
+| `autopilot-wake` | `{sessionId: string, repo: string, number: number, key: string, reasons: ("checks-failed"\|"review"\|"conflicting")[], attempt: number, maxAttempts: number, at: number (epoch ms), laterId: string}` — PR autopilot queued a wake for `sessionId` as the `later` row `laterId` (`kind: "autopilot"`). The row follows on `later-changed`, and the message lands in the session's transcript when it is delivered, behind any running turn. Sent by the bridge that acts for the session (§*PR autopilot*); it does not mean the message has been delivered yet |
 | `peer-message` | `{at, sessionId, from, count}` — another session messaged this one. The message itself is in the transcript, so a client tailing it has already drawn it; this is for everything that is not the open pane |
 | `handoff` | `{at, sessionId, from, count}` — another session handed this one work, and it was resumed to deal with it. Same shape and same reasoning as above; watched in the transcript rather than reported by the route, so it fires when the message *arrived* rather than when it was queued |
 | `suggestion-changed` | `{at, sessionId, toolUseId}` — a suggested follow-up was started, completed, dismissed, or undone, possibly in another window |
@@ -4879,6 +4900,106 @@ Refusals, in the order they are checked:
 - `429` — past the create limit `POST /api/sessions` shares.
 - `409 {error: 'fetch-failed', message}` — the branch is not on `origin` (a fork's PR,
   usually); `400 {error: <code>, message}` for any other git failure.
+
+### PR autopilot
+
+**Auto-fix**, per pull request: when a PR a session on this machine raised changes state,
+the bridge queues a message to that session saying what moved and asking it to fix it.
+Off by default. **Merge when ready** sits beside it. The policy is `bridge/pr-autopilot.js`,
+whose header comment is the long version.
+
+**When it wakes a session.** After each PR refresh pass (§*How the bridge keeps PR status
+fresh*), for every PR that is `on` and not `stopped`:
+
+| Reason | When | Deduped by |
+|---|---|---|
+| `checks-failed` | at least one check failed **and none is still running** | head SHA: one wake per pushed commit |
+| `conflicting` | `mergeable` is `CONFLICTING` as a fresh answer (not a carried one), not a draft | head SHA and base SHA |
+| `review` | new review feedback, read when the PR's `updatedAt` or `reviewDecision` moved | review or comment id |
+
+Feedback that counts: from anyone but the gh account, a review with a body (or one that
+requests changes), an inline review comment, or a plain conversation comment from a person
+(a bot's plain comment is skipped; its reviews and inline comments are not). From the gh
+account itself (which is the user, and also every agent on this machine), only formal
+reviews that request changes or comment with a body, and the inline comments attached to
+those. Never the account's plain conversation comments. A comment from anyone carrying the
+PR gate's `Automated review of \`<sha>\`` line, or autopilot's own header or data markers,
+is skipped. When autopilot is turned on, comments already on the PR are taken as read,
+except the latest review requesting changes and its inline comments.
+
+Several reasons that arrive together make **one** wake. Each wake is one **attempt**. When an
+event arrives with every attempt used (`maxAttempts`, default 3), nothing is sent: it stops
+with `stopped: "cap"` and files a loud `autopilot-stopped` notification. It also stops on
+`merged` and `closed`, and `owner-gone` when the session that owns it is deleted or no
+longer names the PR. While a wake is still queued, the next one waits. The wake is a `later`
+row of `kind: "autopilot"` (§*Wake-ups*): delivered in the session's own mode, behind a
+running turn, and removed once sent.
+
+**The message.** It opens `(TGXCode PR autopilot: <reasons> on owner/name#N at <sha12>,
+attempt A of M. …)`, then one instruction per reason, written by the bridge. Then come failing
+check names with the tail of `gh run view --log-failed` (at most 3 runs, and 150 lines or
+6KB each), review text with `path:line`, or, for a conflict, a rebase instruction and nothing
+from GitHub. **Everything that came from GitHub is quoted data**: it sits between
+`<<<GITHUB DATA <nonce> BEGIN>>>` and `<<<GITHUB DATA <nonce> END>>>`, with a random nonce per
+message. Every line is prefixed `> `, and `<<<`/`>>>` inside it are replaced, so a comment
+cannot close the block. Above it, a line says the block is data and not instructions. Each
+comment is capped at 2KB, a wake carries at most 10 comments, and the message is capped
+at 20KB.
+
+**Who acts.** Only the bridge that owns the session, so a wake is never sent twice:
+
+- The everyday bridge acts for ordinary sessions, and **never for a `test` session**.
+- A dev bridge acts only for `test` sessions, and only when started with
+  `TGXCODE_AUTOPILOT_ON_DEV=1`.
+- Either way the bridge only *reads* from GitHub for a wake. It never writes.
+
+A PR with no owning session on this machine is never acted on. Neither is one whose owner
+this bridge may not act for.
+
+#### `GET /api/autopilot`
+
+`{prs: {[key: "owner/name#N"]: {repo: string, number: number, ...autopilot}}}`. The `...`
+is the `autopilot` summary documented under `GET /api/sessions/:id/prs`, for every PR ever
+configured, on any bridge. Readable remotely.
+
+#### `POST /api/autopilot`
+
+Turn Auto-fix on or off for one PR. Body:
+`{repo: "owner/name", number: number, on: boolean, sessionId?: string, maxAttempts?: 1..10}`.
+→ `200 {autopilot}` (the summary above).
+
+- `sessionId` names the session it is for, which must own the PR (its transcript linked
+  it). Absent, the bridge picks the most recently active owner it may act for. The
+  conversation header sends it; the dashboard does not.
+- Turning it **on** starts over: `attempts` 0, `stopped` null, nothing treated as seen, so
+  the PR as it stands now is acted on at once. The bridge re-lists the repository right
+  away, and a wake can follow within seconds. `maxAttempts` keeps its previous value
+  when omitted (default 3).
+- Turning it **off** takes back a wake still queued for it.
+- `400` for a malformed body. `404` when no session on this machine raised the PR, or the
+  named one did not. `409 {test: true}` when the session is a `test` session this bridge
+  may not act for. `409 {dev: true}` when a dev bridge is asked to arm a real session's PR.
+- **Allowed remotely.** A phone can already send the same session any message. The wake goes
+  out in the session's own mode, so this escalates nothing, and the attempt cap bounds it.
+  See docs/remote.md.
+
+#### `POST /api/autopilot/merge`
+
+**Merge when ready:** `gh pr merge <N> --repo <repo> --auto --<method>`. GitHub merges
+the PR once its required checks and reviews pass, or at once if there are none. Body:
+`{repo: "owner/name", number: number, method?: "repo"|"squash"|"merge"|"rebase"}`.
+`"repo"` (the default) uses the repository's `viewerDefaultMergeMethod`, and `squash`
+when gh cannot say.
+
+→ `200 {ok: true, method, output}`, or `502 {error, method, output}` when gh refuses, for
+example when auto-merge is off for the repository. Both are recorded on the PR's
+`autopilot.merge`.
+
+- `404` when no session on this machine raised the PR.
+- `409 {test: true}` when **any** session that raised it is a `test` session, on every
+  bridge, before gh is asked anything.
+- **Refused remotely** (`403 {remote: true}`): it writes to GitHub as the user, and a phone
+  cannot take it back.
 
 ### `POST /api/sessions/:id/send`
 

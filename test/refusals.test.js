@@ -407,6 +407,16 @@ const HOME = os.homedir();
     });
     check('removing a worktree remotely', wtRemove.status, 403);
     check('…and it says it is a remote refusal', !!(wtRemove.body && wtRemove.body.remote), true);
+    // PR autopilot's merge writes to GitHub as the user; the toggle is allowed.
+    const apMerge = await call('POST', '/api/autopilot/merge', {
+        headers: PHONE, body: { repo: 'acme/demo', number: 7 },
+    });
+    check('merge when ready remotely', apMerge.status, 403);
+    check('…and it says it is a remote refusal', !!(apMerge.body && apMerge.body.remote), true);
+    const apToggle = await call('POST', '/api/autopilot', {
+        headers: PHONE, body: { repo: 'acme/demo', number: 7, on: true },
+    });
+    check('the autopilot toggle gets past the remote rule (no owner here: 404)', apToggle.status, 404);
     check('dontAsk remotely', (await call('POST', '/api/sessions', {
         headers: PHONE, body: { cwd: HOME, prompt: 'x', permissionMode: 'dontAsk' },
     })).status, 403);

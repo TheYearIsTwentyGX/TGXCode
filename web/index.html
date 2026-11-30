@@ -45,6 +45,7 @@
 <link rel="stylesheet" href="./css/digest.css">
 <link rel="stylesheet" href="./css/templates.css">
 <link rel="stylesheet" href="./css/pr-review.css">
+<link rel="stylesheet" href="./css/pr-autopilot.css">
 <link rel="stylesheet" href="./css/reviews.css">
 <link rel="stylesheet" href="./css/images.css">
 <link rel="stylesheet" href="./css/palette.css">
@@ -605,6 +606,9 @@
         <!-- The nightly review of one of this session's PRs, opened from its
              chip in #conv-sub. Drawn by web/pr-review.js. -->
         <div id="pr-review-pop" class="prr-pop" hidden></div>
+        <!-- Auto-fix and Merge when ready for one of this session's PRs, opened
+             from its chip in #conv-sub. Drawn by web/pr-autopilot.js. -->
+        <div id="pr-autopilot-pop" class="prr-pop ap-pop" hidden></div>
         <div id="agents" class="agents" aria-label="Subagents"></div>
         <div id="channels" class="channels"></div>
       </div>

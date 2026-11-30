@@ -626,9 +626,172 @@ async function setVerdictLabel(repo, number, want, present = []) {
     };
 }
 
+// ---------------------------------------------------------------------------
+// PR autopilot's reads, and its one write
+// ---------------------------------------------------------------------------
+//
+// bridge/pr-autopilot.js decides when a pull request has moved and what to tell
+// the session that owns it; these are the gh verbs it needs to say what moved.
+// Every one but the last is a read. The last, `enableAutoMerge`, is the only
+// write autopilot makes, and the rule about who may call it (never for a `test`
+// session, never from a phone) is policy and lives in that file and server.js.
+
+/** A CheckRun or StatusContext that finished badly, from a raw rollup entry. */
+function failedEntry(c) {
+    if (!c || typeof c !== 'object') return null;
+    const v = (typeof c.status === 'string' && c.status)
+        ? (c.status === 'COMPLETED' ? String(c.conclusion || '') : c.status)
+        : String(c.state || '');
+    if (!CHECK_FAILED.has(v)) return null;
+    const url = c.detailsUrl || c.targetUrl || null;
+    const m = /\/actions\/runs\/(\d+)/.exec(String(url || ''));
+    return {
+        name: c.name || c.context || 'check',
+        workflow: c.workflowName || null,
+        conclusion: v,
+        url,
+        runId: m ? m[1] : null,
+    };
+}
+
+/**
+ * The checks that failed on a PR, by name, with the Actions run each belongs to.
+ *
+ * `gh pr view` rather than `gh pr checks --json`, which the gh on this machine
+ * (2.46) does not have. `headSha` comes back with it so the caller can tell
+ * whether these are the failures of the commit it was asking about.
+ */
+async function failedChecks(repo, number) {
+    const r = await run('gh', ['pr', 'view', String(number), '--repo', repo,
+        '--json', 'headRefOid,statusCheckRollup']);
+    if (!r.ok) return { ok: false, error: ghError(r), headSha: null, failed: [] };
+    try {
+        const data = JSON.parse(r.stdout);
+        const failed = (Array.isArray(data.statusCheckRollup) ? data.statusCheckRollup : [])
+            .map(failedEntry).filter(Boolean);
+        return { ok: true, error: null, headSha: data.headRefOid || null, failed };
+    } catch (err) {
+        return { ok: false, error: `could not read gh output: ${err.message}`, headSha: null, failed: [] };
+    }
+}
+
+// Colour codes in a CI log are noise to a model and to a person reading it here.
+const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
+
+/**
+ * The last lines of a failed Actions run's log — `gh run view --log-failed`.
+ *
+ * The tail, because the error is nearly always at the bottom and the top is
+ * setup. Capped twice, by lines and by bytes, because one minified line can be
+ * longer than a hundred ordinary ones.
+ */
+async function failedLog(repo, runId, { maxLines = 150, maxBytes = 6000 } = {}) {
+    const r = await run('gh', ['run', 'view', String(runId), '--repo', repo, '--log-failed'],
+        { timeout: 60_000 });
+    if (!r.ok) return { ok: false, error: ghError(r), text: '', clipped: false };
+    let lines = r.stdout.replace(ANSI, '').split('\n');
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    let clipped = false;
+    if (lines.length > maxLines) { lines = lines.slice(-maxLines); clipped = true; }
+    let text = lines.join('\n');
+    if (text.length > maxBytes) { text = text.slice(-maxBytes); clipped = true; }
+    return { ok: true, error: null, text, clipped };
+}
+
+/** One `gh api` list, every page, as an array. `--jq '.[]|@json'` is one object a line. */
+async function apiList(path) {
+    const r = await run('gh', ['api', path, '--paginate', '--jq', '.[] | @json']);
+    if (!r.ok) return { ok: false, error: ghError(r), items: [] };
+    try {
+        const items = r.stdout.split('\n').filter(l => l.trim()).map(l => JSON.parse(l));
+        return { ok: true, error: null, items };
+    } catch (err) {
+        return { ok: false, error: `could not read gh output: ${err.message}`, items: [] };
+    }
+}
+
+const who = (u) => ({
+    author: (u && u.login) || null,
+    bot: !!(u && (u.type === 'Bot' || /\[bot\]$/.test(u.login || ''))),
+});
+
+/**
+ * Everything said on a pull request: formal reviews, the inline comments that
+ * hang off them, and the conversation tab's plain comments.
+ *
+ * Three calls, and all three have to answer: a caller deduping by id must not
+ * mistake "could not read" for "nothing new", so one failure fails the lot.
+ */
+async function prComments(repo, number) {
+    const [reviews, inline, issue] = await Promise.all([
+        apiList(`repos/${repo}/pulls/${number}/reviews`),
+        apiList(`repos/${repo}/pulls/${number}/comments`),
+        apiList(`repos/${repo}/issues/${number}/comments`),
+    ]);
+    const bad = [reviews, inline, issue].find(x => !x.ok);
+    if (bad) return { ok: false, error: bad.error, reviews: [], comments: [], issueComments: [] };
+    return {
+        ok: true,
+        error: null,
+        reviews: reviews.items.map(x => ({
+            id: x.id, ...who(x.user), state: x.state || null, body: x.body || '',
+            at: x.submitted_at || null, url: x.html_url || null,
+        })),
+        comments: inline.items.map(x => ({
+            id: x.id, ...who(x.user), body: x.body || '', path: x.path || null,
+            line: x.line ?? x.original_line ?? null, reviewId: x.pull_request_review_id ?? null,
+            at: x.created_at || null, url: x.html_url || null,
+        })),
+        issueComments: issue.items.map(x => ({
+            id: x.id, ...who(x.user), body: x.body || '', at: x.created_at || null,
+            url: x.html_url || null,
+        })),
+    };
+}
+
+// The account gh speaks as. It does not change under a running bridge, so a
+// success is kept for the life of the process; a failure is not kept, so a token
+// fixed later is noticed.
+let viewer = null;
+
+/** The login gh is authenticated as, or null when gh cannot say. */
+async function viewerLogin() {
+    if (viewer) return viewer;
+    const r = await run('gh', ['api', 'user', '--jq', '.login']);
+    const login = r.ok ? r.stdout.trim() : '';
+    if (login) viewer = login;
+    return login || null;
+}
+
+const MERGE_METHODS = new Set(['squash', 'merge', 'rebase']);
+
+/**
+ * The merge method GitHub would preselect for this account on this repository
+ * — `viewerDefaultMergeMethod` — lower-cased to a `gh pr merge` flag, or null.
+ */
+async function defaultMergeMethod(repo) {
+    const r = await run('gh', ['repo', 'view', repo, '--json', 'viewerDefaultMergeMethod']);
+    if (!r.ok) return null;
+    try {
+        const m = String(JSON.parse(r.stdout).viewerDefaultMergeMethod || '').toLowerCase();
+        return MERGE_METHODS.has(m) ? m : null;
+    } catch { return null; }
+}
+
+/**
+ * `gh pr merge --auto`: merge once the branch's requirements are met. Where there
+ * are none, gh merges at once, which is what "when ready" means then.
+ */
+async function enableAutoMerge(repo, number, method) {
+    if (!MERGE_METHODS.has(method)) return { ok: false, error: `unknown merge method ${method}`, output: '' };
+    const r = await run('gh', ['pr', 'merge', String(number), '--repo', repo, '--auto', `--${method}`]);
+    return { ok: r.ok, error: r.ok ? null : ghError(r), output: (r.stdout || r.stderr || '').trim().slice(0, 2000) };
+}
+
 module.exports = {
     run, ghError, forgetRepo,
     githubRepo, repoOf, originWebUrl, originUrlOf, openPulls, remoteHeads, pullState, resolveStatus, checkSummary,
     resolveBatch, aggregate, ATTENTION_ORDER,
     comment, ensureLabel, setVerdictLabel, VERDICT_LABELS,
+    failedChecks, failedLog, prComments, viewerLogin, defaultMergeMethod, enableAutoMerge, MERGE_METHODS,
 };
