@@ -168,7 +168,8 @@ agree. Glyph sizes may stay literal.
   card is 8px or a pill, never 12px. Strays left: 1, 2, 4, 5, 9px in a few
   places (listed per chunk), and the preview device frames, which keep real
   device radii.
-- **Layers** — `--z-scrim` 50 · `--z-pop` 60 (menus, popovers) · `--z-over` 70
+- **Layers** — `--z-card` 40 (a non-modal card, under dialogs; the
+  while-you-were-away digest) · `--z-scrim` 50 · `--z-pop` 60 (menus, popovers) · `--z-over` 70
   (the context menu, over dialogs) · `--z-toast` 80. Layers inside one panel
   (2–5) stay literal; they are that panel's business.
 - **Elevation** — `--shadow-1` (a lift under hover) · `--shadow-toast` ·

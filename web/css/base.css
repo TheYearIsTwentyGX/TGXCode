@@ -200,6 +200,7 @@
 
     /* Layers that cross the whole window. Smaller numbers inside a panel are
        that panel's own business and stay literal. */
+    --z-card:  40;   /* a card that is not modal: over the panes, under dialogs */
     --z-scrim: 50;
     --z-pop:   60;   /* menus and popovers, over the page */
     --z-over:  70;   /* the context menu, over dialogs too */
