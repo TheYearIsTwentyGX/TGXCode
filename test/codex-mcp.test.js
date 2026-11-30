@@ -193,6 +193,7 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
         assert.deepStrictEqual(card, {
             id: 'exec-1', kind: 'suggestion', ts: '2026-11-26T10:00:00Z',
             prompt: 'Tidy the scheduler', why: 'It drifted', title: 'Scheduler tidy', cwd: '/proj',
+            acceptance: [], blockedBy: [],
         });
         const claude = parseSuggestion({ type: 'tool_use', id: 'tu1', name: 'mcp__tgxcode__suggest_session',
             input: codexItem.arguments }, { timestamp: 't', cwd: '/proj' });
@@ -236,7 +237,7 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
         const card = events.find(e => e.kind === 'suggestion');
         assert.ok(card, 'the call is a card');
         assert.deepStrictEqual(card, { id: 'exec-01d1', kind: 'suggestion', ts: '2026-11-26T20:09:37.302Z',
-            prompt: 'Write the docs', why: null, title: null, cwd: '/home/me/proj' },
+            prompt: 'Write the docs', why: null, title: null, cwd: '/home/me/proj', acceptance: [], blockedBy: [] },
             'with the thread\'s directory, since the call named none');
         assert.ok(!events.some(e => e.kind === 'tool' && e.id === 'exec-01d1'), 'and not a tool row as well');
         const handoff = events.find(e => e.kind === 'tool' && e.id === 'exec-02');

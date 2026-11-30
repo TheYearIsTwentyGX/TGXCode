@@ -736,6 +736,36 @@ button.op-row:hover { --row: var(--s2); }
 .op-activity > .op-fold:hover,
 .op-sec[aria-label="Merge order"] > .op-fold:hover { color: var(--text); }
 
+/* ── task queue: merge order's rows, with a state word between ──────── */
+
+.op-order.op-queue li {
+    grid-template-columns: 22px 64px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--sp-4) var(--sp-6);
+    padding-top: var(--sp-3);
+    padding-bottom: var(--sp-3);
+}
+.op-queue .op-num, .op-q-state { margin-top: 1px; }
+.op-q-main { display: grid; justify-items: start; gap: var(--sp-1); min-width: 0; }
+.op-q-main > .op-order-t { max-width: 100%; line-height: 22px; }
+.op-q-state {
+    font: 500 var(--fs-xs)/22px var(--sans);
+    color: var(--text-3);
+}
+.op-q-state[data-state="ready"]     { color: var(--blue); }
+.op-q-state[data-state="started"]   { color: var(--green); }
+.op-q-state[data-state="completed"] { color: var(--purple); }
+.op-q-state[data-state="broken"]    { color: var(--red); }
+/* Waiting on another task, or out of play: greyed, and in place. */
+.op-queue li:is([data-state="waiting"], [data-state="broken"], [data-state="dismissed"]) .op-order-t { color: var(--text-4); }
+.op-queue li:is([data-state="waiting"], [data-state="dismissed"]) .op-num { background: var(--s2); color: var(--text-4); }
+.op-queue li[data-state="completed"] .op-num { background: color-mix(in srgb, var(--purple) 22%, var(--s2)); color: var(--purple); }
+.op-q-wait { font: 400 var(--fs-sm)/var(--lh-snug) var(--sans); color: var(--text-4); overflow-wrap: anywhere; }
+.op-q-wait[data-kind="cycle"] { color: var(--red); }
+.op-q-accept > summary { cursor: pointer; font: 400 var(--fs-xs)/var(--lh-snug) var(--sans); color: var(--text-4); }
+.op-q-accept > summary:hover { color: var(--text-2); }
+.op-q-accept .task-accept { margin-top: var(--sp-2); }
+
 /* ── merge order: a real sequence, so numbered ───────────────────────── */
 
 .op-order { display: grid; margin: 0; padding: 0; list-style: none; }

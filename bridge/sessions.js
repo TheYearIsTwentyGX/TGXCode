@@ -38,6 +38,7 @@ const { TurnIndex } = require('./turn-index');
 const { SkillRunIndex } = require('./skill-runs');
 const { ImageIndex } = require('./image-index');
 const { SearchIndex } = require('./search-index');
+const taskDeps = require('./task-deps');
 
 const CACHE_FILE = path.join(CACHE_DIR, 'index.json');
 // Bump whenever scanMeta's output shape or derivation changes, so a stale cache
@@ -587,9 +588,13 @@ class SessionIndex extends EventEmitter {
      * dismiss, one of them invisible — and an outstanding task is exactly the
      * loose end you still want to find after filing a conversation away. Temp
      * and test sessions are filtered as in list(), for the same reasons.
+     *
+     * Each row also carries what it waits on — `blockers`, `waitingOn`,
+     * `blocked`, `cycle` — worked out over every task, and `ready` keeps only
+     * the open ones with nothing left to wait on. See bridge/task-deps.js.
      */
     listSuggestions({ session = null, project = null, status = null, q = null,
-        limit = 500, includeTest = false } = {}) {
+        limit = 500, includeTest = false, ready = false } = {}) {
         const wanted = status
             ? new Set(String(status).split(',').map(v => v.trim()).filter(Boolean))
             : null;
@@ -597,48 +602,51 @@ class SessionIndex extends EventEmitter {
         // came from — the task board's search box (`tbMatches` in web/app.js),
         // here so an agent can ask the same question without fetching the lot.
         const words = q ? String(q).toLowerCase().split(/\s+/).filter(Boolean) : [];
-        const out = [];
 
+        // Every task first, filters after. A blocker has to answer for its
+        // dependents whatever the caller asked for — a task in another session,
+        // in an archived or a test one, or with a status filtered out of this
+        // page — so readiness is worked out over the whole set and only then
+        // narrowed (bridge/task-deps.js).
+        const all = [];
         for (const rec of this.sessions.values()) {
             const m = rec.meta;
             if (!m.suggestions || !m.suggestions.length) continue;
-            if (session && m.sessionId !== session) continue;
-            if (project && projectOf(this.orchestrators, m) !== project) continue;
-            if (inTemp(m)) continue;
             const flags = this.flags
                 ? this.flags.get(m.sessionId)
                 : { pinned: false, archived: false, test: false, title: null };
-            if (!includeTest && flags.test) continue;
 
             const acted = this.suggestions ? this.suggestions.forSession(m.sessionId) : {};
             for (const s of m.suggestions) {
                 const decision = acted[s.id] || null;
-                const state = decision ? decision.status : 'open';
-                if (wanted && !wanted.has(state)) continue;
-                if (words.length) {
-                    const hay = [s.title, s.prompt, s.why, m.title, flags.title]
-                        .filter(Boolean).join('\n').toLowerCase();
-                    if (!words.every(w => hay.includes(w))) continue;
-                }
-                out.push({
-                    ...s,
-                    sessionId: m.sessionId,
-                    status: state,
-                    startedId: decision ? decision.startedId : null,
-                    via: decision ? (decision.via || null) : null,
-                    note: decision ? (decision.note || null) : null,
-                    at: decision ? decision.at : 0,
-                    archived: isArchived(this.flags, m, flags),
-                    // Enough to say where a task came from without a second
-                    // call. Not the whole summary: this list is read whole and
-                    // the fields a board labels a row with are these.
-                    session: {
-                        title: flags.title || m.title,
-                        projectName: projectName(projectOf(this.orchestrators, m) || m.cwd),
-                        projectCwd: projectOf(this.orchestrators, m),
-                        worktree: worktreeOf(this.orchestrators, m),
-                        test: flags.test,
+                all.push({
+                    row: {
+                        ...s,
+                        // A cached row scanned before these existed has neither.
+                        // No CACHE_VERSION bump for them: a call carrying them
+                        // can only be in a transcript that changed since, and a
+                        // changed transcript is scanned again in full anyway.
+                        acceptance: s.acceptance || [],
+                        blockedBy: s.blockedBy || [],
+                        sessionId: m.sessionId,
+                        status: decision ? decision.status : 'open',
+                        startedId: decision ? decision.startedId : null,
+                        via: decision ? (decision.via || null) : null,
+                        note: decision ? (decision.note || null) : null,
+                        at: decision ? decision.at : 0,
+                        archived: isArchived(this.flags, m, flags),
+                        // Enough to say where a task came from without a second
+                        // call. Not the whole summary: this list is read whole and
+                        // the fields a board labels a row with are these.
+                        session: {
+                            title: flags.title || m.title,
+                            projectName: projectName(projectOf(this.orchestrators, m) || m.cwd),
+                            projectCwd: projectOf(this.orchestrators, m),
+                            worktree: worktreeOf(this.orchestrators, m),
+                            test: flags.test,
+                        },
                     },
+                    m, flags,
                     // When it was raised, resolved for the sort. A transcript
                     // entry has always carried a timestamp, but the file's mtime
                     // is a truthful fallback rather than sorting it to 1970.
@@ -646,9 +654,30 @@ class SessionIndex extends EventEmitter {
                 });
             }
         }
+        taskDeps.annotate(all.map(x => x.row));
+
+        const out = [];
+        for (const { row, m, flags, sortAt } of all) {
+            if (session && m.sessionId !== session) continue;
+            if (project && projectOf(this.orchestrators, m) !== project) continue;
+            if (inTemp(m)) continue;
+            if (!includeTest && flags.test) continue;
+            // Ready: offered, and nothing it waits on is unfinished. It names
+            // its own status, so it takes the place of `status` rather than
+            // narrowing it.
+            if (ready) {
+                if (row.status !== 'open' || row.blocked) continue;
+            } else if (wanted && !wanted.has(row.status)) continue;
+            if (words.length) {
+                const hay = [row.title, row.prompt, row.why, m.title, flags.title]
+                    .filter(Boolean).join('\n').toLowerCase();
+                if (!words.every(w => hay.includes(w))) continue;
+            }
+            out.push({ row, sortAt });
+        }
 
         out.sort((a, b) => b.sortAt - a.sortAt);
-        return out.slice(0, limit).map(({ sortAt, ...row }) => row);
+        return out.slice(0, limit).map(x => x.row);
     }
 
     _summary(rec, now = Date.now()) {

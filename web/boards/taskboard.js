@@ -66,7 +66,7 @@ import {
 } from '../app.js';
 import { openSession } from '../transcript/conversation.js';
 import {
-    actOnSuggestion, firstLine, openTaskDialog, startSuggestion,
+    acceptanceList, actOnSuggestion, firstLine, openTaskDialog, startSuggestion, waitingLine, waitingOn,
 } from '../transcript/suggestions.js';
 import { toolSummary } from '../transcript/tools.js';
 import { openNew } from '../new-session/dialog.js';
@@ -481,8 +481,12 @@ function tbFocusWords(d, projects, shown) {
  */
 function tbTaskCard(t) {
     const where = t.session || {};
+    // Greyed in place rather than moved: held order is the board's rule, and a
+    // card that slides when its blocker lands would be the one thing moving.
+    const waiting = waitingOn(t);
     return html`
         <article key=${`task:${t.id}`} data-task=${t.id} class="tb-card tb-task" data-archived=${String(!!t.archived)}
+            data-blocked=${waiting.length ? 'true' : null}
             onClick=${(e) => { if (tbCardClickOpens(e)) openTaskDialog(t); }}>
             <header class="tb-card-head">
                 <span class="tb-dot"></span>
@@ -501,9 +505,12 @@ function tbTaskCard(t) {
                 ${t.archived ? html`<span class="tb-tag">archived</span>` : null}
                 ${(t.session && t.session.test) ? html`<span class="tb-tag">test</span>` : null}
             </div>
+            ${waiting.length ? html`<div class="tb-card-line">${waitingLine(t, waiting, 'tb-wait')}</div>` : null}
+            ${acceptanceList(t, 'task-accept tb-accept')}
             <div class="tb-acts">
-                <button class="tb-btn primary" type="button"
-                    onClick=${() => tbStartTask(t)}>Start</button>
+                <button class=${waiting.length ? 'tb-btn' : 'tb-btn primary'} type="button"
+                    title=${waiting.length ? 'Start it before what it waits on is done' : null}
+                    onClick=${() => tbStartTask(t, waiting.length > 0)}>${waiting.length ? 'Start anyway' : 'Start'}</button>
                 <button class="tb-btn quiet" type="button" title="Not this one"
                     onClick=${() => tbDecide(t, 'dismissed')}>Dismiss</button>
             </div>
@@ -649,11 +656,11 @@ function tbComposer() {
 // three seconds, but three seconds of a button that visibly did nothing is how a
 // board teaches you to click twice.
 
-async function tbStartTask(t) {
+async function tbStartTask(t, force = false) {
     tbDropTask(t.id);
     // The card, and the button with it, is gone from the board by now: render is
     // synchronous, so there is no "Starting" to show here.
-    await startSuggestion(t);
+    await startSuggestion(t, { force });
 }
 
 async function tbDecide(t, status) {

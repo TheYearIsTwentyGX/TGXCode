@@ -209,6 +209,14 @@
 /* Stalled: the live card's rule, web/css/dashboard.css. */
 .tb-card[data-stalled="true"] .tb-dot { background: var(--red); animation: none; }
 .tb-task .tb-dot { background: var(--blue); }
+/* Waiting on another task: greyed where it sits, never moved (held order). */
+.tb-task[data-blocked="true"] { opacity: 0.78; }
+.tb-task[data-blocked="true"]:hover { opacity: 1; }
+.tb-task[data-blocked="true"] .tb-dot { background: var(--text-4); }
+.tb-task[data-blocked="true"] .tb-card-title { color: var(--text-3); }
+.tb-wait { color: var(--text-4); font-size: var(--fs-sm); }
+.tb-accept { margin-top: 0; }
+.tb-accept li { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Two lines, then an ellipsis. A task title is a sentence and a session title
    is often one too; one line loses the half that says which. The live card's

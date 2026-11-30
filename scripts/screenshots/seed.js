@@ -367,6 +367,32 @@ Everything passes (8/8). Want me to open a pull request?`, { last: true });
         o.tool('mcp__tgxcode__spawn_worker', { title: w.title, prompt: `${w.title}. Work in your own worktree; open a PR when done.` },
             `Started worker ${id[w.key].slice(0, 8)} in ${w.wt.dir}`, {});
     }
+    // Offline sync as three tasks in order: the storage layer is done, replay
+    // is ready, and the conflict banner waits on replay.
+    const queue = {};
+    o.tool('mcp__tgxcode__suggest_session', {
+        title: 'Offline sync: the write queue',
+        prompt: 'Add an IndexedDB-backed write queue to Taskly: every create, toggle and delete made offline is '
+            + 'queued with a client id and an idempotency key. No syncing yet.',
+        acceptance: ['A write made offline survives a reload', 'npm test passes'],
+    }, 'Recorded.', {});
+    queue.store = o.lastToolId;
+    o.tool('mcp__tgxcode__suggest_session', {
+        title: 'Offline sync: replay on reconnect',
+        prompt: 'When Taskly comes back online, replay the write queue against the server in order, mapping '
+            + 'client ids to server ids. A request that fails mid-flight is retried with the same idempotency key.',
+        blockedBy: [queue.store],
+        acceptance: ['No duplicate task after the connection flaps mid-request',
+            'Queued writes reach the server in the order they were made', 'npm test passes'],
+    }, 'Recorded.', {});
+    queue.replay = o.lastToolId;
+    o.tool('mcp__tgxcode__suggest_session', {
+        title: 'Offline sync: conflict banner',
+        prompt: 'When a replayed write conflicts with a newer server change, show a banner naming the task and '
+            + 'offering to keep either version.',
+        blockedBy: [queue.replay],
+        acceptance: ['The banner names the task and both versions', 'Keeping either version clears it'],
+    }, 'Recorded.', {});
     o.wait(600);
     o.tool('mcp__tgxcode__next_message', {}, 'darkMode: PR #41 is up — theme tokens, a toggle in the header, and the choice persists. Tests pass.', {});
     o.tool('mcp__tgxcode__set_summary', {
@@ -520,6 +546,15 @@ async function get(path, params = {}) {
 
     const stateDir = path.join(ctx.stateDir, 'tgxcode');
     fs.mkdirSync(stateDir, { recursive: true });
+
+    // The first offline-sync task is done, which makes the second one ready.
+    fs.writeFileSync(path.join(stateDir, 'suggestions.json'), JSON.stringify({
+        version: 1,
+        sessions: { [id.orch]: { [queue.store]: {
+            status: 'completed', startedId: id.offline, via: 'session',
+            note: 'https://github.com/demo/taskly/pull/45', at: now - 20 * MIN,
+        } } },
+    }, null, 2));
 
     const orchWorkers = workers.map(w => ({
         id: id[w.key], title: w.title, cwd: w.wt.dir,
