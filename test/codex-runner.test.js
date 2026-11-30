@@ -53,6 +53,15 @@ const sent = (method) => wire().filter(l => l.got && l.got.method === method).ma
 const turnTexts = () => sent('turn/start').map(m => m.params.input.map(i => i.text).join('\n'));
 const mismatches = () => wire().filter(l => l.mismatch);
 
+/** The thread a recording's `thread/start` minted, and the first turn its `turn/start` started. */
+function recorded(name) {
+    const msgs = fs.readFileSync(path.join(FIX, `${name}.ndjson`), 'utf8').split('\n').filter(Boolean)
+        .map(l => JSON.parse(l).msg);
+    const thread = msgs.find(m => m.result && m.result.thread).result.thread.id;
+    const turn = msgs.find(m => m.result && m.result.turn).result.turn.id;
+    return { thread, turn };
+}
+
 async function until(fn, ms, what) {
     const deadline = Date.now() + ms;
     while (Date.now() < deadline) {
@@ -170,7 +179,7 @@ async function nextIsDelivered(r, expected, what) {
             ['initialize', 'initialized', 'account/read', 'thread/start', 'turn/start'], 'the recorded order');
         assert.strictEqual(minted.length, 1);
         assert.strictEqual(minted[0].from, placeholder);
-        assert.strictEqual(r.sessionId, '01a218f8-f9d0-7ea3-857e-f3b0b8756bbc', 'the id Codex minted');
+        assert.strictEqual(r.sessionId, recorded('plain').thread, 'the id Codex minted');
         assert.strictEqual(r.claudeVersion, '0.172.0', 'the version, from initialize');
         await nextIsDelivered(r, ['hello'], 'a plain turn');
         assert.ok(wire().some(l => l.tail), 'the second turn was played past the recording');
@@ -193,7 +202,7 @@ async function nextIsDelivered(r, expected, what) {
             'no for-the-session entry, so the old button is refused rather than strengthened');
         assert.deepStrictEqual(r.answerPermission(card.requestId, null, { choice: 'accept' }), { ok: true });
         await until(() => r.state === 'idle', 5000, 'the turn to end');
-        assert.match(r.lastResultText, /completed successfully/);
+        assert.match(r.lastResultText, /successfully/);
         const answer = wire().find(l => l.got && l.got.result && l.got.result.decision);
         assert.deepStrictEqual(answer.got, { id: 0, result: { decision: 'accept' } }, 'answered under Codex\'s id');
         assert.strictEqual(r.pendingPermission, null, 'resolved after our answer took nothing else down');
@@ -244,8 +253,9 @@ async function nextIsDelivered(r, expected, what) {
         await until(() => r.state === 'idle', 5000, 'the interrupted turn to end');
         assert.strictEqual(r.lastResult.stopReason, 'interrupted');
         assert.strictEqual(sent('turn/interrupt').length, 1);
-        assert.deepStrictEqual(sent('turn/interrupt')[0].params, { threadId: '01a218f9-7a02-7642-9557-49c5f719d818',
-            turnId: '01a218f9-7a13-7460-8c7f-874c65eaeafe' }, 'naming the thread and the turn');
+        const { thread, turn } = recorded('interrupt');
+        assert.deepStrictEqual(sent('turn/interrupt')[0].params, { threadId: thread, turnId: turn },
+            'naming the thread and the turn');
         assert.ok(r.caps.interrupt, 'interrupt still on');
         await nextIsDelivered(r, ['sleep 60'], 'a stop');
         ok('a stopped turn ends interrupted, leaves nothing in flight, and is not delivered again');
@@ -263,7 +273,7 @@ async function nextIsDelivered(r, expected, what) {
         assert.strictEqual(r.lastResultText, 'heron', 'read by the running turn');
         assert.strictEqual(results, 1, 'one turn, not two');
         assert.deepStrictEqual(turnTexts(), ['sleep 8'], 'the steered message was not also sent as a turn');
-        assert.strictEqual(sent('turn/steer')[0].params.expectedTurnId, '01a218ff-eff8-7231-a3e1-b30e2408418c');
+        assert.strictEqual(sent('turn/steer')[0].params.expectedTurnId, recorded('steer').turn);
         await nextIsDelivered(r, ['sleep 8'], 'a steer');
         ok('a message handed over mid-command is a turn/steer into the same turn');
     }

@@ -71,8 +71,13 @@ Upgrading Codex
 4. Update TESTED and the two lists in protocol.js, and the range above.
 5. Re-record the fixtures (test/fixtures/codex/record.js --list), read them
    before committing (the repo is public; the recorder scrubs what it knows
-   about), and run `node test/codex-rpc.test.js` and
-   `node test/codex-quota.test.js` (which reads the recorded token counts).
+   about), and run every `test/codex-*.test.js`. Record into a scratch
+   `--home` holding a copy of ~/.codex/auth.json, never ~/.codex itself, and
+   with a dev bridge of your own on TGXCODE_PORT (and its XDG_DATA_HOME), which
+   the MCP server in the thread config connects to. `plain`, `command-approval`
+   and `interrupt` open with the adapter's own handshake, so they must be
+   re-recorded whenever that handshake changes; `node test/codex-stub.test.js`
+   fails, naming record.js, when it has and they have not.
 6. Re-check the plan's *Measured on* table, and move what changed into it.
 
 Fit with the runtime contract

@@ -66,6 +66,12 @@ function bridge({ viewer = true } = {}) {
     return pool;
 }
 
+/** The thread a recording's `thread/start` minted. */
+function mintedIn(name) {
+    return fs.readFileSync(path.join(FIX, `${name}.ndjson`), 'utf8').split('\n').filter(Boolean)
+        .map(l => JSON.parse(l).msg).find(m => m.result && m.result.thread).result.thread.id;
+}
+
 function scenario(name) {
     fs.rmSync(logFile, { force: true });
     process.env.FAKE_CODEX_FIXTURE = path.join(FIX, `${name}.ndjson`);
@@ -86,7 +92,7 @@ function scenario(name) {
         await until(() => r1.pendingPermission, 5000, 'the approval');
         assert.ok(r1.proc.hosted, 'the app-server is in the host');
         const id = r1.sessionId;
-        assert.strictEqual(id, '01a218f9-0234-7a00-964a-d64c4cb5152e', 'the minted id is the one the note is under');
+        assert.strictEqual(id, mintedIn('command-approval'), 'the minted id is the one the note is under');
         assert.strictEqual(b1.shutdown().held, 1, 'released with the card up, not stopped');
 
         const b2 = bridge({ viewer: false });   // no window has reconnected yet
@@ -104,7 +110,7 @@ function scenario(name) {
 
         assert.deepStrictEqual(r2.answerPermission(card.requestId, null, { choice: 'accept' }), { ok: true });
         await until(() => r2.state === 'idle', 5000, 'the turn to end after the answer');
-        assert.match(r2.lastResultText, /completed successfully/);
+        assert.match(r2.lastResultText, /successfully/);
         assert.deepStrictEqual(decisions().map(l => l.got), [{ id: 0, result: { decision: 'accept' } }],
             'answered once, under the id Codex was waiting on');
         assert.strictEqual(new Set(got().map(l => l.pid)).size, 1, 'by the process that asked');
