@@ -2972,6 +2972,27 @@ native app, and the web UI has no mobile variant.
 
 ## Notes and limits
 
+- **How Claude usage is billed depends on Anthropic's plan terms, and those have
+  moved.** TGXCode runs every Claude session as `claude -p --input-format stream-json
+  --output-format stream-json` (`bridge/runtimes/claude/process.js`), and the one-line
+  "where it stands" summary on each rail card is a short `claude -p` call too
+  (`bridge/standing.js`). Anthropic's help article
+  [*Use the Claude Agent SDK with your Claude plan*](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan),
+  dated October 30, 2026 and read on November 30, 2026, puts `claude -p` in the same
+  group as the Agent SDK. In its own words:
+
+  - *Update June 15, 2026*: "We've paused the previously-announced changes to Claude
+    Agent SDK usage." "For now, nothing has changed: Claude Agent SDK, `claude -p`, and
+    third-party app usage still draw from your subscription limits."
+  - *Update October 7, 2026*: "Claude Max, Ultra, and Team plans now include monthly
+    API credits." "They cover the Claude API, Claude Managed Agents, and the Claude
+    Agent SDK and `claude -p` when you run them with an API key from your linked
+    Claude Console organization." For a plan sign-in: "Nothing changes for your plan:
+    the Claude Agent SDK and `claude -p` still draw from your subscription limits."
+
+  So, as of that page, `claude -p` signed in with a plan draws from your subscription
+  limits, and the previously announced changes to Agent SDK usage are paused. The page
+  gives no date for them to resume. Check the article itself before relying on this.
 - **Reasoning is usually blank.** Claude Code writes the signature of a thinking
   block but strips its text — across the 6,898 blocks on this machine only 29
   kept any. Newer sessions do keep it, and those render; older ones show nothing

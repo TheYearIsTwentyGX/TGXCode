@@ -223,7 +223,7 @@ is specific about which parts it uses:
 | | For |
 |---|---|
 | node | The bridge. `bridge/launch.sh` finds an nvm-managed one if it is not on `PATH`. |
-| `claude` | The whole point. On `PATH`, or named by `TGXCODE_CLAUDE_BIN`. |
+| `claude` | The whole point. On `PATH`, or named by `TGXCODE_CLAUDE_BIN`. Sessions run as `claude -p`, which Anthropic's plan terms group with the Agent SDK for billing; see [`docs/manual.md`](docs/manual.md) §Notes and limits for what its help article said on 2026-11-30. |
 | `bash` | `launch.sh`, the terminal pane, `restart-bridge.sh`. |
 | `util-linux` — `script`, `stty` | The pty. There is no node-pty here and no native modules; `script(1)` *is* the terminal. |
 | `iproute2` — `ss` | Which process holds a dev server's port. |
