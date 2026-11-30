@@ -96,6 +96,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'new-tab-recent', 'new-tab-browse', 'new-recent', 'new-recent-filter', 'new-browse', 'new-roots', 'new-crumbs',
     'new-tree', 'new-mkdir', 'new-mkdir-name', 'new-mkdir-go', 'new-browse-note',
     'new-mkdir-gh', 'new-mkdir-gh-row', 'new-gh',
+    'new-issue', 'new-issue-panel', 'new-issue-filter', 'new-issue-list', 'new-issue-note',
     'new-start-row', 'new-orch-row', 'new-orch', 'new-orch-note',
     'new-ways-row', 'new-ways', 'new-ways-list', 'try-scrim', 'try-title', 'try-body', 'try-foot',
     'new-wt-row', 'new-wt', 'new-wt-fields', 'new-wt-name', 'new-wt-base', 'new-wt-note',
@@ -119,6 +120,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'img-scrim', 'img-title', 'img-copy', 'img-save', 'img-view',
     'img-nav', 'img-prev', 'img-occ', 'img-next', 'img-jump',
     'pair-url', 'pair-host', 'pair-hosts', 'pair-note', 'pair-copy',
+    'pair-qr-btn', 'pair-qr', 'pair-qr-code', 'pair-qr-note',
     'restart-scrim', 'restart-lede', 'restart-problems',
     'restart-fix', 'restart-go', 'preview']) {
     dom[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = $(id);

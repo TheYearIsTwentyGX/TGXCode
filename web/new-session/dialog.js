@@ -42,6 +42,7 @@ import { openPublish } from '../github/publish.js';
 import { openClone } from '../github/clone.js';
 import { prepareTemplates } from './templates.js';
 import { resetWays, syncWays, waysCount, wireWays } from './ways.js';
+import { probeIssues, resetIssues, wireIssues, withdrawIssues } from './issues.js';
 
 // ── new session ──────────────────────────────────────────────────────────
 
@@ -289,6 +290,9 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     wt.offered = !schedMode && !draft;
     // A template keeps both Start-only options, so editing one offers them too.
     wt.named = false;
+    wt.suggested = null;
+    // Not on a schedule or a template: both outlive the issue they would quote.
+    resetIssues(!schedMode && !template);
     wt.setup = null;
     wt.setupFor = null;
     dom.newWt.checked = false;
@@ -392,6 +396,7 @@ function paintNewGh() {
     wt.root = null;
     paintNewWorktree();
     const cwd = dom.newCwd.value.trim();
+    withdrawIssues(cwd);
     if (!cwd) return;
     ghTimer = setTimeout(async () => {
         const asked = ++ghAsked;
@@ -402,6 +407,7 @@ function paintNewGh() {
         wt.root = worktreeRoot(st);
         paintNewWorktree();
         loadWtSetup(wt.root);
+        probeIssues(cwd, st.isGit || !!st.insideOther);
     }, 300);
 }
 
@@ -414,7 +420,7 @@ function paintNewGh() {
  * whether the name box holds something somebody typed, after which the prompt
  * stops writing it.
  */
-const wt = { root: null, offered: false, named: false, setup: null, setupFor: null };
+const wt = { root: null, offered: false, named: false, setup: null, setupFor: null, suggested: null };
 
 // The rule bridge/worktree.js applies. Checked here too so the preview can say a
 // name will be refused before the press rather than after it.
@@ -471,6 +477,21 @@ export function worktreeSlug(text) {
  */
 function fillWtName() {
     if (!wt.named) dom.newWtName.value = worktreeSlug(dom.newPrompt.value);
+}
+
+/**
+ * Tick the worktree box and name it, for a caller that knows what the session is
+ * about (issues.js). A name somebody typed is theirs and stays; one this wrote
+ * before is replaced. Does nothing where no worktree is offered.
+ */
+export function suggestWorktree(name) {
+    if (!wt.offered) return;
+    if (wt.named && dom.newWtName.value.trim() !== wt.suggested) return;
+    dom.newWt.checked = true;
+    dom.newWtName.value = name;
+    wt.named = true;
+    wt.suggested = name;
+    paintNewWorktree();
 }
 
 /** Show, hide and describe the worktree row. Cheap; called on every change. */
@@ -855,6 +876,7 @@ export function wireNewDialog() {
         }
     });
 
+    wireIssues();
     dom.newGh.addEventListener('click', () => publishFromNew(dom.newCwd.value.trim()));
     dom.newClone.addEventListener('click', cloneFromNew);
 

@@ -17,6 +17,7 @@ const cfg = require('./config');
 const auth = require('./auth');
 const { SessionIndex } = require('./sessions');
 const { SpendIndex } = require('./spend-index');
+const { SpendHistory } = require('./spend-history');
 const { Warmer } = require('./search-index');
 const { SessionRegistry } = require('./registry');
 const { RunnerPool, PERMISSION_MODES } = require('./runner');
@@ -164,7 +165,7 @@ const orchestrators = new Orchestrators();
 const attempts = new Attempts();
 const index = new SessionIndex(flags);
 // Tokens and API-equivalent cost out of the transcripts — see bridge/spend-index.js.
-const spend = new SpendIndex();
+const spend = new SpendIndex({ history: new SpendHistory() });
 const registry = new SessionRegistry();
 const pool = new RunnerPool();
 // A session whose runtime cannot take a message must never get a process. The
@@ -550,6 +551,12 @@ function remoteRefusal(pathname, method) {
     // account gh is logged in as and what a directory is, and change nothing.
     if (pathname === '/api/github/publish') {
         return 'a repository can only be published from the machine it lives on';
+    }
+    // The exception among those GETs. These answer with what a repository's
+    // issues say, private ones included, read through the user's own gh login
+    // and charged to its API quota. Nothing off this machine asks for them.
+    if (pathname === '/api/github/issues' || pathname.startsWith('/api/github/issues/')) {
+        return 'a repository’s issues can only be read from the machine it lives on';
     }
     // Cloning writes a repository onto this machine's disk, under whatever
     // account gh is logged in as — the same direction of travel as publish, and
@@ -1258,6 +1265,8 @@ pool.on('failed', (f) => { if (f.kind === 'codex-signed-out') codexQuota.refresh
 // file lands without a restart. Checking on a shorter clock than the interval
 // is what makes that possible.
 const BEACON_TICK_MS = 60_000;
+/** How often transcripts are read for spend with nobody asking. See below. */
+const SPEND_MS = 6 * 60 * 60_000;
 
 // A development bridge does not probe the quota, for the same reason it does
 // not fire schedules: the reading is account-wide, so the everyday instance is
@@ -1668,8 +1677,14 @@ takeBackHeld().catch((err) => {
     console.log(`[tgxcode] indexed ${index.sessions.size} sessions in ${Date.now() - t0}ms`);
     // Warm the spend index in the background: a cold pass reads every
     // transcript once, and the first visit to the board should not be that.
-    spend.refresh(index).catch(err => console.error(
+    const readSpend = () => spend.refresh(index).catch(err => console.error(
         `[tgxcode] spend index: ${err.message}`));
+    readSpend();
+    // And again through the day, whether or not anybody opens the board: Claude
+    // Code deletes old transcripts, and what was never read cannot be kept
+    // (bridge/spend-history.js). A stat per transcript and a read of what was
+    // appended; a pass still running is joined rather than started twice.
+    setInterval(readSpend, SPEND_MS).unref();
     searchWarmer.start();
 
     if (cfg.IS_DEV) {

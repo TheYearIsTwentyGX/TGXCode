@@ -273,6 +273,7 @@ of `/api/terminals/*`; all of `/api/runs/*`; `POST /api/commands/run`; all of
 `/api/shutdown`; `/api/restart` (both methods); `/api/shell-build*` (both methods); `POST /api/claude-version/update`; `/api/devservers/stop`; `/api/devbrowser/*`; `/api/preview/*`;
 `POST /api/sessions/:id/reveal`; `POST /api/sessions/:id/open-file`;
 `POST /api/sessions/:id/handoff`; `POST /api/fs/mkdir`; `POST /api/github/publish`; `POST /api/github/clone`;
+`GET /api/github/issues` and `GET /api/github/issues/:number` (§*Issues*);
 `POST /api/worktrees/remove`; `POST /api/autopilot/merge` (§*PR autopilot* — the
 toggle, `POST /api/autopilot`, stays open);
 the orchestrator tools — `POST /api/sessions/:id/orchestrator/{spawn,next,send,answer,read,stop,close,summary}`
@@ -4349,6 +4350,14 @@ as of the request, with no event announcing it. After a bridge starts, the first
 pass over a cold cache takes several seconds, and a request that arrives during it
 waits for it.
 
+**Deleted transcripts keep counting.** Claude Code removes transcripts older than its
+`cleanupPeriodDays` (30 by default). The bridge freezes each closed day's totals per
+transcript as it reads them (also when it starts and every six hours, with nobody
+asking) and counts the frozen figures once the file is gone, a session deleted from an
+app included. `frozen` says what in the range came from there. What was deleted before
+a bridge with this ran is not recovered, and neither is the part of a transcript written
+after the last time it was read.
+
 `days` is 1–365, default 30. Anything else falls back to 30.
 
 ```
@@ -4358,22 +4367,37 @@ waits for it.
   days: number,
   totals: Totals,                 // the range
   allTime: Totals,                // every day on record, ignoring `days`
-  daily: [ { date: "YYYY-MM-DD", ...Totals } ],   // exactly `days` rows, oldest first,
-                                                  // ending today; a quiet day is all zeros
+  daily: [ { date: "YYYY-MM-DD", ...Totals, frozen: boolean } ],
+                                  // exactly `days` rows, oldest first, ending today; a
+                                  // quiet day is all zeros. `frozen`: some of the day's
+                                  // figures come from transcripts since deleted
   projects: [ { cwd: string|null, name: string, sessions: number, ...Totals } ],
   sessions: [ { sessionId, title: string|null, projectCwd: string|null,
                 projectName: string, lastDay: "YYYY-MM-DD", ...Totals } ],
   models: [ { model: string, ...Totals } ],
   unpricedTokens: number,         // = totals.unpricedTokens
+  frozen: null | {                // null when nothing in the range is from a deleted
+    from: "YYYY-MM-DD",           // transcript. Otherwise the first and last such day,
+    to: "YYYY-MM-DD",             // how many sessions they belong to, and how much of
+    sessions: number,             // `totals` they are. Already counted everywhere above:
+    costUsd: number,              // never add it again
+    tokens: number },
   codex: null | {                 // Codex sessions, in tokens only. See below
     totals: Totals, allTime: Totals,
-    daily: [...], projects: [...], sessions: [...], models: [...] } }  // shaped as above
+    daily: [...], projects: [...], sessions: [...], models: [...],
+    frozen: null | {...} } }      // shaped as above
 
 Totals = { input, output, cacheRead, cacheWrite, tokens, messages, costUsd, unpricedTokens }
 ```
 
 - **Dates are the bridge's local calendar days.** A message lands on the local date of
   its transcript timestamp.
+- **A session with no transcript left is counted but not listed.** It is in `totals`,
+  `daily`, `projects` (including that project's `sessions` count) and `models`, and
+  never in `sessions`, so every `sessionId` there can still be opened. The project
+  totals can therefore exceed the sum of the listed sessions.
+- **`frozen` and `daily[].frozen` are absent from an older bridge**; read absent as
+  nothing frozen.
 - **`projects`, `sessions` and `models` cover the range only,** and are sorted by
   `costUsd` descending. `sessions` holds the top 50. A project is keyed by its
   `projectCwd`, and two different directories can share a `name`, so tell them apart
@@ -4409,7 +4433,9 @@ Totals = { input, output, cacheRead, cacheWrite, tokens, messages, costUsd, unpr
 ### `GET /api/analytics/sessions/:id`
 
 One session's all-time spend, for a conversation header. It re-reads that session's
-transcripts before answering.
+transcripts before answering. A session with some of its transcripts deleted (an older
+copy left in a worktree's project directory, a subagent's) still includes them, from
+the frozen history; one with none left is a `404`.
 
 ```
 { basis: "api-equivalent" | "tokens", pricingAsOf: string, sessionId: string,
@@ -8709,7 +8735,8 @@ token of its own.
 
 All of these need the token, and the POST needs `X-TGXCode-Client: 1` like every
 write. **`POST /api/github/publish` and `POST /api/github/clone` are refused to remote
-callers** (`403 {error, remote: true}`). The GETs are allowed remotely.
+callers** (`403 {error, remote: true}`). The GETs are allowed remotely, **except the
+issue routes** (§*Issues*), which are refused too.
 
 ### `GET /api/github/account[?refresh=1]`
 
@@ -8969,6 +8996,64 @@ Otherwise **200**, whatever git said:
 - Afterwards `/api/origin` and the pull-request refresher see the new checkout
   straight away.
 
+
+### Issues
+
+Starting a session from a GitHub issue (the desktop's **From an issue…**). Two GETs
+over `gh issue list` and `gh issue view`; nothing here writes to GitHub. **Both are
+refused to remote callers** (`403 {error, remote: true}`): they return what a private
+repository's issues say.
+
+The repository is the directory's **`origin`** (`owner/name` on github.com), also for a
+subdirectory or a worktree of it. A fork lists its own issues, not its parent's.
+`cwd` is required and roots-scoped (`403` outside).
+
+#### `GET /api/github/issues?cwd=<dir>&probe=1`
+
+Whether there is anything to offer, without listing: `{available: bool,
+repo: string|null, reason: string|null}`. Always **200**. `available` is false with a
+`reason` for no GitHub origin, no `gh`, or a `gh` that is not signed in (the account
+answer is memoised for five minutes).
+
+#### `GET /api/github/issues?cwd=<dir>[&q=<text>]`
+
+Open issues, in the order `gh` gives them, **at most 100**:
+
+```
+{ repo: "owner/name",
+  issues: [{ number: number, title: string, labels: string[], updatedAt: string|null }],
+  truncated: bool }     // 100 came back, so there may be more
+```
+
+`q` (cut to 200 characters) is passed to `gh issue list --search`, so it uses GitHub's
+search syntax and reaches past the first hundred. `404 {error}` for no GitHub origin;
+`502 {error}` when `gh` fails (not installed, not signed in, issues disabled).
+
+#### `GET /api/github/issues/:number?cwd=<dir>`
+
+One issue, ready to start a session with. It starts nothing: send `prompt` to
+`POST /api/sessions`.
+
+```
+{ repo: "owner/name", number: number, url: string,
+  title: string,          // the issue's own, on one line
+  name: string,           // "#<number> <title>", at most 200: a suggested session `title`
+  worktreeName: string,   // "issue-<number>-<words>", a valid `worktree.name`
+  prompt: string }        // the suggested first message
+```
+
+`prompt` is composed by the bridge. Outside the data block it holds only the number, the
+repository and the URL, a sentence saying the block is data, and **"When you open a PR,
+include `Closes #<number>` in its description."** The title, the body and the comments
+are between `<<<GITHUB DATA <nonce> BEGIN>>>` and `…END>>>`, quoted with `> `, with
+marker brackets defanged and every `@` that Claude Code would read as a file mention
+replaced by a fullwidth `＠`. Minimised comments are left out; a long body or comment
+is clipped, and the block is capped at about 16,000 characters with a line saying more
+was left out. **A client that edits the prompt should keep the block whole**, and one
+that shows it should not render it as the user's own words.
+
+`404`/`502` as for the list. `:number` is a positive integer; anything else in that
+segment is a `404` like any unknown route.
 
 ## Worktrees that arrive ready
 

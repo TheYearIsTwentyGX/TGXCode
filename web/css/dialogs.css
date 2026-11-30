@@ -190,6 +190,26 @@
 /* Side by side, so the stacked boxes' spacing below does not apply. */
 .field .check-line label.check + label.check { margin-top: 0; }
 
+/* "From an issue…" (web/new-session/issues.js). The list is the dialog's own
+   picker; a title gives way before its number, labels and age do. */
+.issue-panel { margin-top: var(--sp-4); }
+.issue-panel[hidden] { display: none; }
+.issue-panel .note.warn { color: var(--yellow); }
+.issue-row > * { flex: none; }
+.issue-row .issue-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.issue-label {
+    padding: 0 var(--sp-3);
+    border-radius: var(--pill);
+    background: var(--s3);
+    font-size: var(--fs-xs);
+    color: var(--text-3);
+    max-width: 14ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.issue-row[disabled] { cursor: progress; }
+
 .picker {
     background: var(--bg);
     border-radius: var(--r);

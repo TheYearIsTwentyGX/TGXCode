@@ -55,11 +55,12 @@
 // except the latest review that requested changes and its inline comments. That
 // review is usually the reason somebody turned this on.
 //
-// **What came from GitHub is wrapped as data.** `wrapUntrusted` puts it between
-// markers carrying a random nonce, quotes every line, defangs anything that looks
-// like a marker, and caps it. The instructions above the block are ours and say
-// that nothing inside it comes from the user. A comment cannot close the block
-// early and then pose as the next instruction.
+// **What came from GitHub is wrapped as data.** `wrapUntrusted`
+// (bridge/untrusted.js) puts it between markers carrying a random nonce, quotes
+// every line, defangs anything that looks like a marker or an `@` mention, and
+// caps it. The instructions above the block are ours and say that nothing inside
+// it comes from the user. A comment cannot close the block early and then pose as
+// the next instruction.
 //
 // **Bounded.** `maxAttempts` wakes per PR (default 3, BugBot's number), then it
 // stops and says so loudly. It also stops on merge or close, or when the owning

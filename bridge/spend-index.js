@@ -57,6 +57,10 @@
 //
 // - **Persisted to CACHE_DIR/spend.json,** debounced, written to a temporary
 //   file and renamed. Losing it costs one cold pass and nothing else.
+//
+// - **A transcript that goes away keeps counting.** Claude Code deletes old
+//   ones, so closed days are frozen as they are read, and the frozen record
+//   stands in for a file that is no longer there: bridge/spend-history.js.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -66,6 +70,7 @@ const { CACHE_DIR } = require('./config');
 const { costOf, tokensOf, normalizeModel } = require('./pricing');
 const codex = require('./runtimes/codex/transcript');
 const { projectName, isTemp } = require('./sessions');
+const { keyOf, closedDays } = require('./spend-history');
 
 const CACHE_FILE = path.join(CACHE_DIR, 'spend.json');
 // Bump when a bucket's shape or derivation changes, so old caches are re-read.
@@ -263,10 +268,21 @@ function sumUp(entries, { days = 30, now = Date.now(), top = TOP_SESSIONS } = {}
     const sessions = [];
     const totals = emptyTotals();
     const allTime = emptyTotals();
+    // What in the range came from transcripts that are gone.
+    const kept = emptyTotals();
+    const keptDays = new Set();
+    const keptSessions = new Set();
 
     for (const e of entries) {
         const s = emptyTotals();
         let lastDay = null;
+        for (const [key, b] of Object.entries(e.frozen || {})) {
+            const day = key.split('|')[0];
+            if (!inRange.has(day)) continue;
+            addInto(kept, b);
+            keptDays.add(day);
+            keptSessions.add(e.sessionId);
+        }
         for (const [key, b] of Object.entries(e.buckets || {})) {
             addInto(allTime, b);
             const [day, model] = key.split('|');
@@ -285,6 +301,8 @@ function sumUp(entries, { days = 30, now = Date.now(), top = TOP_SESSIONS } = {}
         }).get(pkey);
         p.sessions++;
         addInto(p, s);
+        // Counted, but not listed: there is nothing left to open.
+        if (e.gone) continue;
         sessions.push({ sessionId: e.sessionId, projectCwd: cwd,
             projectName: e.projectName || projectName(cwd), lastDay, ...s });
     }
@@ -294,12 +312,18 @@ function sumUp(entries, { days = 30, now = Date.now(), top = TOP_SESSIONS } = {}
         days,
         totals: round(totals),
         allTime: round(allTime),
-        daily: range.map(d => ({ date: d, ...round(daily.get(d)) })),
+        daily: range.map(d => ({ date: d, ...round(daily.get(d)), frozen: keptDays.has(d) })),
         projects: [...projects.values()].sort(byCost).map(round),
         sessions: sessions.sort(byCost).slice(0, top).map(round),
         models: [...models.entries()].map(([model, t]) => ({ model, ...round(t) })).sort(byCost),
         unpricedTokens: totals.unpricedTokens,
+        frozen: keptDays.size ? frozenSummary(kept, [...keptDays].sort(), keptSessions.size) : null,
     };
+}
+
+function frozenSummary(kept, days, sessions) {
+    const { costUsd, tokens } = round(kept);
+    return { from: days[0], to: days[days.length - 1], sessions, costUsd, tokens };
 }
 
 /** All-time totals and per-model split for one session's buckets. */
@@ -418,9 +442,12 @@ class SpendIndex {
     /**
      * @param {object} [opts]
      * @param {string} [opts.cacheFile] where the per-file state is kept
+     * @param {import('./spend-history').SpendHistory} [opts.history] where closed
+     *   days are frozen; without one, a deleted transcript takes its spend with it
      */
-    constructor({ cacheFile = CACHE_FILE } = {}) {
+    constructor({ cacheFile = CACHE_FILE, history = null } = {}) {
         this.cacheFile = cacheFile;
+        this.history = history;
         /** @type {Map<string, object>} file path -> state */
         this.files = new Map();
         this._loaded = false;
@@ -493,17 +520,65 @@ class SpendIndex {
         return map;
     }
 
-    async _updateAll(paths) {
+    /** `left` collects the `[file, state]` of any that could no longer be read. */
+    async _updateAll(paths, left) {
         let changed = false;
         for (const f of paths) {
             const prev = this.files.get(f);
             const before = prev ? prev.consumed : -1;
             const next = await updateFile(f, prev);
-            if (!next) { if (prev) { this.files.delete(f); changed = true; } continue; }
+            if (!next) { if (prev) { left.push([f, prev]); this.files.delete(f); changed = true; } continue; }
             if (next !== prev || next.consumed !== before) changed = true;
             this.files.set(f, next);
         }
         return changed;
+    }
+
+    /**
+     * Note beside each file's state what a frozen record will need once the
+     * index has forgotten the session. Scratch sessions get none, so are never
+     * frozen. Returns whether anything changed.
+     */
+    _describe(index, map) {
+        if (!this.history) return false;
+        let changed = false;
+        for (const [id, files] of map) {
+            const rec = index.sessions.get(id);
+            if (!rec) continue;
+            const m = rec.meta;
+            const runtime = m.runtime || 'claude';
+            const meta = isTemp(m.projectCwd) || isTemp(m.cwd) ? null : {
+                root: this.history.rootFor(runtime),
+                sessionId: id,
+                projectCwd: m.projectCwd || m.cwd || null,
+                runtime,
+                test: !!(index.flags && index.flags.isTest(id)),
+            };
+            const said = JSON.stringify(meta);
+            for (const f of files) {
+                const st = this.files.get(f);
+                if (!st || JSON.stringify(st.meta || null) === said) continue;
+                st.meta = meta;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** Hand the closed days of these `[file, state]` pairs to the history. */
+    _freeze(pairs) {
+        if (!this.history) return;
+        const now = Date.now();
+        const today = dayOf(now);
+        const updates = [];
+        for (const [file, st] of pairs) {
+            if (!st.meta || !st.meta.root) continue;
+            const days = closedDays(st.buckets, today);
+            if (!Object.keys(days).length) continue;
+            updates.push([keyOf(file), { ...st.meta, name: path.basename(file), head: st.head,
+                v: INDEX_VERSION, seenAt: now, days }]);
+        }
+        this.history.freeze(updates);
     }
 
     /**
@@ -518,10 +593,16 @@ class SpendIndex {
                 const map = SpendIndex.fileMap(index);
                 const all = new Set();
                 for (const files of map.values()) for (const f of files) all.add(f);
-                let changed = await this._updateAll(all);
-                for (const f of [...this.files.keys()]) {
-                    if (!all.has(f)) { this.files.delete(f); changed = true; }
+                const left = [];
+                let changed = await this._updateAll(all, left);
+                for (const [f, st] of [...this.files]) {
+                    if (!all.has(f)) { left.push([f, st]); this.files.delete(f); changed = true; }
                 }
+                changed = this._describe(index, map) || changed;
+                // The ones that left go too, from the state read while they
+                // were here: this is the last chance, if the bridge was down
+                // when they were deleted.
+                this._freeze([...left, ...this.files]);
                 if (changed) this._scheduleSave();
                 this._map = map;
             } finally {
@@ -535,13 +616,21 @@ class SpendIndex {
     async refreshSession(index, sessionId) {
         this._load();
         const files = SpendIndex.fileMap(index, sessionId).get(sessionId) || [];
-        if (await this._updateAll(files)) this._scheduleSave();
+        const left = [];
+        let changed = await this._updateAll(files, left);
+        changed = this._describe(index, new Map([[sessionId, files]])) || changed;
+        this._freeze([...left, ...this._statesOf(files)]);
+        if (changed) this._scheduleSave();
         if (this._map) this._map.set(sessionId, files);
         return this.forSession(index, sessionId);
     }
 
     _bucketsOf(files) {
         return mergeBuckets(files.map(f => (this.files.get(f) || {}).buckets));
+    }
+
+    _statesOf(files) {
+        return files.filter(f => this.files.has(f)).map(f => [f, this.files.get(f)]);
     }
 
     /**
@@ -552,13 +641,20 @@ class SpendIndex {
         const files = (this._map && this._map.get(sessionId))
             || SpendIndex.fileMap(index, sessionId).get(sessionId);
         if (!files || !files.length) return null;
+        const kept = this.history
+            ? this.history.gone(this._statesOf(files)).filter(([, r]) => r.sessionId === sessionId)
+            : [];
         return { sessionId, priced: !codex.isRollout(files[0]),
-            ...sessionTotals(this._bucketsOf(files)) };
+            ...sessionTotals(mergeBuckets([this._bucketsOf(files), ...kept.map(([, r]) => r.days)])) };
     }
 
     /**
      * The rollup input: one entry per listed session. Sessions in scratch space
      * are left out, and test sessions unless `includeTest`, as list() does.
+     *
+     * Frozen records of transcripts that are gone are added to their session, or
+     * make one marked `gone` when nothing of it is left. `frozen` is the part of
+     * an entry's buckets that came from them.
      */
     entries(index, { includeTest = false } = {}) {
         const out = [];
@@ -573,7 +669,29 @@ class SpendIndex {
             out.push({ sessionId: id, projectCwd: cwd, projectName: projectName(cwd),
                 runtime: m.runtime || 'claude', buckets: this._bucketsOf(files) });
         }
+        if (this.history) this._addFrozen(out, index, map, includeTest);
         return out;
+    }
+
+    _addFrozen(out, index, map, includeTest) {
+        // Every file that is there, listed or not, so none is counted twice.
+        const live = this._statesOf([...new Set([...map.values()].flat())]);
+        const byId = new Map(out.map(e => [e.sessionId, e]));
+        for (const [, r] of this.history.gone(live)) {
+            let entry = byId.get(r.sessionId);
+            if (!entry) {
+                // Left out above for what it is now, so its past is left out too.
+                if (map.has(r.sessionId) && index.sessions.get(r.sessionId)) continue;
+                if (isTemp(r.projectCwd) || (!includeTest && r.test)) continue;
+                entry = { sessionId: r.sessionId, projectCwd: r.projectCwd,
+                    projectName: projectName(r.projectCwd), runtime: r.runtime,
+                    buckets: {}, gone: true };
+                byId.set(r.sessionId, entry);
+                out.push(entry);
+            }
+            entry.buckets = mergeBuckets([entry.buckets, r.days]);
+            entry.frozen = mergeBuckets([entry.frozen, r.days]);
+        }
     }
 }
 

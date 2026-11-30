@@ -1,14 +1,18 @@
 'use strict';
 
-// Publishing a directory to GitHub, and cloning a repository from it:
-// `/api/github/*`. The work is in bridge/github.js and bridge/github-clone.js. This file does the checks every directory-taking route does
-// (allowed roots) and turns a `Refusal` into its status code.
+// Publishing a directory to GitHub, cloning a repository from it, and reading a
+// repository's issues: `/api/github/*`. The work is in bridge/github.js,
+// bridge/github-clone.js and bridge/github-issues.js. This file does the checks
+// every directory-taking route does (allowed roots) and turns a `Refusal` into
+// its status code.
 //
 // Only the two POSTs write anything, and both are refused to remote callers in
 // server.js's `remoteRefusal`: publish creates a repository under your account
 // and pushes from this machine, clone writes a repository onto its disk. The
 // GETs stay open because they only read — the repository list included, which
-// is what `gh` already shows to anyone holding the token.
+// is what `gh` already shows to anyone holding the token. **Except the issue
+// routes**, refused there too: they return what a private repository's issues
+// say, and nothing off this machine asks for them.
 //
 // One of the route modules server.js's `api()` asks in turn — see the note above
 // ROUTES there for the contract.
@@ -18,6 +22,7 @@ const path = require('path');
 const cfg = require('../config');
 const github = require('../github');
 const clone = require('../github-clone');
+const issues = require('../github-issues');
 const { NEXT, send, readJson } = require('../http');
 
 function dirParam(raw) {
@@ -68,6 +73,22 @@ async function handle(req, res, url, pathname) {
         if (!cwd) return send(res, 403, OUTSIDE);
         try {
             return send(res, 200, await github.publish(cwd, body));
+        } catch (err) {
+            if (err instanceof github.Refusal) return send(res, err.status, { error: err.message });
+            throw err;
+        }
+    }
+
+    // --- issues ------------------------------------------------------------
+
+    const one = /^\/api\/github\/issues\/([1-9]\d{0,9})$/.exec(pathname);
+    if ((pathname === '/api/github/issues' || one) && req.method === 'GET') {
+        const cwd = dirParam(q.get('cwd'));
+        if (!cwd) return send(res, 403, OUTSIDE);
+        try {
+            if (one) return send(res, 200, await issues.view(cwd, Number(one[1])));
+            if (q.get('probe') === '1') return send(res, 200, await issues.probe(cwd));
+            return send(res, 200, await issues.list(cwd, { q: q.get('q') || '' }));
         } catch (err) {
             if (err instanceof github.Refusal) return send(res, err.status, { error: err.message });
             throw err;

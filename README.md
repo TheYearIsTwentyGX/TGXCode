@@ -61,6 +61,15 @@ the transcript and go to the agent as one message, each citing its file and line
 queued behind a turn that is still running. Switch the list to *Since your last
 message* to review only what the latest turn did, and tick files off as viewed.
 
+**Start from an issue.** The New session dialog lists the project's open GitHub
+issues. Picking one writes the first message, names a worktree and asks for
+`Closes #N` on the PR; what the issue says goes in as quoted data, not instructions.
+
+**What it would have cost.** Tokens and API-equivalent cost by day, project,
+model and session. Claude Code deletes transcripts after 30 days by default;
+TGXCode keeps their daily totals, so a 90-day range still has its first two months,
+and says which days those are.
+
 **Worktrees that arrive ready to build.** A worktree the app makes gets the
 gitignored files your `.worktreeinclude` names (`.env` and friends), ten ports of
 its own as `TGXCODE_WORKTREE_PORT`, and your `.tgxcode/worktree.json` setup command,
@@ -87,7 +96,8 @@ something calls its `/fire` URL, with a Deliveries list saying what arrived and 
 it did or did not run.
 
 **A phone, when you are not at the desk.** A native Android client speaks the
-same API. It can watch, send, and answer permissions and plans; it deliberately
+same API, and pairing is a link you copy or a QR code you scan from Settings. It
+can watch, send, and answer permissions and plans; it deliberately
 cannot open a terminal, stop the bridge, or run anything unsandboxed. **Push**, over
 an ntfy topic or UnifiedPush with no Firebase, tells it (or any phone running ntfy)
 when something is waiting, and an ask then waits ten minutes for you rather than
@@ -425,7 +435,7 @@ Two rules worth knowing before you send a patch:
 
 - **`dependencies` is empty and stays empty.** The bridge uses Node built-ins
   only. `web/vendor/` holds prebuilt, committed bundles (xterm, diff2html,
-  Preact) fetched with `npm pack` — never an `npm install`. A bundler would turn
+  Preact, a QR encoder) fetched with `npm pack` — never an `npm install`. A bundler would turn
   `web/app.js` into a build artifact and put a build step between every UI edit
   and a refresh, which is the loop worth protecting.
 - **`docs/api.md` is a contract.** A second client — the Android app — reads it
@@ -458,7 +468,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/dashboard.js` | `/api/dashboard` and `/api/prs` |
 | `bridge/routes/analytics.js` | `/api/analytics` and `/api/analytics/sessions/:id` |
 | `bridge/routes/search.js` | `/api/search` — full text across every transcript, with the same test/temp filtering as the list |
-| `bridge/routes/github.js` | `/api/github/*`: account, templates, teams, repo state, name check, publish; repos, resolve, clone-target, clone |
+| `bridge/routes/github.js` | `/api/github/*`: account, templates, teams, repo state, name check, publish; repos, resolve, clone-target, clone; issues |
 | `bridge/routes/worktrees.js` | `/api/worktrees*`: the worktree janitor's listing, a worktree's prep and Run setup, and the removal and setup refused to remote callers |
 | `bridge/routes/attempts.js` | `/api/attempts*`: comparing the attempts of a prompt run several ways, and keeping one, which archives the others and can remove their worktrees through the janitor |
 | `bridge/routes/autopilot.js` | `/api/autopilot` (PR autopilot's toggle and state) and `/api/autopilot/merge` (Merge when ready) |
@@ -492,6 +502,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/pulls.js` | Everything this app asks GitHub about a pull request, what its status *is*, and the review it leaves behind |
 | `bridge/github-clone.js` | Cloning an existing repository: reading `owner/repo` / `owner\repo` / URL forms, the logged-in account's repo list, resolving with `gh repo view`, destination checks, `gh repo clone` |
 | `bridge/github.js` | Publishing a directory to GitHub: who gh is logged in as, `git init`, starter files, a first commit, `gh repo create --source --push` and `gh repo edit` |
+| `bridge/github-issues.js` | A directory's open GitHub issues, and one issue as a first message (its text wrapped as data) and a worktree name |
 | `bridge/pr-store.js` | When to ask, and last time's answer kept on disk — so no route ever waits on GitHub. Two lists of a repository, diffed, are the pull request events schedule triggers fire on |
 | `bridge/pr-refresh.js` | The clock that fills it: one pass over the repositories in play, and `prs-changed` when the answer moved |
 | `bridge/pr-reviews.js` | The nightly review read back: from the gate session's transcript, else the PR comment off the refresher's clock, parsed into findings |
@@ -506,6 +517,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/image-index.js` | Per-session index of every image in a conversation — yours and the tools', the session's and its subagents' — deduplicated by the sha256 of its bytes, read incrementally and cached, with where each one appeared; the Images pane is drawn from it |
 | `bridge/skill-runs.js` | Per-session index of every skill, slash command and subagent run — start, end, result text — that the Reviews pane is filtered from |
 | `bridge/spend-index.js` | Tokens and API-equivalent cost per session, project and day, read incrementally from `message.usage` and cached; Codex sessions in tokens only, from their rollouts, kept apart |
+| `bridge/spend-history.js` | Closed days frozen per transcript in `STATE_DIR/spend-history.json`, so spend survives Claude Code deleting old transcripts; merged between bridges, read only for files that are gone |
 | `bridge/pricing.js` | API list prices per model, and the cost of one message's usage |
 | `bridge/search-index.js` | Per-session full-text index of what you and Claude said (and, clipped, tool calls), built incrementally like the turn index and in the background a slice at a time; the query and its snippets |
 | `bridge/transcript.js` | What the bridge imports to read a transcript: re-exports the Claude reader and the modules below, and `readerFor(runtime)` picks a reader |
@@ -586,7 +598,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/schedule.js` | Sessions that start on a clock — the store, the cron, and what counts as new since last time |
 | `bridge/scheduler.js` | The firing half: the tick, Run now's shared path, a schedule on the wire, and a finished turn attributed back; event triggers turned into deliveries and runs |
 | `bridge/schedule-triggers.js` | What else may start a schedule — pull request events and `/fire` — its filters, the event ids that dedup it, the prompt that keeps event data quoted, and the trigger and delivery stores beside `schedules.json` |
-| `bridge/untrusted.js` | Text from somebody other than the user (a PR body, an API payload) wrapped for a prompt: nonce markers, quoted, defanged, `@path` mentions neutralised |
+| `bridge/untrusted.js` | Text from somebody other than the user (a PR body, an issue, an API payload) wrapped for a prompt: nonce markers, quoted, defanged, `@path` mentions neutralised |
 | `bridge/pr-gate.js` | A pull-request schedule's GitHub side — what is due, its range, the sweep's budget, and posting the review. A `test` schedule never posts |
 | `bridge/mcp.js` | The tools this app gives a session: offer the next piece of work, find the other sessions, hand one of them a fact, search and take up suggested tasks, schedule a session, install an APK on the phone, read the agent brief's sections, open a page in the preview |
 | `bridge/mcp-calls.js` | An MCP tool call read the same way from a Claude `mcp__<server>__<tool>` block and a Codex `{server, tool}` item, and `parseSuggestion`, which makes a suggestion card of either |
@@ -719,6 +731,7 @@ Two rules worth knowing before you send a patch:
 | `web/composer/wispr.js` | The Wispr Flow transform buttons, their Settings group, and `wisprAvailable` |
 | `web/new-session/` | The Start-a-session dialog. Same top-level rule as `composer/` |
 | `web/new-session/dialog.js` | Opening and closing it, the working-directory box, the values Start and Save send, and its first-message box (`newC`) |
+| `web/new-session/issues.js` | "From an issue…": the issue list and what picking one fills in |
 | `web/new-session/picker.js` | The Recent and Browse tabs over one directory, and the New-folder row |
 | `web/github/publish.js` | The Publish to GitHub dialog, opened from the project ⋮ menu and from Start-a-session |
 | `web/github/clone.js` | The Clone from GitHub dialog, opened from Start-a-session |
@@ -737,6 +750,8 @@ Two rules worth knowing before you send a patch:
 | `web/highlight.js` | The syntax highlighter behind it |
 | `web/sw.js` | A service worker for one thing only: buttons on a notification. No `fetch` handler |
 | `web/preview.js` | The browser preview — a dev server's or a site's page in the window, with DevBrowser's toolbar, the real address, and keep-alive |
+| `web/qr.js` | A string as a QR matrix and an SVG of it, over `vendor/qrcode.js` |
+| `web/pairing-qr.js` | **Show QR** in Settings › Connect a phone: when it may be offered and when the code comes down |
 | `web/link-policy.js` | Which chat links open in the browser preview — the `preview.list` pattern matcher, pure so a test can import it |
 | `web/bar-fit.js` | What the top bar gives up in a narrow window — labels (and the pills' bars, countdown and name), then buttons from the end, never the quota pill — with a band of slack so it does not flicker at the edge and a `reserve` it never gives to a button (the titlebar's drag strip) — and `resolveLayout()`, where a button the saved `toolbar.items` never mentioned lands. Pure, so a test can import it; `fitBar()` measures and moves |
 | `web/titlebar.js` | The page's half of the custom titlebar: leaves room for the window controls from the Window Controls Overlay rect, sends the overlay its colours from the theme tokens, dims the bar when the window is in the background, and turns a press that travels on a bar button into a window drag |
@@ -783,7 +798,7 @@ Two rules worth knowing before you send a patch:
 | `web/css/reviews.css` | The Reviews pane, the code-review findings dialog and Settings › Code reviews, from existing tokens only. After pr-review.css, whose finding rows it reuses |
 | `web/css/images.css` | The Images pane's grid and the image preview's occurrence stepper, from existing tokens only. After reviews.css |
 | `web/css/palette.css` | The command palette |
-| `web/vendor/` | The libraries worth not writing — xterm; diff2html for the diff viewer; and `preact.js`, htm's standalone build (Preact 10 + hooks + htm in one ESM file) for components written without JSX. Checked-in prebuilt bundles, not a `node_modules` |
+| `web/vendor/` | The libraries worth not writing — xterm; diff2html for the diff viewer; and `preact.js`, htm's standalone build (Preact 10 + hooks + htm in one ESM file) for components written without JSX; and `qrcode.js`, the QR encoder behind the pairing code. Checked-in prebuilt bundles, not a `node_modules` |
 | `app/main.js` | The Electron shell, and the rules for what a preview `<webview>` may load |
 | `app/preload.js` | The page's only doors into the shell: raise the window, the preview's two clipboard writes, the titlebar's colours, drag and frame setting, and agent control of the preview |
 | `app/titlebar.js` | The top bar as the window's titlebar: native caption-button overlay (traffic lights on macOS) coloured from the page's theme and resized with the zoom, the window drag a bar button carries, dragging out of maximised, and the *Use system titlebar* way back (`shell-prefs.json` in the shell's profile) |
