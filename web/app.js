@@ -128,6 +128,7 @@ import {
     flashNode, hideTurnPop, jumpToTurn, markActiveTurn, revealNode, stepToTurn,
 } from './transcript/turn-rail.js';
 import { stepId } from './rail-nav.js';
+import { awake, isUnread, nextNeedingYou, walkOrder } from './attention.js';
 import { applyRunChange, cmdDir, loadCommands, renderCommands } from './commands.js';
 import {
     onOrchestratorEvent, onOrchestratorPaint, paintOrchestrator, saveOwnModel, toggleOrchestrator,
@@ -2114,11 +2115,95 @@ const markNotesSeen = () => markNotesRead({ all: true });
  */
 export function markSessionNotesRead(sessionId) {
     if (!sessionId) return;
+    // Going anywhere else ends the hold Mark unread put on the one on screen.
+    if (state.keptUnread && state.keptUnread !== sessionId) state.keptUnread = null;
+    if (state.keptUnread === sessionId) return;
     const rows = state.notes.rows;
     // Before the first fetch there are no rows to check, so nothing can be known
-    // to be unread and nothing is posted. The badge is empty then anyway.
-    if (!rows.some(r => r.loud && r.sessionId === sessionId && noteUnread(r))) return;
+    // to be unread and nothing is posted. The badge is empty then anyway. An
+    // unread turn counts as something to clear too, though it may have filed no
+    // loud row: a six-second turn is unread without being notable.
+    const unreadTurn = isUnread(state.attention, sessionId);
+    if (!unreadTurn && !rows.some(r => r.loud && r.sessionId === sessionId && noteUnread(r))) return;
+    if (unreadTurn) {
+        state.attention = { ...state.attention,
+            unread: state.attention.unread.filter(e => e.sessionId !== sessionId) };
+        renderRail();
+    }
     markNotesRead({ sessionId });
+}
+
+// ── unread turns, Next needing you ───────────────────────────────────────
+//
+// A finished turn you have not looked at is unread: a dot on its rail row until
+// you open the conversation. The bridge keeps it (bridge/attention.js, and the
+// watermarks in bridge/notifications.js), so a second window and the phone agree
+// about it; this side only draws it, clears it when the conversation is in front
+// of you, and walks it.
+
+export async function loadAttention() {
+    try { applyAttention(await get('/api/attention')); } catch { /* the next event catches up */ }
+}
+
+export function applyAttention(a) {
+    if (!a) return;
+    state.attention = { asks: a.asks || [], unread: a.unread || [] };
+    // A turn that lands on the conversation you are looking at, in a window
+    // that has the focus, you watched land. Read it now rather than leave a dot
+    // on the row you are reading.
+    readCurrentIfWatched();
+    renderRail();
+}
+
+function readCurrentIfWatched() {
+    const id = state.current && state.current.sessionId;
+    if (!id || !document.hasFocus() || state.keptUnread === id) return;
+    if (isUnread(state.attention, id)) markSessionNotesRead(id);
+}
+
+// Coming back to the window is looking at whatever it shows.
+window.addEventListener('focus', readCurrentIfWatched);
+
+/** Mark unread: the row gets its dot back and Next needing you will stop on it. */
+export async function markUnread(s) {
+    if (!s) return;
+    const id = s.sessionId;
+    if (state.current && state.current.sessionId === id) state.keptUnread = id;
+    if (!isUnread(state.attention, id)) {
+        state.attention = { ...state.attention,
+            unread: [...state.attention.unread, { sessionId: id, at: Date.now() }] };
+        renderRail();
+    }
+    try {
+        const r = await post('/api/notifications/unread', { sessionId: id });
+        if (r && r.attention) applyAttention(r.attention);
+    } catch (err) {
+        toast(`Could not mark it unread: ${err.message}`, 'error');
+        loadAttention();
+    }
+}
+
+/**
+ * Next needing you (Alt+N): the oldest ask, then the oldest unread turn, never
+ * the session already on screen — web/attention.js has the walk.
+ */
+// The walk order at the last press, so the next one carries on from where it
+// was rather than from the top — see nextNeedingYou.
+let walkBefore = null;
+
+export function goNextNeedingYou() {
+    const snoozed = (sid) => { const r = state.sessions.find(x => x.sessionId === sid); return !!(r && r.snoozed); };
+    const list = awake(state.attention, snoozed);
+    const id = nextNeedingYou(list, state.current && state.current.sessionId, walkBefore);
+    if (!id) {
+        toast('Nothing needs you', 'info');
+        return false;
+    }
+    walkBefore = walkOrder(list);
+    openSession(id);
+    const row = dom.rail.querySelector(`.strip[data-id="${cssEscape(id)}"]`);
+    if (row) row.scrollIntoView({ block: 'nearest' });
+    return true;
 }
 
 /**
@@ -2529,6 +2614,9 @@ export function showProjMenu(project, btn) {
         origin,
         publish,
         row('Worktrees…', () => openWorktrees(project)),
+        el('div', { class: 'sep' }),
+        row(isMuted(project.name) ? 'Unmute notifications' : 'Mute notifications',
+            () => setMuted(project.name, !isMuted(project.name)), !project.name),
         ...(at < 0 ? [] : [
             el('div', { class: 'sep' }),
             row('Move to top', () => moveRailCard(project.cwd, 'top'), at === 0),
@@ -2538,6 +2626,33 @@ export function showProjMenu(project, btn) {
     );
     placeProjMenu(btn);
     dom.projMenu.querySelector('.picker-row').focus();
+}
+
+/**
+ * A project's sessions saying nothing at all — `notifications.mutedProjects`,
+ * by the name the card shows (bridge/notify-rules.js). User-level, like the
+ * card order, so a Settings panel left on a project scope does not refuse it.
+ */
+export function isMuted(name) {
+    const n = BOOT_PREFS.notifications || {};
+    return !!name && Array.isArray(n.mutedProjects) && n.mutedProjects.includes(name);
+}
+
+export async function setMuted(name, on) {
+    if (!name) return;
+    const now = (BOOT_PREFS.notifications && BOOT_PREFS.notifications.mutedProjects) || [];
+    const list = on ? [...new Set([...now, name])] : now.filter(x => x !== name);
+    try {
+        const answer = await put('/api/prefs', { scope: 'user', patch: { notifications: { mutedProjects: list } } });
+        if (answer && answer.prefs && answer.prefs.notifications) {
+            BOOT_PREFS.notifications = { ...answer.prefs.notifications };
+            if (state.settings && state.settings.data) state.settings.data = { ...state.settings.data, ...answer.prefs };
+        }
+        toast(on ? `${name}: notifications muted` : `${name}: notifications back on`, 'info');
+    } catch (err) {
+        toast(`Could not change the mute: ${err.message}`, 'error');
+    }
+    renderRail();
 }
 
 /** cwd -> the web URL of its `origin`, or null for none. A session's worth of answers. */
@@ -2598,6 +2713,7 @@ export function showStripMenu(s, btn) {
         row(s.pinned ? 'Unpin' : 'Pin to the top', (x) => setFlags(x, { pinned: !x.pinned })),
         row(s.archived ? 'Restore from archive' : 'Archive', (x) => setFlags(x, { archived: !x.archived }), null,
             s.settled ? settledWords(s.settled) : null),
+        ...(isUnread(state.attention, s.sessionId) ? [] : [row('Mark unread', markUnread)]),
         ...(s.archived ? [] : [el('div', { class: 'sep' }), ...snoozeRows(s, row)]),
         neverRow(s, row),
         el('div', { class: 'sep' }),
@@ -2953,6 +3069,9 @@ function connect() {
         // the pill has been quietly ageing the whole time. A reconnect is the
         // one moment it can be brought back to the truth for free.
         loadQuota();
+        // And who is waiting on you: an `attention` missed while the stream was
+        // down is not sent again until the lists next move.
+        loadAttention();
         // The version check has the same missed-push problem, and this is also
         // how the first answer arrives at all.
         loadCv();
@@ -3055,7 +3174,12 @@ function connect() {
     // Fires without anybody having done anything, exactly as `schedules-changed`
     // does: a delivery, a miss and a failure all move it. That is how a chip
     // starts saying "sent 02:00" while nobody is looking at it.
-    es.addEventListener('later-changed', (e) => applyLater(JSON.parse(e.data)));
+    es.addEventListener('later-changed', (e) => {
+        applyLater(JSON.parse(e.data));
+        // A limit wake set or cancelled changes what the status line under a
+        // turn stopped on the usage limit says — limitStatus().
+        if (state.runner) paintStatus(state.runner);
+    });
 
     // An APK an agent filed for the phone, moving through download and install.
     // The whole record every time; see web/phone-installs.js.
@@ -3497,6 +3621,8 @@ function connect() {
         paintNotesBadge();
     });
 
+    es.addEventListener('attention', (e) => applyAttention(JSON.parse(e.data)));
+
     es.addEventListener('notification-resolved', (e) => {
         const { id, outcome, outcomeAt } = JSON.parse(e.data);
         const row = state.notes.rows.find(r => r.id === id);
@@ -3866,6 +3992,41 @@ function paintEffort() {
     dom.effort.value = known ? effort : '';
 }
 
+/**
+ * A turn that stopped on the usage limit: when it will carry on, or a button
+ * that makes it. The wake itself is bridge/wakes.js's `limit` row, the same one
+ * `quota.resumeAfterLimit` sets by itself, shown as a chip above the composer
+ * where it can be cancelled. The button is for when that setting is off, or the
+ * wake was cancelled and you changed your mind.
+ */
+function limitStatus(sessionId, usageLimit) {
+    const wake = state.later.find(m => m.sessionId === sessionId && m.kind === 'limit' && m.state === 'pending');
+    const clockOf = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (wake) {
+        return [el('span', { class: 'warn' }, 'Hit the usage limit'),
+            el('span', { class: 'muted' }, ` · resumes at ${clockOf(wake.at)}`)];
+    }
+    const when = usageLimit.resetsAt ? ` (${clockOf(usageLimit.resetsAt)})` : '';
+    const btn = el('button', {
+        class: 'linkish', type: 'button',
+        title: 'Carry on a minute after the usage window resets',
+        onclick: async () => {
+            btn.disabled = true;
+            try {
+                const out = await post(`/api/sessions/${encodeURIComponent(sessionId)}/resume-at-reset`, {});
+                if (out && out.wake && !state.later.some(m => m.id === out.wake.id)) {
+                    state.later = [...state.later, out.wake];
+                }
+                paintStatus(state.runner);
+            } catch (err) {
+                btn.disabled = false;
+                toast(`Could not set it: ${err.message}`, 'error');
+            }
+        },
+    }, `Resume at reset${when}`);
+    return [el('span', { class: 'warn' }, 'Hit the usage limit · '), btn];
+}
+
 function paintStatus(s) {
     const busy = s && (s.state === 'busy' || s.state === 'starting');
 
@@ -3895,7 +4056,9 @@ function paintStatus(s) {
         return;
     }
     const r = s && s.lastResult;
-    if (r && r.isError) {
+    if (r && r.isError && r.usageLimit && s.sessionId) {
+        dom.statusText.replaceChildren(...limitStatus(s.sessionId, r.usageLimit));
+    } else if (r && r.isError) {
         dom.statusText.replaceChildren(
             el('span', { class: 'err' }, clip(r.detail || 'The turn ended with an error.', 140)));
     } else if (r && r.costUsd) {
@@ -4976,6 +5139,14 @@ document.addEventListener('keydown', (e) => {
         return;
     }
     if (command === 'rail.filter') { e.preventDefault(); dom.search.focus(); return; }
+    // From a text field too — the composer is where you are when you wonder
+    // who else is waiting — but never from the shell, where Alt+N is readline's.
+    if (command === 'attention.next') {
+        if (inTerm) return;
+        e.preventDefault();
+        goNextNeedingYou();
+        return;
+    }
     if (command === 'search.open') { e.preventDefault(); openSearch(dom.search.value); return; }
     // Three states rather than two, which is what Ctrl+` means in every editor
     // that has one: show it, then focus it, then put it away. So the chord is a

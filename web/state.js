@@ -404,6 +404,15 @@ export const state = {
     // localStorage, because two windows and a phone have to agree about a badge.
     notes: { open: false, rows: [], at: 0, loading: false, error: null,
         scope: 'notable', read: { all: 0, sessions: {} }, unread: 0, mark: null },
+    // Who is waiting on you, as the bridge counts it (`GET /api/attention`, the
+    // `attention` event): sessions with a pending ask, then sessions with an
+    // unread turn, each oldest first. The rail's unread dot and Next needing you
+    // (Alt+N) read it; web/attention.js walks it.
+    attention: { asks: [], unread: [] },
+    // A session marked unread while it was on screen, left alone by the
+    // auto-read until you go somewhere else — or the mark would be undone by the
+    // very next turn or window focus.
+    keptUnread: null,
     // The live board. `watching` is what the bridge has been told, kept apart
     // from `open` so that a re-subscribe for some other reason does not turn the
     // board's timer on for a window that closed it.

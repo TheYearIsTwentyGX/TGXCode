@@ -94,11 +94,20 @@ export const notifyPermission = () =>
  *     walked away from.
  *   - At most one per session per ten seconds, whatever the reason.
  *
+ * That is the `background` level the bridge stamps on the event (`notify`,
+ * bridge/notify-rules.js) when the Notifications settings are at their
+ * defaults. `never` is silence, the chime included — a category turned off, a
+ * muted project, or a worker's turn routed to its orchestrator's inbox. `always`
+ * skips the watching test and the half-minute. An event with no level (an older
+ * bridge) is `background`.
+ *
  * Returns false for a normal finish, true for a bad one, null for silence.
  */
 function turnWorthSaying(r, waited) {
+    const level = r.notify || 'background';
+    if (level === 'never') return null;
     const bad = Boolean(r.isError);
-    if (!bad) {
+    if (!bad && level !== 'always') {
         const watching = document.hasFocus()
             && state.current && state.current.sessionId === r.sessionId;
         if (watching || waited < NOTIFY.minTurnMs) return null;
@@ -138,6 +147,7 @@ export function announceTurn(r) {
 // composer's toast covers the window that did the sending — this covers the
 // queued message you walked away from.
 export function announceSendFailure(f) {
+    if (f.notify === 'never') return;
     const watching = document.hasFocus()
         && state.current && state.current.sessionId === f.sessionId;
     if (watching || !allowedNow(f.sessionId)) return;
@@ -163,6 +173,10 @@ export function announceSendFailure(f) {
  * it can only invite you to come and read it.
  */
 export function announceAsk(p) {
+    // Its category off, or its project muted. The card still waits in the
+    // conversation, on the board and in Next needing you; only the toast and
+    // the knock are dropped.
+    if (p.notify === 'never') return;
     const watching = document.hasFocus()
         && state.current && state.current.sessionId === p.sessionId;
     if (watching) return;
@@ -260,6 +274,7 @@ export function clearAsk(sessionId) {
  * an ask's buttons: no worker, no button, and the click opens the session.
  */
 export function announceStall(p) {
+    if (p.notify === 'never') return;
     const watching = document.hasFocus()
         && state.current && state.current.sessionId === p.sessionId;
     if (watching || !allowedNow(p.sessionId)) return;

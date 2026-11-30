@@ -102,6 +102,14 @@ class NotificationLog {
         this.rows = [];
         /** sessionId -> when its running turn started, from runner statuses */
         this.busy = new Map();
+        /**
+         * sessionId -> `at` of its newest finished or failed turn, which is what
+         * makes a session unread (ReadState#isTurnUnread). Kept as rows are filed
+         * rather than found by a walk, because the rail asks about every session
+         * on every change. A turn routed to an orchestrator is not counted: the
+         * orchestrator is its reader, not you.
+         */
+        this.lastTurn = new Map();
         this._lines = 0;
         this._broken = false;
         this.load();
@@ -129,6 +137,13 @@ class NotificationLog {
             if (rec.requestId) byId.set(rec.requestId, rec);
         }
         this._prune();
+        for (const row of this.rows) this._noteTurn(row);
+    }
+
+    _noteTurn(row) {
+        if (!row || !row.sessionId || row.routed) return;
+        if (row.type !== 'finished' && row.type !== 'failed') return;
+        if (row.at > (this.lastTurn.get(row.sessionId) || 0)) this.lastTurn.set(row.sessionId, row.at);
     }
 
     /** Drop what has aged out or fallen off the end. Does not touch the file. */
@@ -210,10 +225,17 @@ class NotificationLog {
             outcome: null,
             outcomeAt: null,
             anchorId: entry.anchorId || null,
+            // The category verdict it was filed under (bridge/notify-rules.js):
+            // 'never' | 'background' | 'always', or null on a row no rule covers.
+            notify: entry.notify || null,
+            // 'orchestrator' when a worker's turn went to its orchestrator's
+            // inbox instead of to you.
+            routed: entry.routed || null,
         };
         this.rows.push(row);
         this._prune();
         this._write(row);
+        this._noteTurn(row);
         return row;
     }
 
@@ -264,7 +286,7 @@ class NotificationLog {
     }
 
     /** A blocked turn: a tool permission, a plan to approve, a question, or a sudo password. */
-    ask(p) {
+    ask(p, v = null) {
         const kind = p.kind || 'tool';
         return this.record({
             sessionId: p.sessionId,
@@ -273,7 +295,8 @@ class NotificationLog {
             detail: askDetail(p, kind),
             // Always. The turn does not move until you answer, so unlike a
             // finished turn there is nothing to be gained by holding back.
-            loud: true,
+            loud: !v || v.level !== 'never',
+            notify: v ? v.level : null,
             requestId: p.requestId,
             // The tool call this ask belongs to is a real node in the
             // transcript, so the row can scroll you to it.
@@ -282,9 +305,10 @@ class NotificationLog {
     }
 
     /** A finished turn — the ordinary ending, and the bad one. */
-    turn(r) {
+    turn(r, v = null) {
         const waited = this._waited(r.sessionId, r.durationMs);
         const bad = Boolean(r.isError);
+        const level = v ? v.level : 'background';
         return this.record({
             sessionId: r.sessionId,
             type: bad ? 'failed' : 'finished',
@@ -295,7 +319,12 @@ class NotificationLog {
             // you find out about by waiting, and this one leaves you waiting
             // forever. Otherwise, half a minute is the line between a turn you
             // sat through and one you walked away from.
-            loud: bad || waited >= MIN_TURN_MS,
+            //
+            // That is the `background` level; `always` counts every turn and
+            // `never` none — bridge/notify-rules.js.
+            loud: level === 'always' || (level === 'background' && (bad || waited >= MIN_TURN_MS)),
+            notify: v ? v.level : null,
+            routed: v ? v.routed : null,
         });
     }
 
@@ -306,7 +335,7 @@ class NotificationLog {
      * from where you sit: nothing more is coming, and unlike everything else on
      * this list it can quietly eat a message you queued and walked away from.
      */
-    sendFailed(f) {
+    sendFailed(f, v = null) {
         this.busy.delete(f.sessionId);
         return this.record({
             sessionId: f.sessionId,
@@ -315,7 +344,8 @@ class NotificationLog {
             detail: (f.unsent && f.unsent.length)
                 ? `${f.unsent.length} unsent message(s): ${clip(f.unsent.join(' / '), 300)}`
                 : null,
-            loud: true,
+            loud: !v || v.level !== 'never',
+            notify: v ? v.level : null,
         });
     }
 
@@ -326,14 +356,15 @@ class NotificationLog {
      * a turn wedged in a session nobody is looking at stays wedged for as long
      * as nobody looks. Only the way in is filed; the recovery is not news.
      */
-    stalled(p) {
+    stalled(p, v = null) {
         const mins = Math.max(1, Math.round((p.stalledAfterMs || 0) / 60_000));
         return this.record({
             sessionId: p.sessionId,
             type: 'stalled',
             summary: `Still working, but nothing for ${mins} min — it may be stuck.`,
             detail: null,
-            loud: true,
+            loud: !v || v.level !== 'never',
+            notify: v ? v.level : null,
         });
     }
 
@@ -467,6 +498,7 @@ class NotificationLog {
 
     clear() {
         this.rows = [];
+        this.lastTurn = new Map();
         this._lines = 0;
         try {
             fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -496,6 +528,23 @@ class NotificationLog {
  * In the bridge rather than the page for the same reason the log is: two windows
  * are usually open, and there is a phone. A badge that disagreed with itself
  * across them would be worse than the one this replaces.
+ *
+ * **Unread turns ride the same watermarks.** A session is unread when its newest
+ * finished turn (NotificationLog#lastTurn) is newer than the session's mark —
+ * the dot on the rail row and the second half of Next needing you. Two fields
+ * make that work without breaking the max-wins merge:
+ *
+ *   - `unreadMarks`, sessionId -> when somebody pressed Mark unread. Moving the
+ *     watermark back would be undone by the next merge with the other bridge's
+ *     copy, which takes the later timestamp; a mark that only rises merges the
+ *     same way everything else here does. Unread while it is newer than the
+ *     session's watermark, so opening the conversation clears it.
+ *   - `turnsFrom`, the moment this bridge first knew about unread turns. Turns
+ *     filed before it are read, or the first start would put a dot on every
+ *     session of the last fortnight.
+ *
+ * `all` — opening History — does not clear a dot. The dot is about the
+ * conversation, and having seen a list of what happened is not having read it.
  */
 class ReadState {
     constructor() {
@@ -503,8 +552,16 @@ class ReadState {
         this.all = 0;
         /** sessionId -> when that conversation was last looked at */
         this.sessions = new Map();
+        /** sessionId -> when it was marked unread */
+        this.unreadMarks = new Map();
+        /** Turns filed before this are not unread. Set on the first load. */
+        this.turnsFrom = 0;
         this._saveTimer = null;
         this.load();
+        if (!this.turnsFrom) {
+            this.turnsFrom = Date.now();
+            this.save();
+        }
     }
 
     load() {
@@ -518,6 +575,11 @@ class ReadState {
             this.all = Number(data.all) || 0;
             this.sessions = new Map(Object.entries(data.sessions || {})
                 .map(([id, at]) => [id, Number(at) || 0]));
+            // Both added after the first version of this file; absent is "none
+            // yet", which is why they did not need a version bump.
+            this.unreadMarks = new Map(Object.entries(data.unreadMarks || {})
+                .map(([id, at]) => [id, Number(at) || 0]));
+            this.turnsFrom = Number(data.turnsFrom) || 0;
         } catch (err) {
             console.error(`[tgxcode] ignoring unreadable ${READ_FILE}: ${err.message}`);
             return;
@@ -538,10 +600,41 @@ class ReadState {
         for (const [id, at] of this.sessions) {
             if (at < cutoff) this.sessions.delete(id);
         }
+        // A mark the session has been opened since is spent.
+        for (const [id, at] of this.unreadMarks) {
+            if (at <= (this.sessions.get(id) || 0) || at < cutoff) this.unreadMarks.delete(id);
+        }
     }
 
     get() {
         return { all: this.all, sessions: Object.fromEntries(this.sessions) };
+    }
+
+    /**
+     * Whether a session has a turn, or a Mark unread, you have not looked at
+     * since. `lastTurnAt` is NotificationLog#lastTurn's, or 0.
+     */
+    isTurnUnread(sessionId, lastTurnAt = 0) {
+        if (!sessionId) return false;
+        const seen = this.sessions.get(sessionId) || 0;
+        if ((this.unreadMarks.get(sessionId) || 0) > seen) return true;
+        return lastTurnAt > Math.max(seen, this.turnsFrom);
+    }
+
+    /**
+     * Mark unread: the conversation reads as unread until it is next opened.
+     * Returns whether anything changed. Stamped one millisecond past the
+     * watermark if the clock has not moved, so a mark made the instant after
+     * reading still counts.
+     */
+    markUnread(sessionId, at = Date.now()) {
+        if (!sessionId) return false;
+        const seen = this.sessions.get(sessionId) || 0;
+        const mark = Math.max(at, seen + 1);
+        if (mark <= (this.unreadMarks.get(sessionId) || 0)) return false;
+        this.unreadMarks.set(sessionId, mark);
+        this.save();
+        return true;
     }
 
     /** Everything up to now, whatever session it belonged to. */
@@ -598,6 +691,8 @@ class ReadState {
                     version: READ_VERSION,
                     all: this.all,
                     sessions: Object.fromEntries(this.sessions),
+                    unreadMarks: Object.fromEntries(this.unreadMarks),
+                    turnsFrom: this.turnsFrom,
                 }, null, 2));
                 fs.renameSync(tmp, READ_FILE);
             } catch (err) {
@@ -619,6 +714,15 @@ class ReadState {
                 this.sessions.set(id, Number(at) || 0);
             }
         }
+        for (const [id, at] of Object.entries(data.unreadMarks || {})) {
+            if ((Number(at) || 0) > (this.unreadMarks.get(id) || 0)) {
+                this.unreadMarks.set(id, Number(at) || 0);
+            }
+        }
+        // The earliest floor wins: a second bridge started later must not hide
+        // turns the first was already showing as unread.
+        const from = Number(data.turnsFrom) || 0;
+        if (from && (!this.turnsFrom || from < this.turnsFrom)) this.turnsFrom = from;
     }
 }
 

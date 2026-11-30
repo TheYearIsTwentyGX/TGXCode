@@ -49,6 +49,9 @@ const projectCommands = require('./commands');
 const { NotificationLog, ReadState } = require('./notifications');
 const { Push } = require('./push');
 const { Usage } = require('./usage');
+const { PaceRing } = require('./quota-pace');
+const { createRules } = require('./notify-rules');
+const attention = require('./attention');
 const { Beacon } = require('./beacon');
 const { KeepAwake } = require('./keepawake');
 const { PhoneInstalls } = require('./phone-installs');
@@ -128,6 +131,8 @@ const suggestions = new Suggestions();
 // the runner forwards and by whatever scripts/quota-statusline.py has harvested
 // — see bridge/usage.js for why it takes two sources to answer one question.
 const usage = new Usage();
+// The last few readings per window, for the pace — see quotaPayload().
+const paceRing = new PaceRing();
 // And the thing that keeps those percentages current with no terminal open: a
 // `claude` started for a few seconds and killed. Off unless the user has named
 // a directory they trust — see bridge/beacon.js for why that consent is theirs
@@ -221,6 +226,15 @@ const notifications = new NotificationLog({
     describe: (id) => index.summary(id),
     isTest: (id) => flags.get(id).test,
 });
+// What is worth a word, by category — bridge/notify-rules.js. The verdict is
+// stamped on the broadcast for the page's toast and on the log row, whose `loud`
+// is what push sends; so the three cannot disagree about a category.
+const notifyRules = createRules({
+    settings: () => prefs.forCwd().notifications,
+    isWorker: (id) => orchestrators.roleOf(id) === 'worker',
+    projectOf: (id) => { const s = index.summary(id); return s ? s.projectName || null : null; },
+});
+const askVerdict = (p) => notifyRules.verdict({ event: 'ask', sessionId: p.sessionId, askKind: p.kind || 'tool' });
 // Push to a phone: the endpoints, what they are sent and when — bridge/push.js.
 // Settings are read fresh each time (prefs caches on mtime), so a save in
 // Settings lands without a restart, as stallAfter's does.
@@ -229,6 +243,7 @@ const push = new Push({
     settings: () => prefs.forCwd().push,
     isTest: (id) => flags.get(id).test,
     delegated: (id) => pool.delegateFor(id),
+    askAllowed: (id, kind) => notifyRules.verdict({ event: 'ask', sessionId: id, askKind: kind }).level !== 'never',
     describe: (id) => index.summary(id),
     isDev: cfg.IS_DEV,
     onDev: process.env.TGXCODE_PUSH_ON_DEV === '1',
@@ -893,7 +908,7 @@ const ROUTE_DEPS = {
     codexVersion, codexQuota, slashCommands, runs, notifications, reads, orchestrators, attempts,
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd, shutdown,
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
-    phoneInstalls, briefFor, sudoAsks, secretAsks, push, settle,
+    phoneInstalls, briefFor, sudoAsks, secretAsks, push, settle, attentionPayload, attentionChanged,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
 
@@ -1158,9 +1173,11 @@ for (const asks of [pool, sudoAsks, secretAsks]) {
 // A card is answered from the board, so the board must not be up to a second
 // behind on an ask appearing or being taken away.
 pool.on('permission-request', (p) => {
-    broadcast('permission-request', p);
-    filed(notifications.ask(p));
+    const v = askVerdict(p);
+    broadcast('permission-request', { ...p, notify: v.level });
+    filed(notifications.ask(p, v));
     tickBoard();
+    attentionChanged();
 });
 pool.on('permission-resolved', (p) => {
     broadcast('permission-resolved', p);
@@ -1170,6 +1187,7 @@ pool.on('permission-resolved', (p) => {
             { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt });
     }
     tickBoard();
+    attentionChanged();
 });
 pool.on('notice', (n) => broadcast('notice', n));
 // A Codex hook that failed or blocked. Codex writes nothing about it to the
@@ -1194,9 +1212,11 @@ function sudoStatus(sessionId) {
     tickBoard();
 }
 sudoAsks.on('ask', (p) => {
-    broadcast('sudo-ask', p);
-    filed(notifications.ask(p));
+    const v = askVerdict(p);
+    broadcast('sudo-ask', { ...p, notify: v.level });
+    filed(notifications.ask(p, v));
     sudoStatus(p.sessionId);
+    attentionChanged();
 });
 const SUDO_OUTCOME = { approved: 'allow', denied: 'deny', cancelled: 'cancelled' };
 sudoAsks.on('resolved', (p) => {
@@ -1204,13 +1224,16 @@ sudoAsks.on('resolved', (p) => {
     const row = notifications.resolve(p.requestId, SUDO_OUTCOME[p.outcome] || p.outcome);
     if (row) broadcast('notification-resolved', { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt });
     sudoStatus(p.sessionId);
+    attentionChanged();
 });
 // A secret ask goes the same places, for the same reasons, and never carries a
 // value: there is none on it — SecretAsks#publicAsk.
 secretAsks.on('ask', (p) => {
-    broadcast('secret-ask', p);
-    filed(notifications.ask(p));
+    const v = askVerdict(p);
+    broadcast('secret-ask', { ...p, notify: v.level });
+    filed(notifications.ask(p, v));
     sudoStatus(p.sessionId);
+    attentionChanged();
 });
 const SECRET_OUTCOME = { saved: 'allow', denied: 'deny', cancelled: 'cancelled' };
 secretAsks.on('resolved', (p) => {
@@ -1218,6 +1241,7 @@ secretAsks.on('resolved', (p) => {
     const row = notifications.resolve(p.requestId, SECRET_OUTCOME[p.outcome] || p.outcome);
     if (row) broadcast('notification-resolved', { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt });
     sudoStatus(p.sessionId);
+    attentionChanged();
 });
 
 orchestration.init({
@@ -1310,7 +1334,24 @@ function quotaPayload() {
     snap.runtimes = {};
     const codex = codexQuota.snapshot();
     if (codex) snap.runtimes.codex = codex;
+    // Pace and time to limit, from the readings this bridge has seen —
+    // bridge/quota-pace.js. Every window gets the field, null when there is
+    // nothing honest to say yet.
+    const nowSecs = snap.now;
+    for (const w of snap.windows) w.pace = paceRing.paceFor(`claude:${w.type}`, w, nowSecs);
+    if (codex) for (const w of codex.windows) w.pace = paceRing.paceFor(`codex:${w.type}`, w, nowSecs);
     return snap;
+}
+
+// The status-line harvest changes on disk without telling anybody, so a reading
+// can come and go between events. Once a minute, look; broadcast only when what
+// a client would draw moved, pace included.
+let quotaSaid = '';
+function observeQuota() {
+    const p = quotaPayload();
+    const text = JSON.stringify({ w: p.windows, c: p.runtimes.codex ? p.runtimes.codex.windows : null });
+    if (quotaSaid && text !== quotaSaid) broadcast('quota', p);
+    quotaSaid = text;
 }
 
 /**
@@ -1422,9 +1463,11 @@ pool.on('init', ({ cwd, init }) => {
     if (entry) broadcast('slash-commands', { cwd, at: entry.at });
 });
 pool.on('turn-complete', (r) => {
-    broadcast('turn-complete', r);
+    const v = notifyRules.verdict({ event: r.isError ? 'failed' : 'turn', sessionId: r.sessionId });
+    broadcast('turn-complete', { ...r, notify: v.level, routed: v.routed });
     standing.noteTurn(r);
-    filed(notifications.turn(r));
+    filed(notifications.turn(r, v));
+    attentionChanged();
     noteScheduledOutcome(r);
     prReviews.noteTurn(r);
     orchestration.onTurnComplete(r);
@@ -1439,15 +1482,63 @@ pool.on('turn-complete', (r) => {
         }
     }).catch(() => { /* the next request catches up */ });
 });
-pool.on('failed', (f) => { broadcast('send-failed', f); filed(notifications.sendFailed(f)); });
+pool.on('failed', (f) => {
+    const v = notifyRules.verdict({ event: 'send-failed', sessionId: f.sessionId });
+    broadcast('send-failed', { ...f, notify: v.level });
+    filed(notifications.sendFailed(f, v));
+});
 // Nothing notifies for a subagent finishing; it is logged so that "what has been
 // happening" has an answer at all.
 pool.on('agent-done', (a) => filed(notifications.agentDone(a)));
 // Both ways across the line, for the badge; only the way in is a notification.
 pool.on('stalled', (p) => {
-    broadcast('runner-stalled', p);
-    if (p.stalled) filed(notifications.stalled(p));
+    const v = notifyRules.verdict({ event: 'stalled', sessionId: p.sessionId });
+    broadcast('runner-stalled', { ...p, notify: v.level });
+    if (p.stalled) filed(notifications.stalled(p, v));
 });
+
+/**
+ * Who is waiting on you — bridge/attention.js. Every pending ask (the runners',
+ * sudo's and the secret store's) and every session with an unread turn. Test
+ * sessions belong to the dev bridge, as everywhere else; a deleted session is
+ * not somewhere the key can take you.
+ */
+function attentionPayload() {
+    const asks = [];
+    for (const [sessionId, st] of Object.entries(pool.statuses())) {
+        // The narrow public ask every status carries (runner.js, publicAsk).
+        const p = st && st.pendingPermission;
+        if (p) asks.push({ sessionId, kind: p.kind || 'tool', since: p.askedAt || 0 });
+    }
+    for (const a of sudoAsks.list()) asks.push({ sessionId: a.sessionId, kind: 'sudo', since: a.askedAt });
+    for (const a of secretAsks.list()) asks.push({ sessionId: a.sessionId, kind: 'secret', since: a.askedAt });
+    const out = attention.compute({
+        asks,
+        lastTurn: notifications.lastTurn,
+        marked: [...reads.unreadMarks.keys()],
+        isUnread: (id, at) => reads.isTurnUnread(id, at),
+        markedAt: (id) => reads.unreadMarks.get(id) || 0,
+        include: (id) => !!index.summary(id) && (cfg.IS_DEV || !flags.get(id).test),
+    });
+    return { at: Date.now(), ...out };
+}
+
+// Debounced, and only when the lists moved: a burst of turns finishing is one
+// event, and a status that changed nothing a client draws is none.
+let attentionTimer = null;
+let attentionSaid = '';
+function attentionChanged() {
+    if (attentionTimer) return;
+    attentionTimer = setTimeout(() => {
+        attentionTimer = null;
+        const p = attentionPayload();
+        const text = JSON.stringify({ asks: p.asks, unread: p.unread });
+        if (text === attentionSaid) return;
+        attentionSaid = text;
+        broadcast('attention', p);
+    }, 150);
+    if (attentionTimer.unref) attentionTimer.unref();
+}
 
 /**
  * Tell any open history view about a new row, so it does not have to re-fetch.
@@ -1800,6 +1891,8 @@ takeBackHeld().catch((err) => {
     // `~/.tgxcode/settings.json` takes effect without a restart — the same
     // property every other preference in that file has.
     setInterval(() => { tickBeacon(); }, BEACON_TICK_MS).unref();
+    observeQuota();
+    setInterval(observeQuota, BEACON_TICK_MS).unref();
     // The usage cutoff, on the beacon's clock: a reading can move without a
     // stream event (the status-line harvest), and once a minute is plenty for a
     // threshold measured in percent of a five-hour window.

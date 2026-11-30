@@ -39,6 +39,8 @@ export const PREFS_FALLBACK = {
         compactActions: false,
     },
     quota: { beacon: false, beaconDir: null, beaconEveryMinutes: 20, resumeAfterLimit: true },
+    notifications: { turnFinished: 'background', failures: true, permissions: true, questions: true,
+        workerTurns: 'notify', mutedProjects: [] },
     spinner: { randomize: true, groups: [], weights: {}, rerollMs: 8000 },
     keyboard: { contextualTerminalCopy: false, composerSend: 'enter', cycleOrder: 'default', bindings: {} },
     toolbar: { items: [], conversation: [] },

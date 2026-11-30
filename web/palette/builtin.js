@@ -17,7 +17,8 @@
 
 import { state } from '../state.js';
 import { copyText, dom, toast } from '../dom.js';
-import { openPreviewPages, previewPane, resumeCommand, scrollToEnd, setDockSide, setFocus, showPreviewPage, showView, startRename } from '../app.js';
+import { goNextNeedingYou, markUnread, openPreviewPages, previewPane, resumeCommand, scrollToEnd, setDockSide, setFocus, showPreviewPage, showView, startRename } from '../app.js';
+import { isUnread } from '../attention.js';
 import { openNew } from '../new-session/dialog.js';
 import { openFind } from '../transcript/find.js';
 import { jumpToTurn } from '../transcript/turn-rail.js';
@@ -115,6 +116,18 @@ export function registerBuiltins() {
     registerAction({
         id: 'session.rename', group: 'Actions', title: 'Rename session', keywords: 'title',
         when: () => !!state.current, run: () => startRename(state.current),
+    });
+    // The oldest ask, then the oldest unread turn — web/attention.js. Always
+    // listed: "nothing needs you" is an answer worth being able to ask for.
+    registerAction({
+        id: 'attention.next', group: 'Actions', title: 'Next needing you', command: 'attention.next',
+        keywords: 'unread waiting ask permission inbox jump',
+        run: () => goNextNeedingYou(),
+    });
+    registerAction({
+        id: 'session.markUnread', group: 'Actions', title: 'Mark unread', keywords: 'unread later remind dot',
+        when: () => !!state.current && !isUnread(state.attention, state.current.sessionId),
+        run: () => markUnread(state.current),
     });
     registerAction({
         id: 'session.copyId', group: 'Actions', title: 'Copy session ID', keywords: 'uuid clipboard',

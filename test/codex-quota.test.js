@@ -66,7 +66,7 @@ function fixture(name, pairs) {
     const free = windowsOf(FREE, 5, NOW / 1000);
     assert.strictEqual(free.length, 1, 'secondary: null is one window, not an empty second');
     assert.deepStrictEqual(free[0], { type: 'primary', label: '30-day', shortLabel: '30d',
-        windowDurationMins: 43200, usedPercent: 12, usedPercentAt: 5, resetsAt: SOON, status: null });
+        windowDurationMins: 43200, windowSecs: 43200 * 60, usedPercent: 12, usedPercentAt: 5, resetsAt: SOON, status: null });
     assert.deepStrictEqual(windowsOf(FREE, 5, SOON + 1), [], 'a window that has reset says nothing');
     assert.strictEqual(windowsOf({ primary: { usedPercent: 100 } }, 5, 0)[0].status, 'rejected');
     ok('a window is labelled by windowDurationMins, and a plan with one window has one');

@@ -634,6 +634,20 @@ session id, a fixed headline) because the payload leaves the machine: through th
 ntfy server, or through the UnifiedPush distributor, where it is encrypted to the
 phone's keys (RFC 8291) when the app provided them.
 
+**What is pushed follows the notification categories** (`notifications` in the
+settings file, `bridge/notify-rules.js`), which are desk-only for the same reason:
+push sends only rows the log files as `loud`, and a category turned off, a muted
+project or a worker turn routed to its orchestrator files its row quiet. The `push`
+section's own `asks`, `failed` and `finished` switches stay a second, phone-only
+filter, so a category off means neither the desktop nor the phone hears of it. An
+ask whose category is off is also not held for a push (`holdWhen: "endpoint"`): none
+is coming, so the runner denies it at once, as it would with no endpoint.
+
+Unread turns, Mark unread and `GET /api/attention` are **open to a remote caller**,
+like `POST /api/notifications/read`. They are reading state the phone is meant to
+share with the desk, and the worst a hostile caller could do is put a dot on a
+row.
+
 **What a leaked token gains here** is a place to send minimal-content pushes: the
 kind of thing that happened and a session id, which it could already read in full
 from `/api/sessions`. It can also remove the real phone's endpoint, which costs

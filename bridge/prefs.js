@@ -345,6 +345,30 @@ const DEFAULTS = {
         // an orchestrator or its workers when the orchestrator resumes itself.
         resumeAfterLimit: true,
     },
+    // What reaches you, by category — bridge/notify-rules.js. In the settings
+    // file rather than the browser, unlike the desktop and sound switches beside
+    // them in Settings, because the bridge decides with them: what is pushed to
+    // the phone and what the History log calls notable. The defaults are the
+    // rules there were before these existed.
+    notifications: {
+        // A turn finishing: 'never', 'background' (it ran past half a minute and
+        // you are not looking at it) or 'always' (every turn, watched or not).
+        turnFinished: 'background',
+        // A turn that failed, a send that never became one, a turn gone silent.
+        failures: true,
+        // A tool permission, a plan to approve, sudo, a secret.
+        permissions: true,
+        // A question for you.
+        questions: true,
+        // A worker's finished turn: 'notify' like any session, or 'orchestrator',
+        // where the inbox item its orchestrator already gets is the only word of
+        // it. Its asks notify either way.
+        workerTurns: 'notify',
+        // Projects, by the name the rail groups them under (a session's
+        // `projectName`), whose sessions say nothing at all. They still show in
+        // the rail, in History and in Next needing you.
+        mutedProjects: [],
+    },
     orchestrator: {
         // What a session marked as an orchestrator starts with. Each one keeps
         // its own copy afterwards (bridge/orchestrators.js), so changing these
@@ -649,7 +673,7 @@ for (const id of brief.SECTION_IDS) {
 // `autoSettle` is how your rail tidies itself, which is about your rail.
 const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
     'preview', 'devbrowser', 'standing', 'startup', 'agentBrowser', 'orchestrator',
-    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle']);
+    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications']);
 
 // What each key is allowed to be. A file is a thing people edit, so a bad value
 // is dropped and the default kept rather than taken at face value — a
@@ -717,6 +741,16 @@ const SHAPE = {
         // than a preference.
         beaconEveryMinutes: (v) => Number.isInteger(v) && v >= 1 && v <= 1440,
         resumeAfterLimit: (v) => typeof v === 'boolean',
+    },
+    notifications: {
+        turnFinished: (v) => v === 'never' || v === 'background' || v === 'always',
+        failures: (v) => typeof v === 'boolean',
+        permissions: (v) => typeof v === 'boolean',
+        questions: (v) => typeof v === 'boolean',
+        workerTurns: (v) => v === 'notify' || v === 'orchestrator',
+        // The last gate; cleanMuted() has already dropped what fails.
+        mutedProjects: (v) => Array.isArray(v) && v.length <= MAX_MUTED
+            && v.every(d => typeof d === 'string' && d.length > 0 && d.length <= 200),
     },
     orchestrator: {
         maxRunning: (v) => Number.isInteger(v) && v >= 1 && v <= 10,
@@ -1119,6 +1153,28 @@ function cleanLinkList(value, note) {
 // asked to open one in the preview (app/preview-grants.js). Each is an origin
 // exactly — `https://example.com`, no path, no trailing slash — because that is
 // what is compared against, and a near miss would be a grant that never matches.
+const MAX_MUTED = 100;
+
+/**
+ * `notifications.mutedProjects`: project names as the rail shows them, each
+ * once, at most MAX_MUTED. A name rather than a path because the rail's project
+ * cards are keyed by name (`groupKeyOf` in web/app.js), and a session in a
+ * worktree belongs to its project's card, which a path would not match.
+ */
+function cleanMuted(value, note) {
+    if (!Array.isArray(value)) return undefined;
+    const out = [];
+    for (const d of value) {
+        if (typeof d !== 'string' || !d.trim() || d.length > 200) {
+            note(`${JSON.stringify(d)} is not a project name`);
+            continue;
+        }
+        if (!out.includes(d)) out.push(d);
+        if (out.length >= MAX_MUTED) break;
+    }
+    return out;
+}
+
 const MAX_AGENT_ORIGINS = 100;
 
 function isAgentOrigin(s) {
@@ -1213,6 +1269,7 @@ const SANITIZE = {
     wispr: { transforms: wispr.cleanTransforms },
     preview: { list: cleanLinkList, agentOrigins: cleanAgentOrigins },
     reviews: { types: cleanReviewTypes },
+    notifications: { mutedProjects: cleanMuted },
 };
 
 /**
@@ -1390,6 +1447,8 @@ class Prefs {
             live: { ...DEFAULTS.live },
             projects: { ...DEFAULTS.projects, colors: { ...DEFAULTS.projects.colors } },
             quota: { ...DEFAULTS.quota },
+            notifications: { ...DEFAULTS.notifications,
+                mutedProjects: [...DEFAULTS.notifications.mutedProjects] },
             orchestrator: { ...DEFAULTS.orchestrator },
             spinner: { ...DEFAULTS.spinner, weights: { ...DEFAULTS.spinner.weights } },
             keyboard: { ...DEFAULTS.keyboard, bindings: { ...DEFAULTS.keyboard.bindings } },

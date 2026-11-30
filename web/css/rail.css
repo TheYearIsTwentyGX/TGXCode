@@ -490,6 +490,20 @@
 }
 .strip[aria-current="true"] .strip-title { color: var(--on-blue-cont); font-weight: 500; }
 
+/* Unread: a turn finished since you last looked (bridge/attention.js). A dot in
+   the title's own line, so it costs no height, and the title brightens — the two
+   things the eye reads first when scanning down for what is new. */
+.unread-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--blue);
+    vertical-align: 1px;
+}
+.strip[data-unread="true"] .strip-title { color: var(--text); font-weight: 600; }
+
 /* Where the last turn left things — bridge/standing.js. One line, cut rather
    than wrapped: the rail is narrow and the full line is in the tooltip. */
 .strip-standing {

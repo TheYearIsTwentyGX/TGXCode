@@ -1448,3 +1448,8 @@
 
 /* The CLAUDE.md | AGENTS.md tabs, above the scope tabs they belong to. */
 .cfg-md-kinds + .cfg-tabs { margin-top: var(--sp-3); }
+
+/* What notifies: the muted projects, one line each with its Unmute. */
+.muted-projects { list-style: none; margin: var(--sp-2, 6px) 0 0; padding: 0; }
+.muted-projects li { display: flex; gap: 10px; align-items: baseline; font-size: var(--fs-sm, 12px); }
+.muted-projects li span { color: var(--text-2); }

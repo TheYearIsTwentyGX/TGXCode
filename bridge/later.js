@@ -178,6 +178,11 @@ function clean(row) {
         kind: row.kind,
         // Why a wake-up was set, in the session's words. Null on a message.
         reason: row.reason,
+        // A limit wake somebody asked for with Resume at reset, rather than one
+        // the bridge set by itself: bridge/wakes.js delivers it even with
+        // `quota.resumeAfterLimit` off. Absent rather than false on every other
+        // row, so rows written before it existed read the same.
+        ...(row.manual === true ? { manual: true } : {}),
     };
 }
 
@@ -395,7 +400,7 @@ class Later {
      */
     create({
         sessionId, cwd, text, attachments, model, effort, permissionMode, at, test,
-        kind = 'message', reason = null,
+        kind = 'message', reason = null, manual = false,
     } = {}) {
         if (this.pendingCount(sessionId) >= MAX_PER_SESSION) return null;
         const now = this._stamp();
@@ -417,6 +422,7 @@ class Later {
             error: null,
             kind: KINDS.has(kind) ? kind : 'message',
             reason: orNull(reason),
+            manual: manual === true,
         });
         this.rows.push(row);
         this._sort();
