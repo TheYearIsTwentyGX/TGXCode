@@ -223,12 +223,67 @@ function drawQuotaPill() {
     render([...groups, reset, ...codexPill(codex, shown.length > 0)], dom.quotaPillBody);
 }
 
+// ── pace ─────────────────────────────────────────────────────────────────
+//
+// `pace` on a window is bridge/quota-pace.js's estimate: how far ahead of an
+// even burn the window is, and when it reaches 100% at the current rate, if
+// before the reset. Always worded as an estimate — "at this rate" — because a
+// burst of work an hour ago reads as a steep rate until it settles.
+
+/** "14:20", or "Tue 14:20" when it is not today. Unix seconds. */
+function clockAt(secs) {
+    const d = new Date(secs * 1000);
+    const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString()
+        ? t : `${d.toLocaleDateString([], { weekday: 'short' })} ${t}`;
+}
+
+/** On course to reach 100% before the window resets. */
+const onCourse = (w) => !!(w && w.pace && typeof w.pace.hitsLimitAt === 'number');
+
+/** "4% ahead of an even pace · at this rate 100% at 14:20", as words. */
+function paceWords(p) {
+    const by = Math.round(Math.abs(p.aheadBy));
+    const where = by < 1 ? 'on an even pace'
+        : `${by}% ${p.aheadBy > 0 ? 'ahead of' : 'behind'} an even pace`;
+    const when = typeof p.hitsLimitAt === 'number'
+        ? `at this rate 100% at ${clockAt(p.hitsLimitAt)}`
+        : 'won’t run out before reset';
+    return `${where} · ${when}`;
+}
+
+function paceTitle(p) {
+    const basis = p.basis === 'recent'
+        ? `the last ${p.readings} readings, since ${clockAt(p.since)}`
+        : 'the average since the window opened';
+    return `An estimate from the official percentages: ${p.ratePerHour}% an hour, from ${basis}. `
+        + `An even pace would be at ${Math.round(p.expectedPercent)}% now; at this rate it reaches `
+        + `${Math.round(p.atResetPercent)}% by the reset.`;
+}
+
+/** The pace line under a popover row, or nothing when there is none to say. */
+function paceLine(w) {
+    if (!w.pace) return null;
+    return html`<div class=${'q-pace' + (onCourse(w) ? ' warn' : '')} title=${paceTitle(w.pace)}>
+        ${paceWords(w.pace)} <span class="q-est">estimate</span>
+    </div>`;
+}
+
+/** "as of 2m ago" for any reading, which the popover always says. */
+function asOf(at) {
+    const age = quotaAge(at);
+    return age === null ? '' : `as of ${fmtAge(age)}`;
+}
+
 /** One window's group in the pill: label, bar, number. */
 function pillWindow(w, key) {
     const age = quotaAge(w.usedPercentAt);
     const stale = age !== null && age > QUOTA_STALE_AFTER;
     const pct = w.usedPercent;
-    return html`<span key=${key} class=${'q-win' + (stale ? ' stale' : '')} data-status=${w.status || ''}>
+    // The notch: on course to run out before the reset. Subtle on purpose — the
+    // popover has the words, and the pill is in view all day.
+    return html`<span key=${key} class=${'q-win' + (stale ? ' stale' : '') + (onCourse(w) ? ' q-oncourse' : '')}
+        data-status=${w.status || ''}>
         <span class="q-label">${w.shortLabel}</span>
         ${quotaBar(pct, stale)}
         <span class="q-num">${pct === null ? '—' : `${Math.round(pct)}%`}</span>
@@ -295,6 +350,9 @@ function renderQuotaPill() {
         if (typeof w.resetsAt === 'number') {
             titles[titles.length - 1] += `, resets in ${fmtLeft(w.resetsAt)}`;
         }
+        if (onCourse(w)) {
+            titles[titles.length - 1] += ` — at this rate 100% at ${clockAt(w.pace.hitsLimitAt)} (estimate)`;
+        }
         // The word the flash was about, so hovering the pill still explains it
         // once the highlight has faded — and so the accessible name carries it
         // for somebody who never saw the highlight at all.
@@ -310,7 +368,8 @@ function renderQuotaPill() {
         for (const w of codex.windows) {
             titles.push(`Codex ${w.label}: ${Math.round(w.usedPercent)}% used`
                 + (typeof w.resetsAt === 'number' ? `, resets in ${fmtLeft(w.resetsAt)}` : '')
-                + (w.status === 'rejected' ? ' — limit reached' : ''));
+                + (w.status === 'rejected' ? ' — limit reached' : '')
+                + (onCourse(w) ? ` — at this rate 100% at ${clockAt(w.pace.hitsLimitAt)} (estimate)` : ''));
         }
     }
 
@@ -335,19 +394,14 @@ function drawQuotaWindows() {
         return;
     }
 
-    // Left: only when the number needs a word — there is none, or it is old.
-    // A fresh reading says nothing here; the note under the rows says when the
-    // readings came in, once. Right: the reset, which comes from the stream and
-    // stays current even when the percentage does not.
+    // Left: how old the reading is, always — "as of 2m ago" — since windows are
+    // read at different moments by different sources, and amber past half an
+    // hour. Or why there is no number. Right: the reset, which comes from the
+    // stream and stays current even when the percentage does not. Under both,
+    // the pace (bridge/quota-pace.js) when there is one.
     render(windows.map(w => panelWindow(w, w.type, w.usedPercent === null
         ? (w.status ? 'no percentage sent' : 'not observed yet')
-        : ageWord(w.usedPercentAt))), dom.quotaWindows);
-}
-
-/** "2h old" for a reading past QUOTA_STALE_AFTER, else nothing. */
-function ageWord(at) {
-    const age = quotaAge(at);
-    return age !== null && age > QUOTA_STALE_AFTER ? fmtAge(age).replace(/ ago$/, ' old') : '';
+        : asOf(w.usedPercentAt))), dom.quotaWindows);
 }
 
 /** One window's row in the popover, either meter's. `left` is what it needs saying, if anything. */
@@ -373,6 +427,7 @@ function panelWindow(w, key, left) {
                 ${w.isUsingOverage ? (w.resetsAt ? ' · on overage' : 'on overage') : null}
             </span>
         </div>
+        ${paceLine(w)}
     </div>`;
 }
 
@@ -399,7 +454,7 @@ function drawQuotaCodex() {
             <div class="warn" title="Where no browser opens: codex login --device-auth. Then press Refresh."
                 >Sign in to Codex: run <code>codex login</code></div>
         </div>`,
-        ...codex.windows.map(w => panelWindow(w, w.type, ageWord(w.usedPercentAt))),
+        ...codex.windows.map(w => panelWindow(w, w.type, asOf(w.usedPercentAt))),
         codex.signedIn && !codex.windows.length && !codex.error && html`<div key="none" class="q-row-sub">
             <span>Codex reports no usage windows for this account.</span>
         </div>`,

@@ -1977,6 +1977,27 @@ either case: you can see it.
 At most one chime per session per ten seconds, so a draining queue is one sound
 rather than five. A send that never became a turn always says so.
 
+**Those are the defaults, and *Settings* → What notifies changes them.** Unlike the
+two switches above, these are in `~/.tgxcode/settings.json` (`notifications`,
+user file only), because the bridge decides with them: what History counts as
+notable and what is pushed to the phone follow the same categories as the
+toast. A turn finishing can be *over 30 seconds, when not watching* (the rule
+above), *every turn*, or *never*. Failures, permissions (a tool, a plan, sudo, a
+secret) and questions each switch on their own. An orchestrator worker's
+finished turn can go to **its orchestrator's inbox only**: the inbox gets every
+worker turn anyway, so the toast was a duplicate. The worker's asks still reach
+you. A project can be muted from the ⋮ on its rail card; nothing from its
+sessions reaches you, asks included, though they still show in the rail, in
+History and in Next needing you.
+
+**Unread turns, and Next needing you.** A turn that finished since you last
+looked at its conversation puts a dot on its rail row, and opening the
+conversation clears it. The bridge keeps this, so a second window and the
+phone agree. **Mark unread** in a row's ⋮ menu, or in the palette, puts the dot
+back. **`Alt+N`** (the palette's *Next needing you*) goes to the session that
+has waited longest: one with an ask first, then an unread one. Pressing it again
+moves on to the next.
+
 A permission or a plan carries **Allow** and **Deny** buttons on the toast
 itself, answerable without switching to the app. Chromium allows exactly two
 (`Notification.maxActions`), which is why **Allow all session** is not among

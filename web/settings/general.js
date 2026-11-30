@@ -39,7 +39,7 @@ import {
 import { foldLabelV, isOpen, LONG } from './fold.js';
 import { renderClaudeDocs } from './memory.js';
 import { codexInstalled, renderCodexConfig } from './codex-config.js';
-import { notifyCard } from './notifications.js';
+import { mutedProjectsList, notifyCard } from './notifications.js';
 import { pushCard } from './push.js';
 import { renderCmdConfig } from './project-commands.js';
 import { secretsCard } from './secrets.js';
@@ -641,6 +641,38 @@ export const SETTINGS = [
     },
     {
         title: 'Notifications', section: 'notify', category: 'connect', card: () => notifyCard(),
+    },
+    // The categories: in the settings file rather than this browser, because the
+    // bridge decides with them — what the History log calls notable and what is
+    // pushed to the phone (bridge/notify-rules.js). The switches above are about
+    // whether this browser can say anything at all; these are about what is
+    // worth saying, everywhere.
+    {
+        title: 'What notifies', section: 'notifications', category: 'connect', userOnly: true,
+        note: 'For every window and the phone alike. A session still shows in the rail, '
+            + 'in History and in Next needing you whatever is set here.',
+        rows: [
+            { key: 'turnFinished', type: 'choice',
+                label: 'A turn finishing',
+                note: 'The default speaks up for a turn that ran over 30 seconds, never for '
+                    + 'the session already in front of you. Every turn includes those.',
+                options: [['background', 'Over 30 seconds, when not watching'],
+                    ['always', 'Every turn'], ['never', 'Never']] },
+            { key: 'failures', type: 'bool',
+                label: 'A turn failing or getting stuck',
+                note: 'A failed turn, a message that never ran, and a turn gone silent.' },
+            { key: 'permissions', type: 'bool',
+                label: 'A permission, plan, sudo or secret to answer',
+                note: 'Off, an unattended ask is not held for a push to the phone either.' },
+            { key: 'questions', type: 'bool',
+                label: 'A question for you' },
+            { key: 'workerTurns', type: 'choice',
+                label: 'An orchestrator worker finishing a turn',
+                note: 'Its orchestrator gets every turn in its inbox either way. Its permissions '
+                    + 'and questions still reach you.',
+                options: [['notify', 'Notify me'], ['orchestrator', 'Its orchestrator’s inbox only']] },
+        ],
+        status: () => mutedProjectsList(),
     },
     // Push to a phone: endpoints from bridge/push.js and the `push` section of
     // the settings file, in one card — see web/settings/push.js.

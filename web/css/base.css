@@ -1069,3 +1069,18 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
 .toast.pi-toast { cursor: pointer; }
 
 
+
+/* Pace, under a popover row: an estimate, so quieter than the reading above
+   it, and amber only when it says the window runs out before it resets. */
+.q-pace { margin-top: 2px; font-size: var(--fs-sm); color: var(--text-3); }
+.q-pace.warn { color: var(--yellow); }
+.q-pace .q-est {
+    margin-left: 4px; padding: 0 4px; border: 1px solid var(--outline);
+    border-radius: 3px; font-size: 10px; color: var(--text-4);
+}
+/* The pill's notch: a small amber dot after the number, when the window is on
+   course to reach 100% before it resets. */
+.q-win.q-oncourse .q-num::after {
+    content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 3px;
+    border-radius: 50%; background: var(--yellow); vertical-align: 2px;
+}

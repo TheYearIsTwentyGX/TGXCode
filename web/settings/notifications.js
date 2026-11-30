@@ -12,6 +12,8 @@ import { html, useState } from '../vendor/preact.js';
 import { toast } from '../dom.js';
 import { announce, chime, notify, notifyPermission, wakeAudio } from '../notifications.js';
 import { settingDesc, settingTip } from './general.js';
+import { saveSettings } from './index.js';
+import { state } from '../state.js';
 
 // ── notification settings ────────────────────────────────────────────────
 //
@@ -33,9 +35,10 @@ const NOTE = {
         + 'there is here.',
     denied: 'The browser is blocking notifications for this page. Allow them in '
         + 'its site settings and this will come back.',
-    rules: 'A plan, a question or a permission always speaks up — the turn is '
-        + 'stopped until you answer. A turn finishing only does if it ran over '
-        + '30 seconds. Never for the session already in front of you.',
+    rules: 'What speaks up is set under What notifies, below. By default a plan, a '
+        + 'question or a permission always does — the turn is stopped until you '
+        + 'answer — and a turn finishing only if it ran over 30 seconds. Never for '
+        + 'the session already in front of you.',
 };
 const DESKTOP_NOTE = 'Turning this on asks the browser for permission.';
 const SOUND_NOTE = 'A short chime.';
@@ -157,4 +160,30 @@ function NotifyGroup() {
             </div>
         </div>
     </section>`;
+}
+
+/**
+ * The muted projects, under What notifies: each with an Unmute. Muting is done
+ * from a project card's ⋮ menu, where the project is; this is where the list of
+ * them is, which the rail cannot show.
+ */
+export function mutedProjectsList() {
+    const s = state.settings;
+    const data = (s.data && s.data.notifications) || {};
+    const list = Array.isArray(data.mutedProjects) ? data.mutedProjects : [];
+    const locked = s.scope !== 'user';
+    return html`<div class="settings-row">
+        <div class="settings-row-text">
+            <div class="settings-row-label">Muted projects</div>
+            <div class="settings-row-note">${list.length
+                ? 'Nothing from these reaches you, asks included.'
+                : 'None. Mute one from the ⋮ on its card in the rail.'}</div>
+            ${list.length ? html`<ul class="muted-projects">${list.map(name => html`
+                <li key=${name}><span>${name}</span>
+                    <button class="linkish" type="button" disabled=${locked || s.saving}
+                        onClick=${() => saveSettings('notifications',
+                            { mutedProjects: list.filter(x => x !== name) })}>Unmute</button></li>`)}</ul>`
+                : null}
+        </div>
+    </div>`;
 }

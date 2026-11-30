@@ -283,24 +283,44 @@ function onTurnComplete(r) {
         return null;
     }
     if (!limitPrefOn() || handledByOrchestrator(r.sessionId)) return null;
-    const resetsAt = limitResetsAt(r.usageLimit);
-    if (resetsAt === null) return null;
-    const summary = index.summary(r.sessionId);
-    if (!summary) return null;
+    const out = setLimitWake(r.sessionId, r.usageLimit);
+    return out.wake || null;
+}
+
+/**
+ * Set (or move) the session's one limit wake. `{wake}` or `{error, status}`.
+ *
+ * Shared by the automatic path above and by Resume at reset
+ * (`POST /api/sessions/:id/resume-at-reset`), which passes `manual`: somebody
+ * asked for this one, so it is set with `quota.resumeAfterLimit` off and is not
+ * dropped for it at fire time (`dropReason`). An orchestrator's own resume still
+ * wins either way — two "carry on"s is the double wake that flow exists to avoid.
+ */
+function setLimitWake(sessionId, usageLimit, { manual = false } = {}) {
+    if (handledByOrchestrator(sessionId)) {
+        return { error: 'its orchestrator resumes it when the window resets', status: 409 };
+    }
+    const resetsAt = limitResetsAt(usageLimit);
+    if (resetsAt === null) return { error: 'nobody knows when the usage limit resets', status: 409 };
+    const summary = index.summary(sessionId);
+    if (!summary) return { error: 'session not found', status: 404 };
     // One per session: a second limit hit before the first wake moves it.
-    for (const w of later.pendingWakes(r.sessionId, ['limit'])) later.remove(w.id);
+    for (const w of later.pendingWakes(sessionId, ['limit'])) later.remove(w.id);
+    const window = usageLimit && usageLimit.window;
     const row = later.create({
-        ...settingsOf(r.sessionId, summary),
-        sessionId: r.sessionId,
+        ...settingsOf(sessionId, summary),
+        sessionId,
         cwd: sessionCwd(summary),
         text: LIMIT_TEXT,
         at: resetsAt + limitGraceMs,
         test: !!summary.test,
         kind: 'limit',
-        reason: r.usageLimit.window ? `${r.usageLimit.window.replace(/_/g, '-')} usage limit` : 'usage limit',
+        reason: window ? `${window.replace(/_/g, '-')} usage limit` : 'usage limit',
+        manual,
     });
+    if (!row) return { error: 'that session has too many messages waiting', status: 409 };
     changed();
-    return row;
+    return { wake: row };
 }
 
 // ---------------------------------------------------------------------------
@@ -315,7 +335,7 @@ function dropReason(row) {
     // Required here rather than at the top: pr-autopilot.js requires this file.
     if (row && row.kind === 'autopilot') return require('./pr-autopilot').dropReason(row);
     if (!row || row.kind !== 'limit') return null;
-    if (!limitPrefOn()) return 'resuming after the usage limit is turned off in Settings';
+    if (!row.manual && !limitPrefOn()) return 'resuming after the usage limit is turned off in Settings';
     if (handledByOrchestrator(row.sessionId)) return 'its orchestrator resumes it';
     return null;
 }
@@ -334,7 +354,7 @@ function deliveredText(row) {
 }
 
 module.exports = {
-    init, isWake, setWake, listWakes, cancelWakes, onTurnComplete, dropReason, deliveredText,
+    init, isWake, setWake, setLimitWake, listWakes, cancelWakes, onTurnComplete, dropReason, deliveredText,
     handledByOrchestrator, limitResetsAt, resolveWhen, parseIn, parseAt, settingsOf,
     MAX_SELF_WAKES, LIMIT_TEXT,
 };

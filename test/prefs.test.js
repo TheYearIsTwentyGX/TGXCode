@@ -463,7 +463,7 @@ ok('an order saves resolved, refuses a bad entry, and is user-only');
 // because the call sites passed no cwd. A page that prints which file wins for
 // each key cannot rely on that.
 assert.deepStrictEqual([...USER_ONLY].sort(),
-    ['agentBrowser', 'autoSettle', 'devbrowser', 'digest', 'keyboard', 'orchestrator', 'power', 'preview', 'projects',
+    ['agentBrowser', 'autoSettle', 'devbrowser', 'digest', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
         'push', 'quota', 'secrets', 'standing', 'startup', 'sudo', 'toolbar', 'wispr']);
 
 clear();

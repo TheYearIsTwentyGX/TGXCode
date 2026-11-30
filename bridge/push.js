@@ -59,6 +59,14 @@
 // schedules rule (`TGXCODE_SCHEDULE_ON_DEV`), so a probe never buzzes the phone
 // about the user's own work twice, or about a probe at all, by accident.
 //
+// **The notification categories gate it too** (bridge/notify-rules.js): a row
+// filed under a category that is off, a muted project or a worker turn routed to
+// its orchestrator is filed quiet, and only loud rows are pushed, so the phone
+// follows the same settings as the desktop without rules of its own here. The
+// `asks`/`failed`/`finished` switches below stay a second, phone-only filter. The
+// one place this file asks the categories itself is the hold (`askAllowed`): an
+// ask no push will be sent for is not held waiting for one.
+//
 // **For other modules: `push.notify({kind, sessionId, title?, summary?, key?})`.**
 // The server routes notification rows here (`fromRow`), an orchestrator's new
 // decisions, and PR autopilot's wakes (kind `pr`). A module with something new
@@ -250,16 +258,19 @@ class Push {
      * @param {() => object} [opts.settings] the `push` prefs section, as in force
      * @param {(id: string) => boolean} [opts.isTest]
      * @param {(id: string) => boolean} [opts.delegated] asks an orchestrator answers
+     * @param {(id: string, kind: string) => boolean} [opts.askAllowed] whether the
+     *   notification categories let an ask of this kind say anything at all
      * @param {(id: string) => ({title?: string, projectName?: string}|null)} [opts.describe]
      * @param {boolean} [opts.isDev] and [opts.onDev]: see the header
      * @param {Function} [opts.lookup] dns.lookup, replaced by tests
      */
-    constructor({ file, settings, isTest, delegated, describe, isDev = false, onDev = false,
+    constructor({ file, settings, isTest, delegated, askAllowed, describe, isDev = false, onDev = false,
         now = Date.now, lookup = dns.lookup, log = console } = {}) {
         this.file = file;
         this.settingsOf = settings || (() => DEFAULT_SETTINGS);
         this.isTest = isTest || (() => false);
         this.delegated = delegated || (() => false);
+        this.askAllowed = askAllowed || (() => true);
         this.describe = describe || (() => null);
         this.isDev = isDev;
         this.onDev = onDev;
@@ -291,13 +302,17 @@ class Push {
      * How long an ask nobody is attached to should wait, in ms; 0 is "deny it
      * now", which is what the app did before push. See bridge/runner.js.
      */
-    holdMs(sessionId) {
+    holdMs(sessionId, kind = null) {
         const s = this.settings();
         const minutes = Number.isInteger(s.holdMinutes) && s.holdMinutes >= 1 && s.holdMinutes <= 120
             ? s.holdMinutes : DEFAULT_SETTINGS.holdMinutes;
         if (s.holdWhen === 'always') return minutes * 60_000;
         if (s.holdWhen !== 'endpoint') return 0;
         if (!s.asks || !this.pushesFor(sessionId)) return 0;
+        // The category rules (bridge/notify-rules.js) say no word of this ask
+        // goes anywhere — a muted project, questions turned off — so no push is
+        // coming to bring anybody, and holding would only delay the denial.
+        if (kind && !this.askAllowed(sessionId, kind)) return 0;
         return this.endpoints().some(e => !this._health(e.id).gone) ? minutes * 60_000 : 0;
     }
 

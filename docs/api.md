@@ -2293,6 +2293,23 @@ what the refresh itself reports. And one about hitting the limit: `resumeAfterLi
 wake-up that resumes it a minute after the window resets (§*Wake-ups* under
 `GET /api/later`). User file only.
 
+`notifications` is what is worth interrupting you for, by category
+(`bridge/notify-rules.js`). The defaults are the fixed rules that applied before these
+settings existed. **User file only.** The desktop and sound switches in the same
+Settings panel are *not* here: they are per browser (localStorage), because whether a
+notification can show at all is each browser's business. These decide what is worth
+saying anywhere. The bridge reads them for the log's `loud`, for push and for the
+`notify` level on events (§*Notification levels*).
+
+| Key | Type | Default | |
+|---|---|---|---|
+| `turnFinished` | `"never"` \| `"background"` \| `"always"` | `"background"` | a turn finishing. `background`: past 30 seconds, and never for the session in front of you. `always`: every turn, watched or not |
+| `failures` | bool | `true` | a failed turn, a send that never ran, a turn gone silent (`stalled`) |
+| `permissions` | bool | `true` | a tool permission, a plan, sudo, a secret. Off also means an unattended ask is not held for a push (§*Push*), since none will be sent |
+| `questions` | bool | `true` | a question (`AskUserQuestion`) |
+| `workerTurns` | `"notify"` \| `"orchestrator"` | `"notify"` | a live orchestrator worker's finished or failed turn. `orchestrator`: says nothing itself, because the `turn` item its orchestrator's inbox already gets is the notification. Its asks are unaffected |
+| `mutedProjects` | **array of strings**, at most 100 | `[]` | project **names**, as a session's `projectName` and the rail's cards spell them (not paths). Everything from a muted project's sessions is `never`, asks included. A `PUT` with an empty or non-string entry is refused (`code: "value"`); a file with one drops that entry |
+
 `keyboard` is about keys, and is four keys of its own:
 
 | Key | Type | |
@@ -2552,6 +2569,15 @@ while the focus is in an `<input>`, `<textarea>`, `<select>` or editable element
 in the terminal, or on a widget that has already answered the key (a queued
 message moves itself with `Alt+Up`), because Alt and an arrow belong to the field
 there.
+
+`attention.next` (**`Alt+N`**, "Next needing you") opens the session that has waited
+longest for you: the first entry of `GET /api/attention`'s `asks`, then of its `unread`,
+that is not the session on screen. The walk continues from where the last press landed,
+so pressing it again moves on, even though opening an unread session takes it off the
+list. It fires from a text field (the composer is where you are when you wonder who
+else is waiting) but not from the terminal, where `Alt+N` is readline's. It is not
+cmux's `Ctrl+Shift+U` because on a Linux desktop that chord is IBus's Unicode entry
+and never reaches the page from a text field.
 
 The same catalogue is in a `tgx-keymap` `<meta>` tag on every page, percent-encoded
 like `tgx-prefs`, because the first key somebody presses can land before a fetch
@@ -3235,6 +3261,25 @@ mode it was last seen in) and cannot be given. `test` is copied off the session.
 `bypassPermissions` or `dontAsk`, the pair refused remotely everywhere else; `404` for an
 unknown session; `409` past 3 pending wake-ups for this session.
 
+### `POST /api/sessions/:id/resume-at-reset`
+
+`{}` → `{wake}`. This is **Resume at reset**: the button under a turn that stopped on the
+usage limit. It sets the session's one `limit` wake-up for a minute after the window
+resets, the same row `quota.resumeAfterLimit` sets by itself, and replaces any it already
+had, so pressing it twice gives one wake. The row carries **`manual: true`** (absent on
+every other row), which means it is delivered even with `quota.resumeAfterLimit` off.
+An automatic one is dropped at fire time when that setting is off.
+
+The reset time comes from the turn's own `usageLimit.resetsAt`, else the latest reset among
+the `rejected` windows in `GET /api/quota`. Responses:
+- `404` for an unknown session;
+- `409 {error}` when the session's last turn (`runner.lastResult.usageLimit`, so only while
+  this bridge holds its runner) did not stop on the limit, when no reset time is known, or
+  when its orchestrator resumes it itself (`usageStop.autoResume`, or a paused orchestrator);
+- the same `403` as `POST …/wake` for a remote caller on a `bypassPermissions`/`dontAsk` session.
+
+It sends `later-changed`.
+
 ### `DELETE /api/sessions/:id/wake/:wakeId` and `DELETE /api/sessions/:id/wake`
 
 → `{ok: true, cancelled}` — cancel one of this session's pending wake-ups by id, or with
@@ -3816,8 +3861,15 @@ A row is:
   "sessionId": "…", "title": "Rename the runner", "project": "claude-sessions",
   "cwd": "…", "summary": "Bash: npm test", "detail": "…", "loud": true,
   "requestId": "…", "outcome": null, "outcomeAt": null, "anchorId": "…",
-  "read": false }
+  "notify": "background", "routed": null, "read": false }
 ```
+
+`notify` (`"never"` | `"background"` | `"always"`, or null on a row no category covers
+and on rows filed before it existed) is the level the row was filed under
+(§*Notification levels*). `routed` is `"orchestrator"` on a worker's turn that went to
+its orchestrator's inbox instead of to you (`notifications.workerTurns`), else null. A
+row at `never` is filed **not `loud`**: History's Notable view, the badge and push all
+leave it out.
 
 `type` is one of `permission`, `plan`, `question`, `finished`, `failed`, `stalled`, `agent-done`,
 `peer-message`, `handoff`, `schedule-findings`, `schedule-failed`, `schedule-missed`,
@@ -3906,6 +3958,96 @@ it in `notification-reads.json`, which is rewritten whole — safe there, where 
 not be for the log, because the file is merged in before it is replaced and the later
 of two timestamps always wins. Watermarks older than the log's own 14 days are dropped
 on load; every surviving row is newer than one of those, so it could not have applied.
+
+A `{sessionId}` mark also clears that conversation's **unread turn** (below), and sends
+`attention` if the lists moved.
+
+### Unread turns
+
+A session is **unread** when its newest `finished` or `failed` row is newer than its
+`sessions` watermark, or when it was marked unread after that watermark. The rail draws a
+dot, and it is the second half of `GET /api/attention`. **Shared through the bridge,
+not per client**, so a turn read on the phone is read on the desktop and the reverse.
+Rules a client should know:
+- **Short turns count.** Unread is not loud: a six-second turn nobody was notified about
+  is still something you have not seen.
+- **Opening History (`{all: true}`) does not clear it.** Only the conversation's own
+  `{sessionId}` mark does. Seeing a list of what happened is not reading it.
+- **A worker turn routed to its orchestrator (`routed`) is never unread.** The
+  orchestrator is its reader.
+- **The first start does not light up history.** `notification-reads.json` gains
+  `turnsFrom`, set on the first load that knows about unread turns (the earliest wins in
+  a merge between bridges). Turns before it are read.
+- `DELETE /api/notifications` empties the rows the state is made from, so it clears every
+  dot. Marks made with Mark unread survive it.
+- **Snooze does not touch it.** A snoozed session (`snoozed` on the summary) can be unread
+  and stays in `unread`. The desktop keeps its dot but leaves it out of Next needing you
+  until the snooze ends, because a snooze says "not now". Its asks are walked as usual, and
+  an ask wakes the snooze anyway.
+
+The desktop marks the session on screen read when a turn lands on it in a focused window,
+and when the window regains focus.
+
+### `POST /api/notifications/unread`
+
+`{sessionId}` → `{ok: true, moved: boolean, attention: <GET /api/attention>}`. **Mark
+unread**: the conversation reads as unread until it is next opened (a `{sessionId}` read
+mark later than this one). Stored as `unreadMarks[sessionId] = at` in
+`notification-reads.json`, a value that only rises, so it survives the max-wins merge
+between bridges where moving the watermark back would not. `moved` is false when
+it was already marked. `400` without a `sessionId`, `404` for an unknown session. It sends
+`attention`. **Allowed from a phone**, like `/read`. It does not touch the History badge,
+which counts rows, not conversations.
+
+A session with a pending ask is listed under `asks` rather than `unread`, so marking one
+unread shows no dot until the ask is answered.
+
+### `GET /api/attention`
+
+Who is waiting on you (`bridge/attention.js`). These are the lists the desktop's Next
+needing you (`Alt+N`) walks and its rail dots are drawn from:
+
+```
+{ at: number,                                  // epoch ms
+  asks:   [ { sessionId: string,
+              kind: "tool" | "plan" | "question" | "sudo" | "secret",
+              since: number } ],               // epoch ms the ask was raised
+  unread: [ { sessionId: string, at: number } ] }   // epoch ms of the turn, or of the Mark unread
+```
+
+- **`asks`**: one entry per session, its oldest pending ask, **oldest first**. Includes
+  asks of orchestrator workers (they still reach you). Assembled from the live runners'
+  `pendingPermission`, plus sudo and secret asks, so a session whose ask was raised before
+  this bridge adopted it shows up as soon as the runner is adopted.
+- **`unread`**: sessions with an unread turn or a Mark unread (§*Unread turns*), **oldest
+  first**, excluding any already in `asks`.
+- Deleted sessions are left out. Test sessions are left out except on a dev bridge, the
+  `GET /api/sessions` rule.
+- Computed per request from the log, the watermarks and the runners. There is no store
+  of its own. **Readable from a phone.**
+
+The **`attention`** event carries the same body, debounced (≈150 ms) and sent only when
+`asks` or `unread` changed. It fires on a turn filed, an ask raised or resolved (any
+kind), a `{sessionId}` read mark and a Mark unread. It is not sent on reconnect, so
+fetch the route when the stream opens.
+
+### Notification levels
+
+Every event that can notify carries **`notify`**: `"never"` | `"background"` |
+`"always"`. These are `turn-complete` (plus `routed`), `permission-request`, `sudo-ask`,
+`secret-ask`, `send-failed` and `runner-stalled`. The bridge works the level out from
+`notifications` in the settings (§`PUT /api/prefs`): the category, a muted project, a
+routed worker turn. The client does the half only it can do:
+- **`never`**: no toast, no sound. The card, the rail and History still show it.
+- **`background`**: today's rule for the event. A finished turn past 30 s; a failure
+  always; an ask, stall or failed send unless that session is on screen in a focused
+  window.
+- **`always`**: even when watching, and even a short turn.
+
+An event without `notify` comes from an older bridge: treat it as `background`. The log
+row's `loud` follows the same level (`never` is never loud; a `background` turn is loud
+past 30 s; `always` is always loud), and **push sends only loud rows**, so the phone
+follows the categories without rules of its own.
 
 ### `GET /api/digest?since=<ms>`
 
@@ -4148,10 +4290,10 @@ start another one of these".
 ```
 { version: 1,
   now: number,                     // unix seconds, the bridge's clock
-  windows: [ { type, label, shortLabel, usedPercent, usedPercentAt,
+  windows: [ { type, label, shortLabel, windowSecs, usedPercent, usedPercentAt,
                usedPercentSource, resetsAt, status, statusAt,
                isUsingOverage, overageStatus, overageResetsAt,
-               overageDisabledReason, surpassedThreshold } ],
+               overageDisabledReason, surpassedThreshold, pace } ],
   events:  [ { type, label, from, to, usedPercent, at } ],
   statusLine: { present: boolean, capturedAt: number|null, path: string },
   beacon:  { enabled, suppressed, dir, everyMinutes, running,
@@ -4171,6 +4313,8 @@ render it as given.
 | --- | --- |
 | `type` | string — `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`, `seven_day_overage_included`, `overage`, or `unspecified` for an event the CLI sent with no window named. **Not a closed set** — render an unknown one from `label` rather than dropping it |
 | `label` / `shortLabel` | string — humanised (`5-hour` / `5h`). For an unknown `type` both are the raw id |
+| `windowSecs` | number or null — the window's length in seconds (`18000` for `five_hour`, `604800` for the weekly ones). Null for `overage`, `unspecified` and any type the bridge does not know, which therefore get no `pace` |
+| `pace` | **object or null** — *an estimate*, §*Pace* below |
 | `usedPercent` | **number 0–100, or null.** Null means nobody has said, which is *not* zero. Note the scale: the CLI's own `rate_limit_event` carries `utilization` as a 0–1 fraction and the bridge multiplies it here |
 | `usedPercentAt` | number, unix seconds, or null — **when that percentage was learned**, per window. Not one timestamp shared by the response: two windows here can be stamped hours apart, because they are written by whichever terminals happen to be open and each holds a reading of its own age. It also advances only when the percentage itself *changes* — a terminal re-reporting the same 3% has learned nothing, so a steady number ages and eventually greys by design |
 | `usedPercentSource` | `"statusline"`, `"stream"`, or null |
@@ -4213,6 +4357,40 @@ terminal re-rendered and re-confirmed a number nobody has changed. Do not read
 it as "the harvester is alive": on a quiet account it legitimately stops moving
 while everything is working. `beacon.at` is the liveness signal.
 
+#### Pace
+
+`pace` answers "will I run out?" from the official percentages alone
+(`bridge/quota-pace.js`). Every window carries it, Claude's and Codex's, and it is
+`null` whenever there is nothing honest to say: no `windowSecs` or `resetsAt`, the
+first 5% of a window, a window already at 100% or `rejected`, or a reading older than
+the window's start.
+
+```
+{ estimate: true,              // always; say so ("at this rate", "estimate")
+  expectedPercent: number,     // where an even burn would be now, 0–100
+  aheadBy: number,             // usedPercent − expectedPercent; negative is behind
+  ratePerHour: number,         // percentage points an hour, ≥ 0
+  hitsLimitAt: number | null,  // unix seconds it reaches 100% at that rate, only if before resetsAt
+  atResetPercent: number,      // where that rate leaves it at the reset, ≤ 100
+  basis: "recent" | "window",  // see below
+  readings: number,            // readings the rate was made from
+  since: number }              // unix seconds of the oldest of them
+```
+
+`hitsLimitAt: null` means **won't run out before the reset** at this rate. The desktop
+marks the pill when any window has a `hitsLimitAt`.
+
+**Basis.** The bridge keeps the last eight readings per window **in memory** and
+fits a least-squares slope through them when they span at least ten minutes
+(`"recent"`). Otherwise, or when the slope is negative, it uses the window's average
+since it opened (`"window"`: `usedPercent` over elapsed time). A reset starts the
+readings again. Because usage only rises within a window, an older reading higher than
+a newer one is dropped as contradicted. A bridge restart empties the ring, so `pace`
+falls back to `"window"` until readings build up. Readings are taken whenever the
+payload is built, and once a minute, so a status-line harvest that changed on disk is
+seen without an event. **Eventually consistent:** a `quota` event fires when a reading
+or the pace moves, not on a clock.
+
 **`beacon` says why the number is or is not moving**, and a client should show
 it rather than leaving a stale reading unexplained. The beacon starts a
 short-lived `claude` in a directory the user has named, purely so its startup
@@ -4250,9 +4428,9 @@ at least once. Absent means draw nothing about Codex.
   accountType: string | null,      // "chatgpt" | "apiKey" | "amazonBedrock" | "gcp" | …
   planType: string | null,         // "free", "plus", "pro", …: not a closed set
   windows: [ { type: "primary" | "secondary", label: string, shortLabel: string,
-               windowDurationMins: number | null, usedPercent: number,
-               usedPercentAt: number, resetsAt: number | null,
-               status: "rejected" | null } ],
+               windowDurationMins: number | null, windowSecs: number | null,
+               usedPercent: number, usedPercentAt: number, resetsAt: number | null,
+               status: "rejected" | null, pace: <Pace> | null } ],
   credits: { hasCredits: boolean, unlimited: boolean, balance: string | null } | null,
   limitReached: string | null,     // Codex's rateLimitReachedType, when it has hit one
   at: number | null,               // unix seconds of the last reading
@@ -4758,7 +4936,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `handoff` | `{at, sessionId, from, count}` — another session handed this one work, and it was resumed to deal with it. Same shape and same reasoning as above; watched in the transcript rather than reported by the route, so it fires when the message *arrived* rather than when it was queued |
 | `suggestion-changed` | `{at, sessionId, toolUseId}` — a suggested follow-up was started, completed, dismissed, or undone, possibly in another window |
 | `session-deleted` | `{sessionId, title}` |
-| `prefs` | the **user-level** settings, in the same shape as the `tgx-prefs` `<meta>` tag: `{version, transcript, live, projects, quota, orchestrator, spinner, keyboard, toolbar, wispr, preview, devbrowser, standing, startup, agentBrowser, digest, reviews, power, sudo, brief}`, with no `sources` or `problems`. Fired on every `PUT /api/prefs` including your own, so a second window does not sit on a stale copy — two are routinely open here. A project's answer is deliberately not sent: it is the open session's business and arrives with `GET /api/sessions/:id` |
+| `prefs` | the **user-level** settings, in the same shape as the `tgx-prefs` `<meta>` tag: `{version, transcript, live, projects, quota, notifications, orchestrator, spinner, keyboard, toolbar, wispr, preview, devbrowser, standing, startup, agentBrowser, digest, reviews, power, sudo, brief}`, with no `sources` or `problems`. Fired on every `PUT /api/prefs` including your own, so a second window does not sit on a stale copy — two are routinely open here. A project's answer is deliberately not sent: it is the open session's business and arrives with `GET /api/sessions/:id` |
 | `claude-config` | `{at: number, scope: 'user'\|'project'\|'project-local'\|'managed'\|'script', file: string}` — the *fact* that one of Claude Code's settings files changed, and deliberately **not** its content. Unlike `prefs` there is no `<meta>` copy for a page to keep in sync and nothing in this app behaves differently because of those files, so the event is a nudge to re-read; pushing the contents of a file whose route is local-only down every open channel would be a poor trade for saving a fetch. Fired on every successful `PUT /api/claude-config`, including your own, and on every successful `PUT /api/claude-config/hook-script` — with `scope: 'script'` and `file` the script's absolute path, a fifth value no settings write produces — **and on a change this bridge did not make**: `claude` writes these files itself, so `theme` or `editorMode` from `/config`, `enabledPlugins` from a plugin toggle, and a rule appended to `settings.local.json` when somebody approves a permission mid-turn all arrive here too. `scope` may then be `managed`, which no `PUT` can produce. **Two caveats a client has to hold.** It is best-effort: the bridge watches directories with `fs.watch`, which throws on some filesystems and silently does nothing on others, so a change can go unannounced — keep treating `409 {code:'stale'}` from `PUT /api/claude-config` as the guarantee, and this only as the convenience that usually saves you from meeting it. And a project's two files are watched only once `GET /api/claude-config?cwd=<dir>` has been called for that directory, only for a small number of directories at a time (least-recently-read dropped first), and not after ten minutes without another read of it; the user file and the managed file are watched throughout. So poll or re-`GET` if you need certainty about a directory you have not asked about |
 | `codex-config` | `{at: number, key: string, file: string}` — a key of Codex's `config.toml` was set or removed through `PUT /api/codex-config`, including by you; `key` is the key path. The fact only, never the value; re-read `GET /api/codex-config`. A change made any other way (an editor, `codex` itself) is **not** announced |
 | `claude-docs` | `{at, kind, scope, file}` — the same trade for a memory file: the fact one was written, never its contents. `kind` is `"claude-md"` or `"agents-md"`, `scope` is `"user"` or `"project"`. Fired on every successful `PUT /api/claude-docs`, including your own. **A client holding an unsaved draft must not reload on this** — show a conflict and keep what the person typed; the whole draft here is somebody's prose rather than one key |
@@ -4768,12 +4946,13 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `notifications-cleared` | `{at}` — the log was emptied, by this window or another |
 | `preview-open` | `{id: string, url: string, sessionId: string or null}` — an agent called `open_in_preview` (§*An agent driving the preview*). **Only a window that can host an agent-driven page answers it**, with `POST /api/preview/open/:id`; every other client — a phone, a browser tab — ignores it and must not answer. Ungated: every stream gets it |
 | `runner-status` | see below |
-| `runner-stalled` | `{sessionId: string, stalled: boolean, lastActivityAt: number\|null, busySince: number\|null, stalledAfterMs: number}` — a busy turn crossed into or out of *stalled* (rule under §*`runner-status`*). Times are epoch ms; `stalledAfterMs` is the threshold in force for that session's directory. Sent once per crossing, never repeated while it stays stalled. `stalled: false` comes from the next line on the stream **or** from the turn ending any way at all — stopped, finished, died — so a client may treat it as "take the badge and the toast down". A `runner-status` carrying the same `stalled` follows (or, on a turn ending, is the same broadcast's next message), so a client that only reads `runner-status` still draws it right; this event exists for the notification. A `stalled: true` also files a loud `stalled` notification row |
-| `permission-request` | `{sessionId, ...ask}` |
+| `runner-stalled` | `{sessionId: string, stalled: boolean, lastActivityAt: number\|null, busySince: number\|null, stalledAfterMs: number, notify: string}` — a busy turn crossed into or out of *stalled* (rule under §*`runner-status`*). Times are epoch ms; `stalledAfterMs` is the threshold in force for that session's directory. Sent once per crossing, never repeated while it stays stalled. `stalled: false` comes from the next line on the stream **or** from the turn ending any way at all — stopped, finished, died — so a client may treat it as "take the badge and the toast down". A `runner-status` carrying the same `stalled` follows (or, on a turn ending, is the same broadcast's next message), so a client that only reads `runner-status` still draws it right; this event exists for the notification. A `stalled: true` also files a loud `stalled` notification row |
+| `permission-request` | `{sessionId, ...ask, notify}` — `notify` is the level (§*Notification levels*) |
+| `attention` | the whole `GET /api/attention` body, `{at, asks, unread}` — debounced, sent only when the lists move (§`GET /api/attention`). Replace your copy |
 | `permission-resolved` | `{sessionId, requestId, outcome, choice?}` — `choice` (string) is present only when the ask carried `decisions`: the `id` of the entry it was answered with, whoever answered it. `outcome` is then still one of the usual words (`allow`, `allow-always` for a `session` or `always` scope, `deny`, …) |
-| `sudo-ask` | a **sudo ask**, the object in §*Approving sudo* (`kind: "sudo"`, `id` = `requestId`). Ungated: every stream gets it. **Never carries a password**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `sudoAsk` is this object |
+| `sudo-ask` | a **sudo ask**, the object in §*Approving sudo* (`kind: "sudo"`, `id` = `requestId`). Ungated: every stream gets it. **Never carries a password**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `sudoAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
-| `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object |
+| `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit` — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
 | `claude-version` | **the whole `GET /api/claude-version` payload**, so there is nothing to refetch. Ungated, no `sessionId`. Sent when the summary moved: the hourly registry check found a newer version, an update finished, or a process started or ended on a version that changes `staleSessions`. Debounced by about a second |
@@ -4781,9 +4960,9 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `quota` | **the whole `GET /api/quota` payload** (`runtimes.codex` included, which moves on its own readings), so there is nothing to refetch. Ungated, like `drafts-changed`. Fires only when a reading actually moved — the CLI sends an identical `rate_limit_event` on every turn and those are dropped rather than pushed. Note it carries **no `sessionId`**: quota is account-wide, and which session happened to observe it says nothing. A window that has been near a limit for an hour will therefore push nothing at all, which is why `usedPercentAt` matters more than the arrival time of this event |
 | `orchestrator` | **the whole `GET /api/sessions/:id/orchestrator` payload** for one orchestrator (see §*Orchestrators*), so there is nothing to refetch. Sent on any change to it — an item filed, read or settled, a worker started, closed or queued, a worker's `state` or `pending` changing, a worker's PR changing status in the bridge's PR cache, settings, the summary or a decision answered, a pause or a resume — **debounced by about 250 ms**, so a burst is one event carrying the end state. Followed by one `sessions-changed` for the whole burst, which is where the rail counts come from. `enabled: false` means the role was just turned off |
 | `standing-changed` | `{sessionId, standing}` — `standing` is `{text, source, at}` exactly as on the session summary (`text` a string, `source` `"model"` or `"extract"`, `at` epoch ms), or null. Patch that row's `standing`; there is nothing to refetch. Fires about fifteen seconds after a `turn-complete`, and only when the line was actually rewritten — a turn whose reply was already summarised sends nothing |
-| `turn-complete` | `{sessionId, isError, detail, retries, costUsd, durationMs, numTurns, stopReason, usageLimit}` — the runner's `lastResult` with the session id on it. `detail` is null unless `isError`. `usageLimit` as in `lastResult` (§*`runner-status`*) |
+| `turn-complete` | `{sessionId, isError, detail, retries, costUsd, durationMs, numTurns, stopReason, usageLimit, notify, routed}` — the runner's `lastResult` with the session id on it, plus the level (§*Notification levels*) and `routed` (`"orchestrator"` or null). `detail` is null unless `isError`. `usageLimit` as in `lastResult` (§*`runner-status`*) |
 | `session-spend` | `{sessionId, totals, basis}` — `totals` is the `Totals` object of `GET /api/analytics/sessions/:id` and `basis` its `basis`, `"api-equivalent"` or `"tokens"` (a Codex session: show no dollar figure): that session's all-time spend. Sent to every client shortly after a `turn-complete`, once the transcript has been re-read. Replace the header figure with it. Only for turns this bridge ran: a session in a terminal sends nothing, so re-fetch on open |
-| `send-failed` | `{sessionId, kind, message, unsent: [text]}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
+| `send-failed` | `{sessionId, kind, message, unsent: [text], notify}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
 | `session-forked` | `{from, to}` — follow the new id |
 | `slash-commands` | `{cwd, at}` — that directory's slash commands changed; drop what you cached |
 | `worktree-prep` | `{path: string, top: string\|null, prep: Prep}` — a worktree's prep moved: setup or cleanup started or ended, or a step was found unapproved (§*Worktrees that arrive ready*). Ungated, so **without `tail`** on either step (a terminal's output is local-only); read `GET /api/worktrees/prep` for it |
@@ -5997,7 +6176,7 @@ matching on prose:
 | 400 | `dir` | a project scope with no `cwd`, or one outside the allowed roots |
 | 400 | `section` | no `patch`, or a section or key this bridge does not have |
 | 400 | `value` | a value the key does not allow, or a binding that is not a usable combo |
-| 403 | `readonly` | `quota`, `keyboard` or `projects` at a project scope |
+| 403 | `readonly` | a user-only section (`quota`, `keyboard`, `projects`, `notifications`, …) at a project scope |
 | 403 | `unparseable` | the target file does not currently parse. Refused rather than replaced: whatever is in it is somebody's work |
 | 403 | `write` | the file or its directory could not be written |
 

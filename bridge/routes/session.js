@@ -617,6 +617,30 @@ async function handle(req, res, url, pathname, seg, who) {
             return send(res, 200, { wake: laterOut(out.wake) });
         }
 
+        // Resume at reset: the limit wake bridge/wakes.js sets by itself when
+        // `quota.resumeAfterLimit` is on, asked for by hand — the button under a
+        // turn that stopped on the usage limit. Replaces the session's one limit
+        // wake, so pressing it twice is one wake. The remote rule is /wake's: the
+        // wake resumes the session in the mode it runs in.
+        if (tail === 'resume-at-reset' && req.method === 'POST') {
+            const st = pool.statuses()[sessionId];
+            const summary = index.summary(sessionId);
+            if (!summary) return send(res, 404, { error: 'session not found' });
+            const refusal = modeRefusal(normalizeMode((st && st.permissionMode)
+                || (summary && summary.permissionMode)), who);
+            if (refusal) return send(res, 403, { error: refusal, remote: true });
+            if (readOnly(res, sessionId, 'send')) return;
+            const r = pool.get(sessionId);
+            const usageLimit = r && r.lastResult && r.lastResult.usageLimit;
+            if (!usageLimit) {
+                return send(res, 409, { error: 'the last turn here did not stop on the usage limit' });
+            }
+            const out = wakeUps.setLimitWake(sessionId, usageLimit, { manual: true });
+            // setLimitWake broadcasts `later-changed` and re-arms the clock.
+            if (out.error) return send(res, out.status, { error: out.error });
+            return send(res, 200, { wake: laterOut(out.wake) });
+        }
+
         // One by id, or every one this session has. Only this session's: an id
         // that belongs to another session is a 404 here, not a cancel.
         if (tail === 'wake' && req.method === 'DELETE') {

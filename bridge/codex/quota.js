@@ -81,6 +81,9 @@ function windowsOf(limits, at, now) {
             type,
             ...windowLabel(mins),
             windowDurationMins: mins,
+            // The same field Claude's windows carry, so bridge/quota-pace.js
+            // reads both alike.
+            windowSecs: mins !== null && mins > 0 ? mins * 60 : null,
             usedPercent: w.usedPercent,
             usedPercentAt: at,
             resetsAt,

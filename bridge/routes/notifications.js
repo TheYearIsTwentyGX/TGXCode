@@ -1,7 +1,8 @@
 'use strict';
 
 // The notification history: `GET /api/notifications`, marking it read, and
-// clearing it. The log and the read watermarks are bridge/notifications.js;
+// clearing it. And the unread half of it that is about conversations rather
+// than rows: `GET /api/attention` (bridge/attention.js) and Mark unread. The log and the read watermarks are bridge/notifications.js;
 // what is filed, and when, is decided by the wiring in server.js.
 //
 // One of the route modules server.js's `api()` asks in turn — see the note above
@@ -16,9 +17,13 @@ const { NEXT, readJson, send } = require('../http');
 // Handed over by server.js — see the note above ROUTES there.
 let notifications = null;
 let reads = null;
+let attentionPayload = null;
+let index = null;
+let attentionChanged = () => {};
 
 function init(deps) {
-    ({ notifications, reads } = deps);
+    ({ notifications, reads, attentionPayload, index } = deps);
+    attentionChanged = deps.attentionChanged || (() => {});
 }
 
 async function handle(req, res, url, pathname, seg, who) {
@@ -85,7 +90,30 @@ async function handle(req, res, url, pathname, seg, who) {
         const unread = count();
         const moved = unread !== before;
         if (moved) broadcast('notification-read', { sessionId, at, unread });
+        // Opening a conversation also clears its unread turn, which is the
+        // `attention` event's business, not this one's. Debounced, and silent
+        // when the lists did not move.
+        if (sessionId !== null) attentionChanged();
         return send(res, 200, { ok: true, moved, unread, read: reads.get() });
+    }
+
+    // Mark unread: the conversation reads as unread — a dot on its rail row, a
+    // stop for Next needing you — until it is next opened. Not the History
+    // badge, which counts rows rather than conversations.
+    if (pathname === '/api/notifications/unread' && req.method === 'POST') {
+        const body = await readJson(req);
+        const sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';
+        if (!sessionId) return send(res, 400, { error: 'sessionId is required' });
+        if (!index.summary(sessionId)) return send(res, 404, { error: 'session not found' });
+        const moved = reads.markUnread(sessionId);
+        attentionChanged();
+        return send(res, 200, { ok: true, moved, attention: attentionPayload() });
+    }
+
+    // Who is waiting on you: every session with a pending ask, then every one
+    // with an unread turn, each oldest first. bridge/attention.js has the rules.
+    if (pathname === '/api/attention' && req.method === 'GET') {
+        return send(res, 200, attentionPayload());
     }
 
     if (pathname === '/api/notifications' && req.method === 'DELETE') {

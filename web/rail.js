@@ -56,6 +56,7 @@ import { stalledBadge, StopButton } from './boards/parts.js';
 import { flipAll } from './motion.js';
 import { allShut } from './rail-nav.js';
 import { openAttempts } from './attempts.js';
+import { isUnread } from './attention.js';
 
 /**
  * Draw the rail into #rail. Called only by renderRail() in app.js, which paints
@@ -512,6 +513,10 @@ function strip(s) {
     const when = ago(s.lastUserTs || s.lastTs);
     const renaming = !!state.railRename && state.railRename.id === s.sessionId;
     const compact = !!BOOT_PREFS.projects.compactActions;
+    // A finished turn you have not looked at, or a Mark unread — the bridge's
+    // `attention` list (web/attention.js). A dot ahead of the title, where the
+    // eye lands first, rather than another tag in a meta line that is cut.
+    const unread = isUnread(state.attention, s.sessionId);
 
     // A row, not a button: it holds its own pin and archive controls, and
     // nesting buttons is not allowed.
@@ -566,11 +571,14 @@ function strip(s) {
             data-archived=${String(!!s.archived)}
             data-renaming=${renaming ? 'true' : null}
             data-stalled=${stalled ? 'true' : null}
+            data-unread=${unread ? 'true' : null}
             aria-current=${current ? 'true' : null}>
             ${renaming
                 ? html`<div class="strip-main">${renameInput(s)}${meta}</div>`
                 : html`<button class="strip-main" type="button" onClick=${() => openSession(s.sessionId)}>
-                    <span class="strip-title" title=${s.title}>${s.title}</span>${standingLine(s, running)}${meta}</button>`}
+                    <span class="strip-title" title=${s.title}>${unread
+                        ? html`<span class="unread-dot" role="img" aria-label="Unread" title="A turn finished since you last looked"></span>`
+                        : null}${s.title}</span>${standingLine(s, running)}${meta}</button>`}
             ${compact ? stripMenuButton(s) : null}
             <div class="strip-actions">
                 ${stalled ? html`<span class="strip-stop" onClick=${(e) => e.stopPropagation()}>

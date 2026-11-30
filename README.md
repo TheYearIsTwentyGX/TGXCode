@@ -398,7 +398,8 @@ three places — copy them across before the first launch:
 Shortcuts: `Enter` send, `Ctrl+1`–`Ctrl+9` switch panes, `Ctrl+F` find, `Ctrl+K`
 filter, `Ctrl+N` new session, ``Ctrl+` `` terminal, `Ctrl+P` / `Ctrl+M` cycle
 permission mode and model, `Alt+↑` / `Alt+↓` the previous or next session,
-`Alt+PgUp` / `Alt+PgDn` your previous or next message, `Esc` back out. Nearly all are rebindable.
+`Alt+PgUp` / `Alt+PgDn` your previous or next message, `Alt+N` the next session
+needing you (an ask first, then a turn you have not read), `Esc` back out. Nearly all are rebindable.
 
 **[`docs/manual.md`](docs/manual.md) is the real documentation** — the panes in
 full, the settings, permissions, notifications, scheduling, and the rules that
@@ -552,7 +553,10 @@ Two rules worth knowing before you send a patch:
 | `bridge/explorer.js` | Opens a directory in the host's file manager, a file in whatever the host opens it with, and knows what it will not launch |
 | `bridge/wispr.js` | Presses a Wispr Flow transform's chord on the Windows desktop through PowerShell's SendInput, and the chord grammar `wispr.transforms` is written in |
 | `bridge/platform.js` | Whether there is a Windows on the other side of this bridge, and the env var that lets a test pretend otherwise |
-| `bridge/notifications.js` | The notification log, what is worth raising, and what you have already read |
+| `bridge/notifications.js` | The notification log, what is worth raising, and what you have already read, unread turns and Mark unread included |
+| `bridge/notify-rules.js` | The notification categories (`notifications` in settings): one level per event — never, background or always — for the toast, the log's `loud` and push alike |
+| `bridge/attention.js` | Who is waiting on you: pending asks, then unread turns, each oldest first (`GET /api/attention`) |
+| `bridge/quota-pace.js` | Pace and time to limit for each usage window, from the official percentages smoothed over a small in-memory ring (an estimate) |
 | `bridge/push.js` | Push to a phone: ntfy and UnifiedPush endpoints, what a push says at each content level, RFC 8291 encryption, quiet backoff, the private-address guard, and how long an unattended ask is held (`holdMs`) |
 | `bridge/digest.js` | "While you were away": what happened since a time the client names, assembled from stores the bridge already keeps (pure) |
 | `bridge/flags.js` | Pinned, archived and test state, snoozes, and why the app archived a session |
@@ -647,7 +651,8 @@ Two rules worth knowing before you send a patch:
 | `web/icons.js` | `ICON`, the SVG glyphs every surface draws, `PR_ICON`, and `icon()` to make one |
 | `web/digest.js` | The while-you-were-away card — deciding when you were away, and drawing what `/api/digest` says happened |
 | `web/notifications.js` | Desktop notifications and the chime for a turn that finished or is waiting on you, and the page side of `sw.js` — registering it, and opening the session a notification's button was about |
-| `web/quota.js` | The quota pill and the Claude Code version pill, and their popovers. `loadQuota`/`loadCv` are what a reconnect calls |
+| `web/quota.js` | The quota pill and the Claude Code version pill, and their popovers, each reading's age and pace included. `loadQuota`/`loadCv` are what a reconnect calls |
+| `web/attention.js` | Next needing you (`Alt+N`): the walk over the bridge's `attention` lists (pure) |
 | `web/restart.js` | Pull and restart — the quota popover's button that fast-forwards the checkout and hands over to `scripts/restart-bridge.sh`, and the dialog for a refusal |
 | `web/channels.js` | The dev-server channel strip: a chip per port the open session started, to open in DevBrowser or stop |
 | `web/boards/` | The four boards drawn from pushes, in Preact on web/rail.js's pattern: htm templates, keyed children, no hand edits to rendered DOM. Opening and closing each is still app.js's, beside the other panels. Like `settings/`, none may read an app.js binding at top level |

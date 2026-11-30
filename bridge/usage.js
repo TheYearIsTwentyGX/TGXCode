@@ -72,6 +72,17 @@ const LABELS = {
     overage: { label: 'Overage', short: 'over' },
 };
 
+// How long each window is, in seconds, for bridge/quota-pace.js. Overage and
+// any window not listed have no length we know, so they get no pace.
+const DAY = 24 * 3600;
+const WINDOW_SECS = {
+    five_hour: 5 * 3600,
+    seven_day: 7 * DAY,
+    seven_day_opus: 7 * DAY,
+    seven_day_sonnet: 7 * DAY,
+    seven_day_overage_included: 7 * DAY,
+};
+
 // The order the UI lists windows in. Anything unknown sorts after these, by id,
 // so a new window is visible rather than lost.
 const ORDER = Object.keys(LABELS);
@@ -369,6 +380,7 @@ class Usage {
                 type,
                 label: labelFor(type),
                 shortLabel: shortLabelFor(type),
+                windowSecs: WINDOW_SECS[type] || null,
                 usedPercent,
                 usedPercentAt,
                 usedPercentSource,
@@ -501,6 +513,6 @@ module.exports = {
     Usage,
     // Exported for test/usage.test.js — the unit conversion is the part of this
     // module worth pinning down, and it is worth pinning down in isolation.
-    fractionToPercent, clampPercent, labelFor, shortLabelFor,
+    fractionToPercent, clampPercent, labelFor, shortLabelFor, WINDOW_SECS,
     STATUSLINE_FILE, STATE_FILE, VERSION,
 };

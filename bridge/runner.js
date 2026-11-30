@@ -1266,7 +1266,9 @@ class Runner extends EventEmitter {
         // deadline, and the same denial comes when it passes — see _holdExpired.
         let holdUntil = null;
         if (!this.hasViewer() && !this.delegated()) {
-            const ms = Number(this.askHoldMs()) || 0;
+            // The kind, so a category turned off in Settings (no push will
+            // come for it) is not held for one — bridge/push.js, holdMs.
+            const ms = Number(this.askHoldMs(kind)) || 0;
             if (!(ms > 0)) {
                 this._autoDeny(ask, noWindowReason(kind));
                 return;
@@ -2745,7 +2747,7 @@ class RunnerPool extends EventEmitter {
         // created with: a fork changes it, and the viewer check has to follow.
         r.hasViewer = () => this.hasViewer(r.sessionId);
         r.delegated = () => this.delegateFor(r.sessionId);
-        r.askHoldMs = () => this.askHoldMs(r.sessionId);
+        r.askHoldMs = (kind) => this.askHoldMs(r.sessionId, kind);
         r.roleOf = (id) => this.roleOf(id);
         r.holdQueue = () => this.holdFor(r.sessionId, r);
         r.on('status', (s) => this.emit('status', s));
