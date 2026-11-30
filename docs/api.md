@@ -4350,6 +4350,14 @@ as of the request, with no event announcing it. After a bridge starts, the first
 pass over a cold cache takes several seconds, and a request that arrives during it
 waits for it.
 
+**Deleted transcripts keep counting.** Claude Code removes transcripts older than its
+`cleanupPeriodDays` (30 by default). The bridge freezes each closed day's totals per
+transcript as it reads them (also when it starts and every six hours, with nobody
+asking) and counts the frozen figures once the file is gone, a session deleted from an
+app included. `frozen` says what in the range came from there. What was deleted before
+a bridge with this ran is not recovered, and neither is the part of a transcript written
+after the last time it was read.
+
 `days` is 1–365, default 30. Anything else falls back to 30.
 
 ```
@@ -4359,22 +4367,37 @@ waits for it.
   days: number,
   totals: Totals,                 // the range
   allTime: Totals,                // every day on record, ignoring `days`
-  daily: [ { date: "YYYY-MM-DD", ...Totals } ],   // exactly `days` rows, oldest first,
-                                                  // ending today; a quiet day is all zeros
+  daily: [ { date: "YYYY-MM-DD", ...Totals, frozen: boolean } ],
+                                  // exactly `days` rows, oldest first, ending today; a
+                                  // quiet day is all zeros. `frozen`: some of the day's
+                                  // figures come from transcripts since deleted
   projects: [ { cwd: string|null, name: string, sessions: number, ...Totals } ],
   sessions: [ { sessionId, title: string|null, projectCwd: string|null,
                 projectName: string, lastDay: "YYYY-MM-DD", ...Totals } ],
   models: [ { model: string, ...Totals } ],
   unpricedTokens: number,         // = totals.unpricedTokens
+  frozen: null | {                // null when nothing in the range is from a deleted
+    from: "YYYY-MM-DD",           // transcript. Otherwise the first and last such day,
+    to: "YYYY-MM-DD",             // how many sessions they belong to, and how much of
+    sessions: number,             // `totals` they are. Already counted everywhere above:
+    costUsd: number,              // never add it again
+    tokens: number },
   codex: null | {                 // Codex sessions, in tokens only. See below
     totals: Totals, allTime: Totals,
-    daily: [...], projects: [...], sessions: [...], models: [...] } }  // shaped as above
+    daily: [...], projects: [...], sessions: [...], models: [...],
+    frozen: null | {...} } }      // shaped as above
 
 Totals = { input, output, cacheRead, cacheWrite, tokens, messages, costUsd, unpricedTokens }
 ```
 
 - **Dates are the bridge's local calendar days.** A message lands on the local date of
   its transcript timestamp.
+- **A session with no transcript left is counted but not listed.** It is in `totals`,
+  `daily`, `projects` (including that project's `sessions` count) and `models`, and
+  never in `sessions`, so every `sessionId` there can still be opened. The project
+  totals can therefore exceed the sum of the listed sessions.
+- **`frozen` and `daily[].frozen` are absent from an older bridge**; read absent as
+  nothing frozen.
 - **`projects`, `sessions` and `models` cover the range only,** and are sorted by
   `costUsd` descending. `sessions` holds the top 50. A project is keyed by its
   `projectCwd`, and two different directories can share a `name`, so tell them apart
@@ -4410,7 +4433,9 @@ Totals = { input, output, cacheRead, cacheWrite, tokens, messages, costUsd, unpr
 ### `GET /api/analytics/sessions/:id`
 
 One session's all-time spend, for a conversation header. It re-reads that session's
-transcripts before answering.
+transcripts before answering. A session with some of its transcripts deleted (an older
+copy left in a worktree's project directory, a subagent's) still includes them, from
+the frozen history; one with none left is a `404`.
 
 ```
 { basis: "api-equivalent" | "tokens", pricingAsOf: string, sessionId: string,

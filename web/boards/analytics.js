@@ -69,6 +69,22 @@ function breakdown(t) {
         + `${tokens(t.cacheRead)} cache read · ${tokens(t.cacheWrite)} cache write`;
 }
 
+const KEPT = 'includes transcripts since deleted';
+
+/**
+ * The sentence for a range that includes frozen days (bridge/spend-history.js),
+ * or null. Absent from an older bridge, which froze nothing.
+ */
+function keptNote(frozen, amount) {
+    if (!frozen) return null;
+    const when = frozen.from === frozen.to ? dayLabel(frozen.from)
+        : `${dayLabel(frozen.from)} – ${dayLabel(frozen.to)}`;
+    const n = `${frozen.sessions} ${frozen.sessions === 1 ? 'session' : 'sessions'}`;
+    return html`<p class="an-note an-kept">${`Includes ${amount} from transcripts since deleted `
+        + `(${when}, ${n}). Claude Code removes old ones; their daily totals were kept. `
+        + 'A session with nothing left on disk is not listed below.'}</p>`;
+}
+
 /** A clean axis maximum: 1, 2 or 5 times a power of ten, at least `v`. */
 function niceMax(v) {
     if (v <= 0) return 1;
@@ -200,6 +216,7 @@ function Board({ d }) {
         </div>
         ${d.unpricedTokens ? html`<p class="an-warn">${`${tokens(d.unpricedTokens)} tokens are on models `
             + 'with no known price and are not in the cost.'}</p>` : null}
+        ${keptNote(d.frozen, d.frozen && money(d.frozen.costUsd))}
         <${Daily} d=${d} />
         <div class="an-split">
             <${Projects} d=${d} />
@@ -222,6 +239,7 @@ function Codex({ c, days }) {
             <header class="an-card-head"><h2 class="an-card-title">Codex tokens</h2></header>
             <p class="an-note">${`${tokens(t.tokens)} tokens over ${t.messages.toLocaleString('en-US')} responses `
                 + `(${tokens(c.allTime.tokens)} all time): ${breakdown(t)}. Not priced or counted above.`}</p>
+            ${keptNote(c.frozen, c.frozen && `${tokens(c.frozen.tokens)} tokens`)}
             ${c.sessions.length ? html`<table class="an-table">
                 <thead><tr><th>Session</th><th>Project</th><th>Last active</th>
                     <th class="num">Output</th><th class="num">Tokens</th></tr></thead>
@@ -261,11 +279,11 @@ function Daily({ d }) {
                 <table class="an-table">
                     <thead><tr><th>Day</th><th class="num">Cost</th><th class="num">Tokens</th>
                         <th class="num">Output</th><th class="num">Responses</th></tr></thead>
-                    <tbody>${[...days].reverse().map(x => html`<tr key=${x.date}>
-                        <td>${dayLabel(x.date)}</td><td class="num">${money(x.costUsd)}</td>
+                    <tbody>${[...days].reverse().map(x => html`<tr key=${x.date} title=${x.frozen ? KEPT : ''}>
+                        <td>${`${dayLabel(x.date)}${x.frozen ? ' †' : ''}`}</td><td class="num">${money(x.costUsd)}</td>
                         <td class="num">${tokens(x.tokens)}</td><td class="num">${tokens(x.output)}</td>
                         <td class="num">${x.messages}</td></tr>`)}</tbody>
-                </table>` : html`
+                </table>${days.some(x => x.frozen) ? html`<p class="an-note">† ${KEPT}</p>` : null}` : html`
                 <div class="an-chart" onMouseLeave=${() => setHover(null)}>
                     <div class="an-grid" aria-hidden="true">
                         ${ticks.map(v => html`<div key=${v} class="an-tick"
@@ -286,6 +304,7 @@ function Daily({ d }) {
                         <div class="an-tip-row">${`${tokens(h.tokens)} tokens · ${h.messages} responses`}</div>
                         <div class="an-tip-row">${`${tokens(h.output)} output · ${tokens(h.input)} input`}</div>
                         <div class="an-tip-row">${`${tokens(h.cacheRead)} cache read · ${tokens(h.cacheWrite)} cache write`}</div>
+                        ${h.frozen ? html`<div class="an-tip-row">${KEPT}</div>` : null}
                     </div>` : null}
                 </div>
                 <div class="an-xaxis" aria-hidden="true">

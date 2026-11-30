@@ -65,6 +65,11 @@ message* to review only what the latest turn did, and tick files off as viewed.
 issues. Picking one writes the first message, names a worktree and asks for
 `Closes #N` on the PR; what the issue says goes in as quoted data, not instructions.
 
+**What it would have cost.** Tokens and API-equivalent cost by day, project,
+model and session. Claude Code deletes transcripts after 30 days by default;
+TGXCode keeps their daily totals, so a 90-day range still has its first two months,
+and says which days those are.
+
 **Worktrees that arrive ready to build.** A worktree the app makes gets the
 gitignored files your `.worktreeinclude` names (`.env` and friends), ten ports of
 its own as `TGXCODE_WORKTREE_PORT`, and your `.tgxcode/worktree.json` setup command,
@@ -512,6 +517,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/image-index.js` | Per-session index of every image in a conversation — yours and the tools', the session's and its subagents' — deduplicated by the sha256 of its bytes, read incrementally and cached, with where each one appeared; the Images pane is drawn from it |
 | `bridge/skill-runs.js` | Per-session index of every skill, slash command and subagent run — start, end, result text — that the Reviews pane is filtered from |
 | `bridge/spend-index.js` | Tokens and API-equivalent cost per session, project and day, read incrementally from `message.usage` and cached; Codex sessions in tokens only, from their rollouts, kept apart |
+| `bridge/spend-history.js` | Closed days frozen per transcript in `STATE_DIR/spend-history.json`, so spend survives Claude Code deleting old transcripts; merged between bridges, read only for files that are gone |
 | `bridge/pricing.js` | API list prices per model, and the cost of one message's usage |
 | `bridge/search-index.js` | Per-session full-text index of what you and Claude said (and, clipped, tool calls), built incrementally like the turn index and in the background a slice at a time; the query and its snippets |
 | `bridge/transcript.js` | What the bridge imports to read a transcript: re-exports the Claude reader and the modules below, and `readerFor(runtime)` picks a reader |
