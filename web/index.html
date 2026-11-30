@@ -1805,6 +1805,54 @@
            bridge hands back the shape of one so an existing schedule can select
            its own row. Custom keeps the box for everything a picker should not
            pretend to draw. -->
+      <!-- What starts it: the clock below, or an event. A pull request event is
+           noticed by the bridge's PR refresher, so within 20 seconds to 20
+           minutes; an API trigger is POST /api/schedules/:id/fire. Each event is
+           its own run, and what it carries reaches the agent wrapped as data —
+           see bridge/schedule-triggers.js. -->
+      <div class="field" id="new-trig-row" hidden>
+        <label for="new-trig-kind">Starts</label>
+        <select id="new-trig-kind" class="gh-select">
+          <option value="cron">on a schedule</option>
+          <option value="pr">when a pull request changes</option>
+          <option value="api">when called through the API</option>
+        </select>
+      </div>
+      <div class="field" id="new-trig-pr-row" hidden>
+        <label>On</label>
+        <div class="trig-events" role="group" aria-label="Pull request events">
+          <label><input type="checkbox" class="trig-ev" value="opened" checked> opened</label>
+          <label><input type="checkbox" class="trig-ev" value="ready_for_review"> ready for review</label>
+          <label><input type="checkbox" class="trig-ev" value="labeled"> labelled</label>
+          <label><input type="checkbox" class="trig-ev" value="review_requested"> review requested</label>
+          <label><input type="checkbox" class="trig-ev" value="merged"> merged</label>
+        </div>
+        <div class="trig-filters">
+          <input id="new-trig-repo" type="text" spellcheck="false" placeholder="owner/name (default: this checkout's)" aria-label="Repository">
+          <input id="new-trig-authors" type="text" spellcheck="false" placeholder="authors, comma-separated" aria-label="Authors">
+          <input id="new-trig-base" type="text" spellcheck="false" placeholder="base branch, e.g. main" aria-label="Base branch">
+          <input id="new-trig-head" type="text" spellcheck="false" placeholder="head branch, e.g. feat-*" aria-label="Head branch">
+          <input id="new-trig-labels" type="text" spellcheck="false" placeholder="labels, comma-separated" aria-label="Labels">
+          <select id="new-trig-draft" class="gh-select" aria-label="Drafts">
+            <option value="">drafts or not</option>
+            <option value="false">not drafts</option>
+            <option value="true">drafts only</option>
+          </select>
+          <input id="new-trig-title" type="text" placeholder="title contains" aria-label="Title contains">
+          <input id="new-trig-body" type="text" placeholder="description contains" aria-label="Description contains">
+        </div>
+        <div class="note">Each matching event starts its own run. Pull requests are
+          noticed within 20 seconds to 20 minutes. Empty filters match anything; the
+          title and description reach the agent quoted, as data.
+          <code>{{pr}}</code>, <code>{{prUrl}}</code>, <code>{{prBranch}}</code>,
+          <code>{{prBase}}</code>, <code>{{prAuthor}}</code> and <code>{{repo}}</code> fill in.</div>
+      </div>
+      <div class="field" id="new-trig-api-row" hidden>
+        <div class="note" id="new-trig-api-note">Each call to
+          <code>POST /api/schedules/&lt;id&gt;/fire</code> with the bridge token starts
+          a run. Send <code>{"text": "…"}</code> for the agent to read (quoted, as
+          data) and <code>{"eventId": "…"}</code> to make a retry safe.</div>
+      </div>
       <div class="field" id="new-cron-row" hidden>
         <label id="new-when-label">Runs</label>
         <div class="when" role="radiogroup" aria-labelledby="new-when-label">

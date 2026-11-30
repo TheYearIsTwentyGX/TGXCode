@@ -513,6 +513,8 @@ export const state = {
     sched: {
         open: false, rows: [], at: 0, loading: false, error: null,
         editing: null, fromDraft: null, openDone: new Set(),
+        // Open Deliveries lists, by schedule id: `{list, error, loading}`.
+        deliveries: new Map(),
     },
     // The settings panel. `data` is a `?files=1` answer — what is in force plus
     // what each file in the chain says on its own, which is what lets a control

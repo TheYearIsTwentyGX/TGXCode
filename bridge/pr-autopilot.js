@@ -79,7 +79,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { randomBytes } = require('crypto');
 
 const cfg = require('./config');
 const { STATE_DIR } = cfg;
@@ -345,45 +344,13 @@ const changed = (keys) => broadcast('autopilot-changed', { keys });
 // What GitHub said, as data
 // ---------------------------------------------------------------------------
 
-/** One line, no control characters: for a name or a path that sits in a heading. */
-const oneLine = (s, max = 200) => String(s == null ? '' : s)
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
+// `oneLine`, `defang`, `clip` and `wrapUntrusted` live in bridge/untrusted.js,
+// shared with schedule triggers. `wrapUntrusted` is still exported from here.
+const { wrapUntrusted: wrapShared, defang, oneLine, clip } = require('./untrusted');
 
-/** Anything shaped like a marker, made harmless. Applied to every byte from GitHub. */
-const defang = (s) => String(s).replace(/<<<|>>>/g, m => (m === '<<<' ? '‹‹‹' : '›››'));
-
-function clip(s, max) {
-    const t = String(s || '');
-    return t.length > max ? `${t.slice(0, max)}\n…(clipped)` : t;
-}
-
-/**
- * Text that came from GitHub, wrapped so it reads as data and cannot pose as an
- * instruction.
- *
- * Pure. Each section's title and body are untrusted: they are defanged, so
- * nothing in them can form a marker, and every line is quoted with "> ". The
- * markers carry a nonce the content never saw, so a comment that guessed the
- * format still cannot close the block. The result is capped at `max` bytes.
- *
- * @param {Array<{title: string, body: string}>} sections
- * @param {{nonce?: string, max?: number}} [opts]
- */
-function wrapUntrusted(sections, { nonce = randomBytes(6).toString('hex'), max = MESSAGE_BYTES } = {}) {
-    const begin = `<<<GITHUB DATA ${nonce} BEGIN>>>`;
-    const end = `<<<GITHUB DATA ${nonce} END>>>`;
-    const quote = (s) => defang(s).split('\n').map(l => `> ${l}`).join('\n');
-    let inner = '';
-    for (const sec of sections || []) {
-        const part = `## ${defang(oneLine(sec.title))}\n${quote(sec.body || '(empty)')}\n\n`;
-        if (inner.length + part.length > max) {
-            inner += '## (more was left out to keep this short)\n\n';
-            break;
-        }
-        inner += part;
-    }
-    return `${begin}\n${inner.trimEnd()}\n${end}`;
+/** Text that came from GitHub, wrapped as data. See bridge/untrusted.js. */
+function wrapUntrusted(sections, { nonce, max = MESSAGE_BYTES } = {}) {
+    return wrapShared(sections, { ...(nonce ? { nonce } : {}), max, label: 'GITHUB DATA' });
 }
 
 /** A branch name, if it is plainly one, for the trusted half. Otherwise null. */

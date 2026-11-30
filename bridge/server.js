@@ -720,7 +720,13 @@ const {
     tickSchedules, recoverInterruptedReviews, noteScheduledOutcome,
 } = scheduler;
 
-prRefresh.init({ index, pool, onChanged: () => orchestration.onPrsChanged() });
+prRefresh.init({
+    index, pool, onChanged: () => orchestration.onPrsChanged(),
+    // Schedule triggers: the repositories `pr` triggers watch are listed even
+    // with no session about them, and each pass's transitions are handed over.
+    extraRepos: scheduler.triggerRepos,
+    onPrEvents: scheduler.onPrEvents,
+});
 prReviews.init({ schedules, pool, index });
 prOwners.init({ index });
 const { tickPrs } = prRefresh;
@@ -1661,6 +1667,9 @@ takeBackHeld().catch((err) => {
         // before the sweep looks at what is still in flight.
         try { recoverInterruptedReviews(); } catch (err) {
             console.error(`[tgxcode] review recovery failed: ${err.message}`);
+        }
+        try { scheduler.recoverInterruptedDeliveries(); } catch (err) {
+            console.error(`[tgxcode] triggered-run recovery failed: ${err.message}`);
         }
         tickSchedules().catch(err => console.error(
             `[tgxcode] schedule catch-up failed: ${err.message}`));

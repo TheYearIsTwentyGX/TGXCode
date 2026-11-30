@@ -521,6 +521,28 @@ things bound it:
 - it reaches only the session that raised the PR;
 - it stops after the attempt cap (3 by default, 10 at most).
 
+**Firing a schedule's API trigger, `POST /api/schedules/:id/fire`, is allowed too**, on
+the terms `POST /api/schedules/:id/run` already has, and for the same reason a phone may
+press Run now: the run is local, and nothing about it is chosen from the phone except
+a short text. Four things bound it:
+
+- **It cannot escalate.** The run uses the schedule's stored mode, and the caller is
+  passed to `modeRefusal`, so a remote caller gets a 403 for a schedule in
+  `bypassPermissions` or `dontAsk` — the rule `PATCH` already applies to the stored mode,
+  so a phone cannot fire what it could not have started or armed.
+- **It reaches nothing new.** The directory, prompt and mode were fixed at the desk (or
+  by a remote under the rule above), inside `TGXCODE_ROOTS`. Only `api`-triggered rows
+  accept it, so a schedule nobody opted in cannot be poked.
+- **The one new input is bounded and quoted.** At most 4000 characters, and the agent
+  sees it only inside a nonce-marked block that is defanged (markers, and `@path` file
+  mentions) and labelled as data by the bridge's own words around it — see
+  `docs/api.md` §Event and API triggers.
+- **It is capped and recorded.** The global create limit applies, every call is a
+  delivery on the schedule's card, and `eventId` makes a retry safe.
+
+A leaked token could already send any words to any session through `/send` and start
+sessions with `POST /api/sessions`; this grants less than either.
+
 **Refused, with a 403 from the route rather than a missing button:**
 
 | | Why |

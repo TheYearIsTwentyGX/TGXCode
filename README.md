@@ -72,9 +72,12 @@ as a chip; one click shows its page — in the window's own browser preview, or 
 [DevBrowser](https://github.com/TheYearIsTwentyGX/dev-browser), as Settings says —
 and one more shuts the server down.
 
-**Sessions on a clock.** Nightly review of open pull requests, a catch-up on a
-branch's new commits — scheduled work that starts itself and lands in its own
-fold of the rail rather than burying the conversation you wanted.
+**Sessions on a clock, or on an event.** Nightly review of open pull requests, a
+catch-up on a branch's new commits — scheduled work that starts itself and lands in
+its own fold of the rail rather than burying the conversation you wanted. A schedule
+can also start when a pull request is opened, readied, labelled or merged, or when
+something calls its `/fire` URL, with a Deliveries list saying what arrived and why
+it did or did not run.
 
 **A phone, when you are not at the desk.** A native Android client speaks the
 same API. It can watch, send, and answer permissions and plans; it deliberately
@@ -480,7 +483,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/pulls.js` | Everything this app asks GitHub about a pull request, what its status *is*, and the review it leaves behind |
 | `bridge/github-clone.js` | Cloning an existing repository: reading `owner/repo` / `owner\repo` / URL forms, the logged-in account's repo list, resolving with `gh repo view`, destination checks, `gh repo clone` |
 | `bridge/github.js` | Publishing a directory to GitHub: who gh is logged in as, `git init`, starter files, a first commit, `gh repo create --source --push` and `gh repo edit` |
-| `bridge/pr-store.js` | When to ask, and last time's answer kept on disk — so no route ever waits on GitHub |
+| `bridge/pr-store.js` | When to ask, and last time's answer kept on disk — so no route ever waits on GitHub. Two lists of a repository, diffed, are the pull request events schedule triggers fire on |
 | `bridge/pr-refresh.js` | The clock that fills it: one pass over the repositories in play, and `prs-changed` when the answer moved |
 | `bridge/pr-reviews.js` | The nightly review read back: from the gate session's transcript, else the PR comment off the refresher's clock, parsed into findings |
 | `bridge/code-reviews.js` | The code reviews a session ran: the skill runs whose skill is a configured review type, with target, verdict and findings (a fork's ReportFindings, a JSON block, or the review's text) |
@@ -571,7 +574,9 @@ Two rules worth knowing before you send a patch:
 | `bridge/sudo.js` | Approving `sudo -A` from the app: the per-session key, `SUDO_ASKPASS` on a session's environment, reading and verifying the command from `/proc`, and the open asks. `bridge/sudo-askpass` (+ `.js`) is the helper sudo runs |
 | `bridge/secrets.js` | Secrets agents use as `$NAME` without seeing them: the per-project store outside the repo (keyed by the main repository, `0600`), name rules, the open asks, and the command rewrite. `bridge/secret-hook` (+ `.js`) is the PreToolUse hook that wraps a Bash command; `bridge/secret-exec.js` runs it with the values and redacts them from its output |
 | `bridge/schedule.js` | Sessions that start on a clock — the store, the cron, and what counts as new since last time |
-| `bridge/scheduler.js` | The firing half: the tick, Run now's shared path, a schedule on the wire, and a finished turn attributed back |
+| `bridge/scheduler.js` | The firing half: the tick, Run now's shared path, a schedule on the wire, and a finished turn attributed back; event triggers turned into deliveries and runs |
+| `bridge/schedule-triggers.js` | What else may start a schedule — pull request events and `/fire` — its filters, the event ids that dedup it, the prompt that keeps event data quoted, and the trigger and delivery stores beside `schedules.json` |
+| `bridge/untrusted.js` | Text from somebody other than the user (a PR body, an API payload) wrapped for a prompt: nonce markers, quoted, defanged, `@path` mentions neutralised |
 | `bridge/pr-gate.js` | A pull-request schedule's GitHub side — what is due, its range, the sweep's budget, and posting the review. A `test` schedule never posts |
 | `bridge/mcp.js` | The tools this app gives a session: offer the next piece of work, find the other sessions, hand one of them a fact, search and take up suggested tasks, schedule a session, install an APK on the phone, read the agent brief's sections, open a page in the preview |
 | `bridge/mcp-calls.js` | An MCP tool call read the same way from a Claude `mcp__<server>__<tool>` block and a Codex `{server, tool}` item, and `parseSuggestion`, which makes a suggestion card of either |
@@ -634,7 +639,7 @@ Two rules worth knowing before you send a patch:
 | `web/drafts.js` | The drafts panel — sessions set up but not started — in Preact: opening it, the badge, a column per project once there are two, and Start, Edit, Send to orchestrator and Delete on a card |
 | `web/shell-update.js` | The desktop shell's updates as the page sees them: the updater's state, the build's hash against the checkout's, the badge on the Settings button and its toasts |
 | `web/phone-installs.js` | The phone-installs pill in the bar and its popover (state, progress, Retry/Cancel/Copy), and one toast per APK rewritten in place from the `phone_install` events |
-| `web/schedules.js` | The schedules panel — sessions that start on a clock — in Preact: opening it, the badge, Active/Paused/Done bands in a column per project, and Run now, Pause, Edit and Delete on a card |
+| `web/schedules.js` | The schedules panel — sessions that start on a clock — in Preact: opening it, the badge, Active/Paused/Done bands in a column per project, and Run now, Pause, Edit, Delete and an event trigger's Deliveries on a card |
 | `web/snippets/` | Canned messages and the buttons that send them, one module per surface, in Preact on web/rail.js's pattern. Same top-level rule as `composer/`; load-time listeners are in `wireSnippets()` |
 | `web/snippets/index.js` | The list — loading it, the `snippets-changed` push that repaints every surface — the rules they share (project scoping, filling placeholders), and `wireSnippets` |
 | `web/snippets/popover.js` | The popover on each composer and its keyboard map, choosing a snippet (where the text goes, whether it sends, the right-click overrides, a trigger then Tab), and the fill-in dialog |
@@ -710,7 +715,7 @@ Two rules worth knowing before you send a patch:
 | `web/worktrees.js` | The worktree janitor dialog, opened from the project ⋮ menu and a dashboard project heading. Removing one safe row takes one click; Remove all safe asks first, in the dialog. Each worktree's port block and last setup result, with Run / Rerun setup |
 | `web/new-session/templates.js` | The template picker, its placeholder boxes, Save as…, and the dialog's edit-a-template mode |
 | `web/new-session/recent.js` | The recent-directories menu on the New button's split half |
-| `web/new-session/trigger.js` | The schedule picker that composes cron, the gate fields, and the Start, Save-draft and Schedule buttons |
+| `web/new-session/trigger.js` | The schedule picker that composes cron, the event-trigger and gate fields, and the Start, Save-draft and Schedule buttons |
 | `web/commands.js` | The header's project-command buttons — `.tgxcode/commands.json` for the session's directory — and the runs they start |
 | `web/term-pane.js` | The app's side of the terminal pane: the one `TerminalPane`, open per session, its height and head, and the shell/run tabs |
 | `web/markdown.js` | The transcript's markdown renderer |

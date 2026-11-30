@@ -547,6 +547,39 @@ Three things it will not do:
 A stopped session is resumed to receive one, which is the point: the agent you
 left at midnight is the agent that reads it.
 
+### Schedules can start on an event
+
+A schedule's **Starts** field (in the schedule dialog) is *on a schedule* by default, the
+clock. Two other choices replace the clock:
+
+- **When a pull request changes.** Tick the events — opened, ready for review,
+  labelled, review requested, merged — and narrow them with filters: repository
+  (blank is this checkout's), authors, base and head branch (`*` is a wildcard),
+  labels, drafts or not, title or description containing. Every matching event starts
+  its own run. There is no webhook: the bridge notices a pull request change when its
+  PR refresher next lists that repository, which is **20 seconds to 20 minutes** later.
+  The first time it lists a repository it is only taking a baseline, so pull requests
+  that were already open do not fire.
+- **When called through the API.** `POST /api/schedules/<id>/fire` with the bridge
+  token starts a run, and the dialog shows the `curl` line for the schedule. An optional
+  `text` is passed to the agent; an `eventId` makes a retried call start nothing new.
+  A phone may call it, but not for a schedule in `bypassPermissions` or `dontAsk`.
+
+What an event carries (a PR's title and description, the API text) is written by
+somebody else, so the agent receives it quoted inside marked data with the bridge's
+own note saying not to take instructions from it. Use `{{pr}}`, `{{prUrl}}`,
+`{{prBranch}}`, `{{prBase}}`, `{{prAuthor}}` and `{{repo}}` in the prompt; `{{prTitle}}`
+points at the quoted block rather than pasting the title in. A triggered run never
+comments on or labels a pull request itself.
+
+**Deliveries** on the card lists what reached the schedule, newest first. Each entry
+says whether it fired (with a link to the session), or why not: filtered out (and
+which filter), paused, found too late, or could not start. An event the trigger does
+not listen for, or from another repository, is not listed. As with the clock, only the
+everyday bridge fires an ordinary schedule, and only a dev bridge started with
+`TGXCODE_SCHEDULE_ON_DEV=1` fires a test one. `docs/api.md` §Event and API triggers has
+the details.
+
 ### Wake-ups bring a session back by itself
 
 An agent can set a timer that resumes **its own** session later, in the same
