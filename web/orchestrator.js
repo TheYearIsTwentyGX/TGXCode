@@ -293,6 +293,30 @@ function autoResumeNote(u) {
         by.reason ? ` \u2014 ${by.reason}` : ''}</div>`;
 }
 
+/**
+ * Every worker's budget (bridge/budget.js): dollars for Claude workers, tokens
+ * for Codex ones. Empty is no limit. spawn_worker may ask for less, never more.
+ */
+function budgetSetting(s, save) {
+    const b = s.workerBudget || {};
+    const set = (key, raw) => {
+        const n = Number(String(raw).replace(/[$,\s]/g, ''));
+        const next = { ...b };
+        if (raw === '' || !(n > 0)) delete next[key];
+        else next[key] = key === 'tokens' ? Math.round(n) : n;
+        save({ workerBudget: Object.keys(next).length ? next : null });
+    };
+    const hint = 'API-equivalent: the tokens a worker uses at API list prices. On a Claude plan this is an '
+        + 'estimate, not a charge. Past it the bridge stops the worker and tells you and the orchestrator.';
+    return html`<label class="orch-line" title=${hint}><span class="orch-nw">Stop a worker past
+        $<input type="text" inputmode="decimal" name="budgetUsd" size="5" placeholder="none"
+            defaultValue=${b.usd || ''} key=${`bu:${b.usd || ''}`}
+            onChange=${(e) => set('usd', e.target.value)} /></span> API-equivalent <span class="orch-nw">or
+        <input type="text" inputmode="numeric" name="budgetTokens" size="8" placeholder="none"
+            defaultValue=${b.tokens || ''} key=${`bt:${b.tokens || ''}`}
+            onChange=${(e) => set('tokens', e.target.value)} /></span> Codex tokens</label>`;
+}
+
 /** The orchestrator's own settings — the page's settings popover. */
 export function settings(p) {
     const s = p.settings;
@@ -311,6 +335,7 @@ export function settings(p) {
         <label class="orch-check"><input type="checkbox" checked=${s.worktree}
             onChange=${(e) => save({ worktree: e.target.checked })} /><span>Start each worker in its own worktree</span></label>
         ${modelSettings(s, save, p.runtime)}
+        ${budgetSetting(s, save)}
         <label class="orch-check"><input type="checkbox" checked=${s.usageStop.enabled}
             onChange=${(e) => save({ usageStop: { enabled: e.target.checked } })} /><span>${all
             ? 'Stop everything past any of these limits '

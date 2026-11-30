@@ -47,6 +47,7 @@ const {
     eventId, matchPr, matchBody, prSubject, eventPrompt, deliveryOut, NEVER_CRON,
 } = require('./schedule-triggers');
 const codexReview = require('./codex/review');
+const { parseBudget, fitsRuntime, limitFor } = require('./budget');
 const {
     SWEEP_MS, REVIEWS_PER_TICK, REVIEWS_IN_FLIGHT, CREATE_RESERVE,
     rangeFailures, noteRangeFailure, sawRangeFailure,
@@ -64,6 +65,8 @@ let normalizeMode = null;
 let modeRefusal = null;
 let tooManyCreates = null;
 let CREATE_LIMIT = null;
+// bridge/budget.js's store; null in tests that do not pass one.
+let budgets = null;
 // The two sidecar stores of bridge/schedule-triggers.js. Built here unless a test
 // hands its own in.
 let triggers = null;
@@ -74,6 +77,7 @@ function init(deps) {
         schedules, pool, flags, index, notifications, filed,
         normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT,
     } = deps);
+    budgets = deps.budgets || null;
     triggers = deps.triggers || new Triggers();
     deliveries = deps.deliveries || new Deliveries();
     // The gate reads the same store and pool, and files and broadcasts through
@@ -360,6 +364,16 @@ function scheduleFields(body, who, { partial }) {
         fields.runtime = runtime;
     }
 
+    // A run's spending cap, checked against the runtime when both are known here;
+    // the route checks a budget-only patch against the row's runtime.
+    if (!partial || body.budget !== undefined) {
+        const v = parseBudget(body.budget);
+        if (v.error) return { error: v.error, status: 400 };
+        fields.budget = v.budget;
+        const unfit = fields.runtime ? fitsRuntime(v.budget, fields.runtime) : null;
+        if (unfit) return { error: unfit, status: 400 };
+    }
+
     // The ones that mean "no choice made" when empty, rather than being invalid.
     if (!partial || body.model !== undefined) fields.model = body.model || null;
     if (!partial || body.effort !== undefined) fields.effort = body.effort || null;
@@ -547,6 +561,12 @@ async function runSchedule(row, { force = false, who = LOCAL_CALLER, target = nu
     if (row.test) flags.set(out.sessionId, { test: true });
     index.note(out.sessionId);
     rememberScheduledRun(out.sessionId, row.id, target);
+    // Set as soon as the id is final, before the first status can be judged.
+    const limit = limitFor(row.budget, runtime);
+    if (budgets && limit) {
+        budgets.set(out.sessionId, limit, { source: { kind: 'schedule', id: row.id,
+            title: row.title || String(row.prompt || '').split('\n')[0].slice(0, 60) } });
+    }
     return { ok: true, sessionId: out.sessionId, prompt, facts };
 }
 

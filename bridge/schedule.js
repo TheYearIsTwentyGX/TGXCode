@@ -72,6 +72,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 
 const { STATE_DIR } = require('./config');
+const { parseBudget } = require('./budget');
 
 const STATE_FILE = path.join(STATE_DIR, 'schedules.json');
 const VERSION = 1;
@@ -941,6 +942,12 @@ function capReviews(reviewed = {}, max = MAX_REVIEWED) {
     return { reviewed: out, dropped };
 }
 
+/** A stored budget, or null: whatever fails bridge/budget.js's check is dropped. */
+function cleanBudget(raw) {
+    const v = parseBudget(raw);
+    return v.error ? null : v.budget;
+}
+
 /**
  * The fields a schedule carries.
  *
@@ -969,6 +976,10 @@ function clean(row) {
         // the 29th of August, and this is what stops that meaning "every year".
         once: row.once,
         gate: row.gate,
+        // What one run may spend before the bridge stops it: `{usd}` (API-
+        // equivalent) and/or `{tokens}`, of which the runtime's applies — see
+        // bridge/budget.js. Null, and absent on rows from before it existed: none.
+        budget: cleanBudget(row.budget),
         // Which session made it, when an agent did: `{sessionId, title}` or
         // null. Provenance, not permission — the card says where an
         // unattended run came from, so a schedule nobody remembers making has
@@ -1055,6 +1066,7 @@ function read() {
                 // is a repeating schedule, which is what every row was then.
                 once: !!row.once,
                 gate: cleanGate(row.gate),
+                budget: row.budget,
                 createdBy: cleanCreatedBy(row.createdBy),
                 lastSlotAt: numOrNull(row.lastSlotAt),
                 lastFiredAt: numOrNull(row.lastFiredAt),
@@ -1459,6 +1471,7 @@ class Schedules {
             cron: String(fields.cron),
             once: !!fields.once,
             gate: cleanGate(fields.gate),
+            budget: cleanBudget(fields.budget),
             createdBy: cleanCreatedBy(fields.createdBy),
             // **Seeded, not zero.** The caller resolves the gate's ref before
             // creating and passes the SHA, so the first run reviews what arrives
@@ -1517,6 +1530,7 @@ class Schedules {
         if (fields.cron !== undefined) row.cron = String(fields.cron);
         if (fields.once !== undefined) row.once = !!fields.once;
         if (fields.gate !== undefined) row.gate = cleanGate(fields.gate);
+        if (fields.budget !== undefined) row.budget = cleanBudget(fields.budget);
 
         // A schedule re-enabled after a long pause must not fire for every slot
         // it slept through. Moving the slot cursor to the moment of the edit

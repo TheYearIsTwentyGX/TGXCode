@@ -18,6 +18,7 @@ const auth = require('./auth');
 const { SessionIndex } = require('./sessions');
 const { SpendIndex } = require('./spend-index');
 const { SpendHistory } = require('./spend-history');
+const { Budgets, tripText, describeLimit } = require('./budget');
 const { Warmer } = require('./search-index');
 const { SessionRegistry } = require('./registry');
 const { RunnerPool, PERMISSION_MODES } = require('./runner');
@@ -171,6 +172,11 @@ const attempts = new Attempts();
 const index = new SessionIndex(flags);
 // Tokens and API-equivalent cost out of the transcripts — see bridge/spend-index.js.
 const spend = new SpendIndex({ history: new SpendHistory() });
+// What unattended work may spend before it is stopped — see bridge/budget.js.
+const budgets = new Budgets({
+    refresh: (id) => spend.refreshSession(index, id),
+    onTrip: budgetTripped,
+});
 const registry = new SessionRegistry();
 const pool = new RunnerPool();
 // A session whose runtime cannot take a message must never get a process. The
@@ -742,7 +748,7 @@ function tooManyCreates({ reserve = 0, peek = false } = {}) {
 // that drive them are still started in the listen callback at the bottom.
 
 scheduler.init({
-    schedules, pool, flags, index, notifications, filed,
+    schedules, pool, flags, index, notifications, filed, budgets,
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT,
 });
 const {
@@ -908,7 +914,7 @@ const ROUTE_DEPS = {
     codexVersion, codexQuota, slashCommands, runs, notifications, reads, orchestrators, attempts,
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd, shutdown,
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
-    phoneInstalls, briefFor, sudoAsks, secretAsks, push, settle, attentionPayload, attentionChanged,
+    phoneInstalls, briefFor, sudoAsks, secretAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
 
@@ -1246,6 +1252,7 @@ secretAsks.on('resolved', (p) => {
 
 orchestration.init({
     store: orchestrators, pool, index, flags, prefs, usage, codexQuota, normalizeMode, sessionCwd, tooManyCreates,
+    budgets,
     // A task taken back, or left behind by an orchestrator that went away,
     // becomes a draft again — and every window's board has to hear about it.
     drafts,
@@ -1261,11 +1268,31 @@ orchestration.init({
 // After orchestration.init, which replaces `pool.holdFor`: worktree prep wraps
 // it, so a session's first message can wait for its worktree's setup step.
 require('./worktree-prep').init({ runs, pool });
+// And a session whose budget is spent holds its queue until the budget is raised
+// or cleared (bridge/budget.js), saying so at most once a minute.
+{
+    const prev = pool.holdFor || (() => false);
+    const told = new Map();
+    pool.holdFor = (id, r) => {
+        if (!budgets.isHeld(id)) return prev(id, r);
+        const now = Date.now();
+        if (now - (told.get(id) || 0) > 60_000) {
+            told.set(id, now);
+            const e = budgets.get(id);
+            broadcast('notice', { sessionId: id, level: 'warn', kind: 'budget_held',
+                text: `${tripText(e)}, so this message is held. Raise or clear the budget to send it.` });
+        }
+        return true;
+    };
+}
 // A worker's ask goes to its orchestrator's inbox as well as to any window; the
 // status listener is how an orchestrator going idle gets told what is waiting.
 pool.on('permission-request', (p) => orchestration.onPermissionRequest(p));
 pool.on('permission-resolved', (p) => orchestration.onPermissionResolved(p));
 pool.on('status', (s) => orchestration.onStatus(s));
+// A budgeted session is re-measured while it works, not only when it stops.
+pool.on('status', (s) => budgets.onStatus(s));
+pool.on('minted', ({ from, to }) => budgets.rekey(from, to));
 pool.on('quota', () => orchestration.checkUsage());
 // The identical `allowed` event arrives on every turn, so only a reading that
 // moved is worth a broadcast — `noteRateLimitEvent` says which.
@@ -1478,7 +1505,10 @@ pool.on('turn-complete', (r) => {
     spend.refreshSession(index, r.sessionId).then((out) => {
         if (out) {
             broadcast('session-spend', { sessionId: r.sessionId, totals: out.totals,
-                basis: out.priced ? 'api-equivalent' : 'tokens' });
+                basis: out.priced ? 'api-equivalent' : 'tokens',
+                budget: budgets.status(r.sessionId, out) });
+            // The authoritative budget check: the whole turn is in the transcript.
+            budgets.onSpend(r.sessionId, out);
         }
     }).catch(() => { /* the next request catches up */ });
 });
@@ -1538,6 +1568,43 @@ function attentionChanged() {
         broadcast('attention', p);
     }, 150);
     if (attentionTimer.unref) attentionTimer.unref();
+}
+
+/**
+ * A budgeted session passed its budget (bridge/budget.js). A busy one is
+ * soft-stopped — the interrupt Stop sends — with its queue handed back, a
+ * worker's through its orchestrator. The notice, the push and the
+ * orchestrator's note are filed once per trip; after it the session's queue
+ * is held (the pool's holdFor, below) until the budget is raised or cleared.
+ */
+function budgetTripped(sessionId, entry, { first }) {
+    const text = tripText(entry);
+    const r = pool.get(sessionId);
+    const busy = !!(r && r.state === 'busy');
+    if (busy && !r._budgetStopping) {
+        r._budgetStopping = true;
+        orchestration.stopKeeping(r, `its ${describeLimit(entry.limit)} budget was spent.`, { hard: false })
+            .catch(() => { /* already gone */ })
+            .finally(() => { r._budgetStopping = false; });
+    }
+    if (!first) return;
+    // Tripped by a turn's end, there is nothing left to interrupt: the next
+    // turn is what will be stopped.
+    const what = busy ? 'so it was stopped' : 'so its next turn will be stopped';
+    // A failure by category (bridge/notify-rules.js): muted with its project or
+    // with failures, like a stalled turn. The stop and the hold happen regardless.
+    const v = notifyRules.verdict({ event: 'budget', sessionId });
+    filed(notifications.record({
+        type: 'budget', sessionId, loud: v.level !== 'never', notify: v.level,
+        summary: `${text}, ${what}.`,
+        detail: entry.limit.usd !== undefined
+            ? 'API-equivalent: on a Claude plan this is a list-price estimate, not a charge. '
+                + 'Raise or clear the budget to let it go on.'
+            : 'Raise or clear the budget to let it go on.',
+    }));
+    if (v.level !== 'never') broadcast('notice', { sessionId, level: 'warn', kind: 'budget_stopped',
+        text: `${text}, ${what}. Raise or clear the budget to let it go on.` });
+    orchestration.noteBudget(sessionId, text);
 }
 
 /**

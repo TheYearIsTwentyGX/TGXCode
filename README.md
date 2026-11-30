@@ -84,6 +84,11 @@ rail. **Compare** lays them side by side (state, lines changed, cost, turns), an
 **Keep this one** archives the rest and removes the worktrees that have nothing
 uncommitted, keeping their branches.
 
+**A ceiling on unattended spend.** Give a schedule, an orchestrator's workers or
+any session a budget: API-equivalent dollars for Claude, tokens for Codex. Past it
+the turn is stopped and you are notified, on the phone too. On a subscription the
+dollar figure is list price, not a bill, and the app says so.
+
 **Dev servers, found not configured.** When a session brings a port up it appears
 as a chip; one click shows its page — in the window's own browser preview, or in
 [DevBrowser](https://github.com/TheYearIsTwentyGX/dev-browser), as Settings says —
@@ -520,6 +525,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/skill-runs.js` | Per-session index of every skill, slash command and subagent run — start, end, result text — that the Reviews pane is filtered from |
 | `bridge/spend-index.js` | Tokens and API-equivalent cost per session, project and day, read incrementally from `message.usage` and cached; Codex sessions in tokens only, from their rollouts, kept apart |
 | `bridge/spend-history.js` | Closed days frozen per transcript in `STATE_DIR/spend-history.json`, so spend survives Claude Code deleting old transcripts; merged between bridges, read only for files that are gone |
+| `bridge/budget.js` | Per-session spending caps for unattended work (`STATE_DIR/budgets.json`): API-equivalent USD for Claude, tokens for Codex; checked as spend is re-read, soft-stops the turn and files one notice per trip |
 | `bridge/pricing.js` | API list prices per model, and the cost of one message's usage |
 | `bridge/search-index.js` | Per-session full-text index of what you and Claude said (and, clipped, tool calls), built incrementally like the turn index and in the background a slice at a time; the query and its snippets |
 | `bridge/transcript.js` | What the bridge imports to read a transcript: re-exports the Claude reader and the modules below, and `readerFor(runtime)` picks a reader |

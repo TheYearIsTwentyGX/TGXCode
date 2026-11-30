@@ -27,6 +27,7 @@
 const { broadcast } = require('../events');
 const { NEXT, readJson, send } = require('../http');
 const orchestration = require('../orchestration');
+const { parseBudget } = require('../budget');
 const { REPORT_KINDS } = require('../orchestrators');
 const { PERMISSION_MODES } = require('../runner');
 const { draftFields, draftOut, draftsPayload } = require('./drafts');
@@ -303,6 +304,13 @@ async function handle(req, res, url, pathname, seg, who) {
             effort: strOr(body.effort),
             // claude or codex; left out, the orchestrator's own. Checked there.
             runtime: strOr(body.runtime),
+            // {usd} or {tokens}; capped by the workerBudget setting. Checked here
+            // for shape, in orchestration.spawn for the runtime.
+            budget: (() => {
+                const v = parseBudget(body.budget);
+                if (v.error) throw Object.assign(new Error(v.error), { status: 400 });
+                return v.budget;
+            })(),
         }));
     }
     if (sub === 'next') {

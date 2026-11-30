@@ -42,6 +42,7 @@ const { randomUUID, createHash } = require('crypto');
 
 const { STATE_DIR } = require('./config');
 const { isEffort, isModel } = require('./models');
+const { parseBudget } = require('./budget');
 
 const DEFAULT_FILE = path.join(STATE_DIR, 'orchestrators.json');
 const VERSION = 1;
@@ -118,6 +119,10 @@ const DEFAULT_SETTINGS = Object.freeze({
     workerEffort: CHOOSE,
     workerDefaultModel: null,
     workerDefaultEffort: null,
+    // Every worker's budget (bridge/budget.js): `{usd}` API-equivalent for
+    // Claude workers, `{tokens}` for Codex, or null for none. spawn_worker may
+    // ask for less, never more.
+    workerBudget: null,
     usageStop: Object.freeze({
         enabled: true,
         percent: 90,
@@ -159,6 +164,7 @@ function cleanSettings(raw, base = DEFAULT_SETTINGS) {
         workerEffort: pick(s, base, 'workerEffort', (v) => v === CHOOSE || isEffort(v), CHOOSE),
         workerDefaultModel: pick(s, base, 'workerDefaultModel', isModel, null),
         workerDefaultEffort: pick(s, base, 'workerDefaultEffort', isEffort, null),
+        workerBudget: cleanWorkerBudget(s, base),
         usageStop: {
             enabled: typeof u.enabled === 'boolean' ? u.enabled : bu.enabled,
             percent: pct(u.percent) ? u.percent : bu.percent,
@@ -186,6 +192,17 @@ function pick(s, base, key, ok, fallback) {
 }
 
 const MAX_REASON = 200;
+
+/** `workerBudget`: a valid budget, null to clear, else what `base` had. */
+function cleanWorkerBudget(s, base) {
+    if (s.workerBudget === null) return null;
+    if (s.workerBudget !== undefined) {
+        const v = parseBudget(s.workerBudget);
+        if (!v.error) return v.budget;
+    }
+    const b = base && base.workerBudget ? parseBudget(base.workerBudget) : { budget: null };
+    return b.error ? null : b.budget;
+}
 
 function cleanAutoResumeBy(raw) {
     if (!raw || typeof raw !== 'object' || !['user', 'agent'].includes(raw.by)) return null;
@@ -395,6 +412,8 @@ function spawnOptsFromTask(task, opts = {}) {
         origin: task.origin || null,
         // The user's, like the model: an orchestrator is not asked which agent.
         runtime: task.runtime || 'claude',
+        // The orchestrator's, if it gave one; the user's setting caps it anyway.
+        budget: opts.budget || null,
     };
 }
 

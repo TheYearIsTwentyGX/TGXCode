@@ -793,6 +793,41 @@ If one attempt fails to start, for example Codex is signed out, the others still
 The toast names the failure, and its empty worktree is left on disk, as a failed
 single start's is.
 
+### Budgets for unattended work
+
+A schedule that runs at 2 AM, an orchestrator's workers and a set of attempts all spend
+with nobody watching. Give them a **budget** and the bridge stops them once it is spent:
+
+- **A schedule.** *Stop a run once it has spent* in the schedule dialog. Each run gets
+  the cap, and the card shows it.
+- **Workers.** *Stop a worker past $ … or … Codex tokens* in an orchestrator's
+  settings. The orchestrator can give one worker a lower cap through `spawn_worker`,
+  never a higher one.
+- **Any session.** Click *budget…* beside the cost in the conversation header and type
+  an amount; empty clears it. A new budget counts only what is spent from then on.
+
+**The unit is per agent.** A Claude session is measured in **API-equivalent dollars**:
+its tokens at API list prices, the same figure the header and Analytics show. On a
+Claude subscription that is an estimate, not what you pay. TGXCode cannot tell which
+plan you are on, so every budget field says so. A Codex session is measured in tokens,
+because Codex is never priced here.
+
+A percentage of the five-hour or weekly window would read better on a subscription,
+but those windows are shared by every session on the account and by claude.ai, so one
+session's share of them cannot be measured. For "stop everything at 90% of my window",
+use the orchestrator's usage cutoff.
+
+**When the budget is spent**, the turn is interrupted the way Stop interrupts it, and
+anything queued goes back to the composer. A loud notification says *Worker "X" hit its
+$5.00 API-equivalent budget*, and it reaches the phone if push is on. For a worker, the
+orchestrator gets a note in its inbox too. That happens once. After that, anything sent
+to the session waits on its composer instead of starting a turn, until you raise or
+clear the budget, which sends it.
+
+The spend is read at the end of every turn and, for budgeted sessions only, every 30
+seconds or so while a turn runs. It can therefore overshoot by whatever one stretch of
+a turn costs.
+
 ### Folded tool calls
 
 Between one message and the next an agent may make thirty tool calls, and a

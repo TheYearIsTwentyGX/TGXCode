@@ -25,7 +25,7 @@ import { liveStrip, renderLive } from './boards/live.js';
 import { html } from './vendor/preact.js';
 import { paint, tickCardClocks } from './boards/parts.js';
 import { loadDash, paintDashBadge, renderDash } from './boards/dashboard.js';
-import { applySessionSpend, loadAnalytics, loadSessionSpend, renderAnalytics } from './boards/analytics.js';
+import { applySessionBudget, applySessionSpend, loadAnalytics, loadSessionSpend, renderAnalytics } from './boards/analytics.js';
 import { loadHooks, renderHooks } from './hooks/page.js';
 import { loadSkills, renderSkills } from './skills/page.js';
 import { closeHeaderReview, forgetReviews } from './pr-review.js';
@@ -3649,6 +3649,7 @@ function connect() {
 
     // The open conversation's spend, after one of its turns finished.
     es.addEventListener('session-spend', (e) => applySessionSpend(JSON.parse(e.data)));
+    es.addEventListener('session-budget', (e) => applySessionBudget(JSON.parse(e.data)));
     es.addEventListener('turn-complete', (e) => {
         const r = JSON.parse(e.data);
         state.unsent.delete(r.sessionId);   // it is in the transcript now

@@ -496,6 +496,19 @@ function Deliveries({ s }) {
 // the tree, and the meta line has up to six of these.
 const dot = () => html`<span class="dot">·</span>`;
 
+/** The meta line's budget chip (bridge/budget.js), in the unit its runtime is measured in. */
+function schedBudget(s) {
+    const b = s.budget;
+    if (!b) return null;
+    const codex = s.runtime === 'codex';
+    if (codex ? !b.tokens : !b.usd) return null;
+    const text = codex ? `≤ ${b.tokens.toLocaleString()} tokens a run` : `≤ $${b.usd} API-eq a run`;
+    const title = codex ? 'Each run is stopped once it has used this many tokens.'
+        : 'Each run is stopped once it has spent this much at API list prices. '
+            + 'On a Claude plan this is an estimate, not a charge.';
+    return html`${dot()}<span title=${title}>${text}</span>`;
+}
+
 /**
  * The meta line's gate chips.
  *
@@ -556,6 +569,7 @@ function SchedCard({ s }) {
                     ? html`${dot()}<span title="The agent each run starts on">${agentWord(s.runtime)}</span>` : null}
                 ${dot()}
                 <span>${modeWord(s.permissionMode)}</span>
+                ${schedBudget(s)}
                 ${schedGate(s.gate, s)}
                 ${s.createdBy ? dot() : null}
                 ${s.createdBy ? html`<button class="sched-open" type="button"

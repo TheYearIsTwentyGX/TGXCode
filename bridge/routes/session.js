@@ -48,6 +48,7 @@ const worktrees = require('../worktrees');
 const sessionNotes = require('../session-notes');
 const worktreePrep = require('../worktree-prep');
 const cfg = require('../config');
+const budget = require('../budget');
 
 // What a transcript entry's id looks like. `fromUuid` is spliced into an argv as
 // `--resume-session-at=…`'s neighbour, so nothing else gets that far.
@@ -73,12 +74,24 @@ let standing = null;
 let runs = null;
 let attempts = null;
 let settle = null;
+let budgets = null;
+let spend = null;
 
 function init(deps) {
     ({
         flags, index, later, modeRefusal, normalizeMode, pool, prefs, sessionCwd, suggestions, terminals,
         standing, runs, attempts, settle,
     } = deps);
+    budgets = deps.budgets || null;
+    spend = deps.spend || null;
+}
+
+/** A session's budget for the wire (bridge/budget.js), from spend-index's cache: no IO. */
+function budgetOf(sessionId) {
+    if (!budgets) return null;
+    let out = null;
+    try { out = spend ? spend.forSession(index, sessionId) : null; } catch { out = null; }
+    return budgets.status(sessionId, out);
 }
 
 // The brake on handoffs. One per bridge; see bridge/handoff.js for the two
@@ -276,11 +289,12 @@ async function handle(req, res, url, pathname, seg, who) {
                     runner: st || null,
                     suggestions: acted,
                     prefs: settings,
+                    budget: budgetOf(sessionId),
                 });
             }
             return send(res, 200, {
                 ...data, ...runtimeFields(st, data.summary), runner: st || null, suggestions: acted,
-                prefs: settings });
+                prefs: settings, budget: budgetOf(sessionId) });
         }
 
         // Hard delete. Everywhere else in this app "remove" means archive; this
@@ -797,6 +811,40 @@ async function handle(req, res, url, pathname, seg, who) {
             }
             const out = await openFile(file);
             return send(res, out.ok ? 200 : 502, { ...out, file });
+        }
+
+        // --- budget ------------------------------------------------------------
+        // Set, raise or clear what this session may spend (bridge/budget.js).
+        // A change re-arms a tripped budget. Open to a remote caller, as send
+        // and stop are: a phone that may start turns may also cap them.
+        if (tail === 'budget' && req.method === 'PUT') {
+            if (!budgets) return send(res, 503, { error: 'budgets are not available' });
+            const summary = index.summary(sessionId);
+            if (!summary) return send(res, 404, { error: 'session not found' });
+            const body = await readJson(req);
+            if (!body || typeof body !== 'object' || !('budget' in body)) {
+                return send(res, 400, { error: 'send {budget: {usd} | {tokens} | null}' });
+            }
+            const v = budget.parseBudget(body.budget);
+            if (v.error) return send(res, 400, { error: v.error });
+            const runtime = summary.runtime || runtimes.DEFAULT;
+            const unfit = budget.fitsRuntime(v.budget, runtime);
+            if (unfit) return send(res, 400, { error: unfit });
+            const limit = budget.limitFor(v.budget, runtime);
+            let out = null;
+            if (limit && spend) {
+                try { out = await spend.refreshSession(index, sessionId); } catch { out = null; }
+            }
+            budgets.set(sessionId, limit, {
+                source: { kind: 'session', id: sessionId, title: summary.title || null },
+                // What it had already spent does not count against a new budget.
+                baseline: out ? budget.spentOf(out.totals, limit) : 0,
+            });
+            const status = budgets.status(sessionId, out);
+            // Re-armed or cleared: whatever was held for the budget can go now.
+            if (!budgets.isHeld(sessionId)) pool.release(sessionId);
+            broadcast('session-budget', { sessionId, budget: status });
+            return send(res, 200, { sessionId, budget: status });
         }
 
         if (tail === 'stop' && req.method === 'POST') {

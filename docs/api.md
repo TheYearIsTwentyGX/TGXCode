@@ -662,7 +662,10 @@ object until August 2026, which silently kept only the newest.
 
 ### `GET /api/sessions/:id[?tail=N | ?turns=K]`
 
-`{ summary, events: [...], offset, runtime, capabilities, runner, suggestions, prefs }`.
+`{ summary, events: [...], offset, runtime, capabilities, runner, suggestions, prefs, budget }`.
+
+`budget` is `BudgetStatus` or null: what this session may spend, if it has a cap
+(§*Budgets*). `spent` here comes from the last spend reading, which may be a turn old.
 
 `runtime` is a string and `capabilities` an object of booleans — see
 §*`runtime` and `capabilities`* just below. **Both are present whether or not a
@@ -2304,7 +2307,7 @@ saying anywhere. The bridge reads them for the log's `loud`, for push and for th
 | Key | Type | Default | |
 |---|---|---|---|
 | `turnFinished` | `"never"` \| `"background"` \| `"always"` | `"background"` | a turn finishing. `background`: past 30 seconds, and never for the session in front of you. `always`: every turn, watched or not |
-| `failures` | bool | `true` | a failed turn, a send that never ran, a turn gone silent (`stalled`) |
+| `failures` | bool | `true` | a failed turn, a send that never ran, a turn gone silent (`stalled`), a session stopped by its budget (`budget`, §*Budgets*) |
 | `permissions` | bool | `true` | a tool permission, a plan, sudo, a secret. Off also means an unattended ask is not held for a push (§*Push*), since none will be sent |
 | `questions` | bool | `true` | a question (`AskUserQuestion`) |
 | `workerTurns` | `"notify"` \| `"orchestrator"` | `"notify"` | a live orchestrator worker's finished or failed turn. `orchestrator`: says nothing itself, because the `turn` item its orchestrator's inbox already gets is the notification. Its asks are unaffected |
@@ -3875,7 +3878,8 @@ leave it out.
 
 `type` is one of `permission`, `plan`, `question`, `finished`, `failed`, `stalled`, `agent-done`,
 `peer-message`, `handoff`, `schedule-findings`, `schedule-failed`, `schedule-missed`,
-`later-failed`, `later-missed`.
+`later-failed`, `later-missed`, `budget` (a session passed its budget and was stopped,
+§*Budgets*; in the `failures` category, so loud unless that or its project is muted). Treat an unknown `type` as a plain row.
 `summary` is clipped to 200 characters and `detail` to 400.
 
 **`sessionId` may be `null`, and it is on two of the three schedule types.** Every row
@@ -4681,8 +4685,10 @@ the frozen history; one with none left is a `404`.
 ```
 { basis: "api-equivalent" | "tokens", pricingAsOf: string, sessionId: string,
   totals: Totals, firstDay: "YYYY-MM-DD"|null, lastDay: "YYYY-MM-DD"|null,
-  models: [ { model: string, ...Totals } ] }
+  models: [ { model: string, ...Totals } ], budget: BudgetStatus | null }
 ```
+
+`budget` is the session's cap, if it has one (§*Budgets*).
 
 **`basis: "tokens"` is a Codex session**: `costUsd` is `0` everywhere because nothing
 was priced. Show the token count and no dollar figure. `pricingAsOf` is still sent and
@@ -5017,14 +5023,15 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
-| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit` — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
+| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
 | `claude-version` | **the whole `GET /api/claude-version` payload**, so there is nothing to refetch. Ungated, no `sessionId`. Sent when the summary moved: the hourly registry check found a newer version, an update finished, or a process started or ended on a version that changes `staleSessions`. Debounced by about a second |
 | `codex-version` | **the whole `GET /api/codex-version` payload**. Ungated, no `sessionId`. Sent when it moved, like `claude-version` |
 | `quota` | **the whole `GET /api/quota` payload** (`runtimes.codex` included, which moves on its own readings), so there is nothing to refetch. Ungated, like `drafts-changed`. Fires only when a reading actually moved — the CLI sends an identical `rate_limit_event` on every turn and those are dropped rather than pushed. Note it carries **no `sessionId`**: quota is account-wide, and which session happened to observe it says nothing. A window that has been near a limit for an hour will therefore push nothing at all, which is why `usedPercentAt` matters more than the arrival time of this event |
 | `orchestrator` | **the whole `GET /api/sessions/:id/orchestrator` payload** for one orchestrator (see §*Orchestrators*), so there is nothing to refetch. Sent on any change to it — an item filed, read or settled, a worker started, closed or queued, a worker's `state` or `pending` changing, a worker's PR changing status in the bridge's PR cache, settings, the summary or a decision answered, a pause or a resume — **debounced by about 250 ms**, so a burst is one event carrying the end state. Followed by one `sessions-changed` for the whole burst, which is where the rail counts come from. `enabled: false` means the role was just turned off |
 | `standing-changed` | `{sessionId, standing}` — `standing` is `{text, source, at}` exactly as on the session summary (`text` a string, `source` `"model"` or `"extract"`, `at` epoch ms), or null. Patch that row's `standing`; there is nothing to refetch. Fires about fifteen seconds after a `turn-complete`, and only when the line was actually rewritten — a turn whose reply was already summarised sends nothing |
 | `turn-complete` | `{sessionId, isError, detail, retries, costUsd, durationMs, numTurns, stopReason, usageLimit, notify, routed}` — the runner's `lastResult` with the session id on it, plus the level (§*Notification levels*) and `routed` (`"orchestrator"` or null). `detail` is null unless `isError`. `usageLimit` as in `lastResult` (§*`runner-status`*) |
-| `session-spend` | `{sessionId, totals, basis}` — `totals` is the `Totals` object of `GET /api/analytics/sessions/:id` and `basis` its `basis`, `"api-equivalent"` or `"tokens"` (a Codex session: show no dollar figure): that session's all-time spend. Sent to every client shortly after a `turn-complete`, once the transcript has been re-read. Replace the header figure with it. Only for turns this bridge ran: a session in a terminal sends nothing, so re-fetch on open |
+| `session-budget` | `{sessionId, budget: BudgetStatus \| null}` — a session's budget was set, changed or cleared (§*Budgets*). Replace the header's budget with it |
+| `session-spend` | `{sessionId, totals, basis, budget: BudgetStatus \| null}` — `budget` is the session's cap, if any (§*Budgets*). The rest: `totals` is the `Totals` object of `GET /api/analytics/sessions/:id` and `basis` its `basis`, `"api-equivalent"` or `"tokens"` (a Codex session: show no dollar figure): that session's all-time spend. Sent to every client shortly after a `turn-complete`, once the transcript has been re-read. Replace the header figure with it. Only for turns this bridge ran: a session in a terminal sends nothing, so re-fetch on open |
 | `send-failed` | `{sessionId, kind, message, unsent: [text], notify}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
 | `session-forked` | `{from, to}` — follow the new id |
 | `slash-commands` | `{cwd, at}` — that directory's slash commands changed; drop what you cached |
@@ -5154,8 +5161,9 @@ string}`: attempt *i* is made at `.claude/worktrees/<name>-<i>` on a new branch
 `worktree-<name>-<i>`. `base` (default `HEAD`) is resolved to **one commit** before
 anything is made, and every attempt branches from that commit. Each attempt's runtime,
 model and effort come from its entry, and the top-level `runtime`, `model`, `effort`
-are ignored. `prompt`, `attachments`, `title`, `permissionMode`, `setup`, `test` and
-`fromDraft` apply to every attempt. With `title` (or else the prompt's first line) as
+are ignored. `prompt`, `attachments`, `title`, `permissionMode`, `setup`, `test`,
+`fromDraft` and **`budget`** (§*Budgets*; refused `400` before anything is made when an
+attempt's runtime has no key in it) apply to every attempt. With `title` (or else the prompt's first line) as
 the group's `name`, each session is named `"<name> · <label>"`.
 
 → `200 {groupId: string, name: string, base: string /* commit sha */, sessionId: string
@@ -5985,8 +5993,13 @@ notice.
 ### `POST /api/schedules`
 
 `{cwd, prompt, cron | at, once?, gate?, trigger?, title?, model?, effort?, permissionMode?, runtime?,
-test?, enabled?, seed?, fromDraft?, from?}` → `{schedule}`, the row as `GET /api/schedules`
+test?, enabled?, seed?, fromDraft?, from?, budget?}` → `{schedule}`, the row as `GET /api/schedules`
 returns it.
+
+**`budget`** (`{usd?, tokens?}` or null) caps what each run may spend: `usd` for a
+Claude row, API-equivalent, and `tokens` for a Codex row. A budget with no key for the
+row's runtime is `400`, here and on `PATCH`, where it is checked against the runtime the
+row will have after the edit. See §*Budgets*.
 
 **`trigger`** is the object `GET /api/schedules` documents; absent is `{kind: "cron"}`.
 With a `pr` or `api` trigger, `cron` and `at` must be left out (`400` if sent — a
@@ -7586,6 +7599,7 @@ event:
               orchestratorModel: string|null, orchestratorEffort: string|null,
               workerModel: "choose" | string, workerEffort: "choose" | string,
               workerDefaultModel: string|null, workerDefaultEffort: string|null,
+              workerBudget: { usd?: number, tokens?: integer } | null,   // §Budgets
               usageStop: { enabled: boolean, percent: number (1–100),
                            window: "five_hour"|"seven_day"|"seven_day_opus"|"seven_day_sonnet"|"all",
                            limits: { five_hour, seven_day, seven_day_opus, seven_day_sonnet:
@@ -8112,7 +8126,9 @@ such as `"Codex 30-day"`, and `runtimes`, which says whose they are — as in th
 
 All `POST`, all refused remotely, all with the orchestrator's id in the path:
 `spawn` `{prompt, title?, cwd?, worktree?: boolean|string, permissionMode?, model?,
-effort?, task?, runtime?: "claude"|"codex"}` → `{queued: false, sessionId, title, cwd, worktree}` (`worktree` is
+effort?, task?, runtime?: "claude"|"codex", budget?: {usd?, tokens?}}` (`budget` is
+capped by `settings.workerBudget`, the lower applying; one with no key for the worker's
+runtime is `400`; §*Budgets*) → `{queued: false, sessionId, title, cwd, worktree}` (`worktree` is
 `{path, branch, prep: {ports: {base, count}|null, copied: number, setup: string|null}}` or null — `setup` the
 step's `state`, run only if approved, the worker's first message waiting for it) or `{queued: true, id,
 position, running, maxRunning}`, either with **`runtime`** when the worker runs on Codex
@@ -8603,7 +8619,7 @@ and plain `application/json` when it did not:
 { v: 1,
   kind: "ask" | "failed" | "finished" | "decision" | "pr" | "test" | string,
   event: "permission" | "plan" | "question" | "failed" | "stalled" | "finished"
-         | "decision" | "pr-wake" | "autopilot-stopped" | "test" | string,
+         | "decision" | "pr-wake" | "autopilot-stopped" | "budget" | "test" | string,
   sessionId: string | null,           // null only for a test
   requestId: string | null,           // an ask's, for POST /api/sessions/:id/permission
   title: string,                      // a fixed headline, below
@@ -8621,7 +8637,8 @@ The headline is fixed per `event`, ASCII, and says nothing about the session:
 `Approval waiting`, `A plan to approve`, `A question for you`, `A turn failed`,
 `A turn may be stuck`, `A turn finished`, `A decision is needed`,
 `A PR needs attention` (`pr-wake`), `Auto-fix stopped on a PR` (`autopilot-stopped`),
-`TGXCode test notification`. A `pr` push's `sessionId` is the session autopilot woke;
+`A budget was spent` (`budget`, sent as `kind: "failed"` and gated by the `failed`
+setting), `TGXCode test notification`. A `pr` push's `sessionId` is the session autopilot woke;
 at `full` its summary is the PR key and the reasons (`owner/repo#12: checks failed`).
 
 | `content` | adds |
@@ -9515,6 +9532,83 @@ flags route's `worktree`. `sessions-changed` and `attempts-changed` follow.
 - **Remote callers** may keep one, which only archives. With `removeWorktrees: true`
   they get `403 {error: "worktrees can only be removed at the machine they live on",
   remote: true}`, refused before anything is decided.
+
+## Budgets
+
+A **budget** caps what one session may spend before the bridge stops it. It is for
+work nobody is watching: a schedule's runs, an orchestrator's workers, attempts. Any
+session can be given one.
+
+```
+Budget       = { usd?: number, tokens?: integer }       // at least one; usd > 0 and ≤ 10000,
+                                                         // rounded to cents; tokens > 0
+BudgetStatus = { limit: {usd: number} | {tokens: integer},
+                 spent: number | null,      // against the limit, in its unit, net of
+                                            // what the session had spent before it was set;
+                                            // null when no spend figure was at hand
+                 trippedAt: number | null,  // epoch ms it was passed, until changed
+                 basis: "api-equivalent" | "tokens",
+                 source: { kind: "schedule" | "worker" | "attempt" | "session",
+                           id?: string, title?: string|null, orchId?: string } | null,
+                 hint?: string }            // usd only: "API-equivalent: on a Claude plan …"
+```
+
+- **The unit depends on the runtime.** A Claude session is measured in **`usd`, API-
+  equivalent**: its tokens at API list prices, the `costUsd` of
+  `GET /api/analytics/sessions/:id`. **On a subscription this is an estimate, not a
+  charge**, and the bridge cannot tell which plan you are on, so a client showing a
+  dollar budget must say so. `hint` is a sentence that does. A Codex session is
+  measured in **`tokens`**, because Codex is never priced. A `Budget` may carry both
+  keys; the one matching the session's runtime applies. A budget with no key for the
+  runtime is refused `400` wherever it is set.
+- **Not a quota percentage.** The five-hour and weekly windows are account-wide, so
+  one session's share of them cannot be measured. The account-wide brake is the
+  orchestrator's `usageStop`.
+- **When it is checked.** At every turn's end, when the spend is re-read for
+  `session-spend`, and during a turn, at most every 30 seconds, while the session's
+  `runner-status` says `busy`. A session with no budget is never checked.
+- **What passing it does.** A busy turn is **soft-stopped**, the interrupt
+  `POST /api/sessions/:id/stop` sends; queued messages are handed back, as `send-failed`,
+  as Stop does. The bridge then files **one** notification row of type `budget`, loud unless
+  the notification settings silence failures or its project
+  (`summary`: `Worker "X" hit its $5.00 API-equivalent budget, so it was stopped.`, or `…, so its next turn will be stopped.` when the turn that passed it had already ended), which
+  pushes as `kind: "failed"`, `event: "budget"`. It also broadcasts a `notice` with
+  `kind: "budget_stopped"`, `level: "warn"`. For a worker it files a `note` in its
+  orchestrator's inbox.
+- **Held, not restarted.** While `trippedAt` is set the session's **send queue is held**:
+  a message sent to it (yours, an orchestrator's, a later delivery) is accepted and
+  stays in `runner.queue`, and no turn starts. The first held send in a minute
+  broadcasts a `notice` with `kind: "budget_held"`. Raising or clearing the budget
+  re-arms it and sends what was held.
+- **During a turn** the check waits until the turn is 5 seconds old. An interrupt that
+  reaches the CLI before it has taken the turn's message can wedge the turn.
+- **Stored** in `budgets.json` in the state directory, shared by the bridges on the
+  machine. Only the bridge running a session acts on it.
+
+Where budgets come from:
+
+| Where | Field | Notes |
+|---|---|---|
+| `POST /api/schedules`, `PATCH /api/schedules/:id` | `budget: Budget \| null` | Applied to each run as it starts. Must fit the row's runtime after the edit (`400`). On the row as `budget: Budget \| null` |
+| `POST /api/sessions` with `attempts` | `budget?: Budget` | Applied to each attempt; a group mixing runtimes needs both keys |
+| orchestrator settings (`PUT /api/sessions/:id/orchestrator`) | `settings.workerBudget: Budget \| null` | Every worker's cap |
+| `POST /api/sessions/:id/orchestrator/spawn`, the `spawn_worker` tool | `budget?: Budget` | **Can only tighten** `workerBudget`: the lower of the two applies, key by key |
+| the `schedule_session` tool | `budgetUsd?: number` | Becomes `budget: {usd}` |
+| any session | `PUT /api/sessions/:id/budget` | Below |
+
+### `PUT /api/sessions/:id/budget`
+
+`{budget: Budget | null}` → `200 {sessionId, budget: BudgetStatus | null}`. Sets, changes
+or clears (`null`) the session's budget, and re-arms one that tripped, sending anything
+its queue held. A new budget
+counts only what is spent **from now**: the session's current spend becomes its
+baseline. A changed one keeps the baseline it had, so raising `$5` to `$10` means `$10`
+in all. `400` for a malformed budget, one with no key for the session's runtime, or a
+body without `budget`; `404` for an unknown session. **Allowed remotely**, as `send` and
+`stop` are. Broadcasts `session-budget`.
+
+A session's budget is also on `GET /api/sessions/:id`, `GET /api/analytics/sessions/:id`
+and `session-spend`, as `budget: BudgetStatus | null`.
 
 ## The worktree janitor
 

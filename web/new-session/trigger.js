@@ -440,6 +440,18 @@ function schedDialogValues() {
     body.title = newDialogName();
     // Which CLI each run starts on; always sent, so an edit can switch it back.
     body.runtime = newDialogRuntimeAlways();
+    // Always sent, so emptying the box clears it on an edit.
+    const raw = dom.newBudget.value.replace(/[$,\s]/g, '');
+    if (raw) {
+        const n = Number(raw);
+        if (!(n > 0)) {
+            toast('The budget is a number above 0, or empty for no limit.', 'warn');
+            return null;
+        }
+        body.budget = body.runtime === 'codex' ? { tokens: Math.round(n) } : { usd: n };
+    } else {
+        body.budget = null;
+    }
 
     // An event trigger has no clock and no gate; the bridge stores its own
     // sentinel cron (bridge/schedule-triggers.js), so neither is sent.
@@ -521,6 +533,16 @@ export function describeCronSoon() {
  * `drSave` for the other store, and a PATCH when the dialog was opened on an
  * existing row so editing one twice does not leave two.
  */
+/** The budget row's unit and note follow the runtime: dollars for Claude, tokens for Codex. */
+export function paintBudget() {
+    const codex = newDialogRuntimeAlways() === 'codex';
+    dom.newBudgetUnit.textContent = codex ? 'tokens' : '$';
+    dom.newBudgetNote.textContent = codex
+        ? 'Tokens, as Codex counts them. Past this the run is stopped and you are notified. Empty for no limit.'
+        : 'API-equivalent dollars: the tokens the run uses at API list prices. On a Claude plan this is an '
+            + 'estimate, not a charge. Past it the run is stopped and you are notified. Empty for no limit.';
+}
+
 export async function schedSave() {
     const body = schedDialogValues();
     if (!body) return;

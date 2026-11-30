@@ -17,8 +17,10 @@ const { rollup } = require('../spend-index');
 // Handed over by server.js — see the note above ROUTES there.
 let index = null;
 let spend = null;
+let budgets = null;
 
 function init(deps) {
+    budgets = deps.budgets || null;
     ({ index, spend } = deps);
 }
 
@@ -51,7 +53,9 @@ async function handle(req, res, url, pathname, seg) {
         if (!out) return send(res, 404, { error: 'no such session' });
         // `tokens` is a Codex session: counted, never priced.
         const { priced, ...totals } = out;
-        return send(res, 200, { basis: priced ? BASIS : 'tokens', pricingAsOf: PRICING_AS_OF, ...totals });
+        // Its budget, if it has one (bridge/budget.js), for the header beside the figure.
+        const budget = budgets ? budgets.status(id, out) : null;
+        return send(res, 200, { basis: priced ? BASIS : 'tokens', pricingAsOf: PRICING_AS_OF, ...totals, budget });
     }
 
     return NEXT;
