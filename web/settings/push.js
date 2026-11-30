@@ -42,8 +42,9 @@ const ROWS = [
     { key: 'finished', type: 'bool', label: 'A turn finishes',
         note: 'Only one that ran for more than 30 seconds, the same rule as the desktop notification.' },
     { key: 'decisions', type: 'bool', label: 'An orchestrator puts a decision to you' },
-    { key: 'other', type: 'bool', label: 'Anything else that pushes',
-        note: 'Kinds added by other features later.' },
+    { key: 'other', type: 'bool', label: 'A pull request needs attention, and anything else',
+        note: 'PR autopilot waking a session (checks failed, a review, a conflict) or giving up '
+            + 'after its last attempt, and kinds other features add later.' },
     { type: 'heading', label: 'Asks with nobody watching',
         note: 'With no window open and no phone polling, an ask used to be denied at once. Held, it '
             + 'waits for a push to bring you, and is denied with the same message if nobody answers.' },

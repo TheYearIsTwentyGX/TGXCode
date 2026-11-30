@@ -60,10 +60,11 @@
 // about the user's own work twice, or about a probe at all, by accident.
 //
 // **For other modules: `push.notify({kind, sessionId, title?, summary?, key?})`.**
-// The server routes notification rows here (`fromRow`) and an orchestrator's new
-// decisions. A module with something new worth a push — the PR autopilot's
-// merges and failures, say — calls `notify` with a kind of its own; any kind
-// this file does not know is gated by `push.other`. `key` de-duplicates.
+// The server routes notification rows here (`fromRow`), an orchestrator's new
+// decisions, and PR autopilot's wakes (kind `pr`). A module with something new
+// worth a push calls `notify` with a kind of its own; any kind this file does
+// not gate by name — `pr` included — is gated by `push.other`. `key`
+// de-duplicates.
 
 const crypto = require('crypto');
 const dns = require('dns');
@@ -99,7 +100,7 @@ const KIND_GATE = { ask: 'asks', failed: 'failed', finished: 'finished', decisio
 // What a notification row (bridge/notifications.js) becomes. Rows of types not
 // here — a peer message, a handoff, a subagent finishing — are not pushed.
 const ROW_KIND = { permission: 'ask', plan: 'ask', question: 'ask',
-    failed: 'failed', stalled: 'failed', finished: 'finished' };
+    failed: 'failed', stalled: 'failed', finished: 'finished', 'autopilot-stopped': 'pr' };
 
 // Fixed, ASCII, and all minimal content says. ASCII because ntfy reads the
 // title from a header and Node refuses a header it cannot write as latin1.
@@ -111,6 +112,8 @@ const HEADLINE = {
     stalled: 'A turn may be stuck',
     finished: 'A turn finished',
     decision: 'A decision is needed',
+    'pr-wake': 'A PR needs attention',
+    'autopilot-stopped': 'Auto-fix stopped on a PR',
     test: 'TGXCode test notification',
 };
 

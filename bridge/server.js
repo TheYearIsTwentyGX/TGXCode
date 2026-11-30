@@ -739,6 +739,10 @@ prAutopilot.init({
         `[tgxcode] autopilot delivery failed: ${err.message}`)),
     laterChanged: () => broadcast('later-changed', laterPayload()),
     notify: (entry) => filed(notifications.record(entry)),
+    // A PR that needs attention, to the phone — bridge/push.js, kind `pr`.
+    onWake: (w) => push.notify({ kind: 'pr', event: 'pr-wake', sessionId: w.sessionId,
+        summary: `${w.key}: ${w.reasons.map(r => r.replace(/-/g, ' ')).join(', ')}`,
+        key: `autopilot:${w.laterId}` }),
 });
 
 /**

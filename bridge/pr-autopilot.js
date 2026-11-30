@@ -256,6 +256,10 @@ let sessionCwd = (s) => (s && s.cwd) || null;
 let kickLater = () => {};
 let laterChanged = () => {};
 let notify = () => {};
+// Told of each wake as it is queued, with the `autopilot-wake` payload. The
+// server points it at bridge/push.js, so a PR that needs attention reaches the
+// phone. Nothing else listens.
+let onWake = () => {};
 let isDev = cfg.IS_DEV;
 let onDev = process.env.TGXCODE_AUTOPILOT_ON_DEV === '1';
 
@@ -265,6 +269,7 @@ function init(deps) {
     if (deps.kickLater) kickLater = deps.kickLater;
     if (deps.laterChanged) laterChanged = deps.laterChanged;
     if (deps.notify) notify = deps.notify;
+    if (deps.onWake) onWake = deps.onWake;
     if (typeof deps.isDev === 'boolean') isDev = deps.isDev;
     if (typeof deps.onDev === 'boolean') onDev = deps.onDev;
     store = deps.store || new AutopilotStore();
@@ -676,10 +681,12 @@ async function evaluate(e) {
         seen: remember(ids),
         lastWake: { at, reasons, attempt },
     });
-    broadcast('autopilot-wake', {
+    const wake = {
         sessionId: e.sessionId, repo: e.repo, number: e.number, key: e.key,
         reasons, attempt, maxAttempts: e.maxAttempts, at, laterId: row.id,
-    });
+    };
+    broadcast('autopilot-wake', wake);
+    try { onWake(wake); } catch { /* a listener's problem, not the wake's */ }
     laterChanged();
     kickLater();
     return true;

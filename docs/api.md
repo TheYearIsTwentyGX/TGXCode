@@ -2455,7 +2455,7 @@ by the bridge**, read on every event (a save needs no restart):
 | `content` | **`"minimal"` \| `"titles"` \| `"full"`**, default `"minimal"` | How much a push carries. |
 | `holdWhen` | **`"endpoint"` \| `"always"` \| `"never"`**, default `"endpoint"` | When an unattended ask is held rather than denied at once. `"never"` is the behaviour before push. |
 | `holdMinutes` | **integer 1–120**, default `10` | The hold; an ask's `holdUntil`. |
-| `asks`, `failed`, `finished`, `decisions`, `other` | **boolean**, default `true` | Which kinds are pushed. `failed` covers a stalled turn too; `other` is any kind a later feature pushes. |
+| `asks`, `failed`, `finished`, `decisions`, `other` | **boolean**, default `true` | Which kinds are pushed. `failed` covers a stalled turn too; `other` covers `pr` (PR autopilot's wakes and its giving up) and any kind a later feature pushes. |
 
 `reviews` is which skills count as code reviews — what `GET /api/sessions/:id/reviews`
 picks out of a transcript. **A project may set it** (a repository that ships its own
@@ -7986,8 +7986,9 @@ until an endpoint is registered. No Firebase. Two kinds of endpoint:
 
 **What is pushed:** a notification row (`GET /api/notifications`) that is `loud` —
 every ask (`permission`, `plan`, `question`), a `failed` or `stalled` turn, a
-`finished` turn only past 30 seconds — and a decision an orchestrator's brief newly
-puts to you. Not: peer messages, handoffs, subagents finishing, an ask from a worker
+`finished` turn only past 30 seconds, and PR autopilot giving up (`autopilot-stopped`)
+— plus a decision an orchestrator's brief newly puts to you, and each wake PR
+autopilot queues (`autopilot-wake`). Not: peer messages, handoffs, subagents finishing, an ask from a worker
 its orchestrator answers, or anything about a test session. Each kind can be switched
 off (`push.asks`, `push.failed`, `push.finished`, `push.decisions`, `push.other` in
 `GET /api/prefs`). One push per ask; at most 20 a minute per endpoint.
@@ -8000,7 +8001,7 @@ off (`push.asks`, `push.failed`, `push.finished`, `push.decisions`, `push.other`
 | `content` | `"minimal"` \| `"titles"` \| `"full"`, default `"minimal"` | how much a push says; see the payload below |
 | `holdWhen` | `"endpoint"` \| `"always"` \| `"never"`, default `"endpoint"` | when an ask with nobody attached is held rather than denied at once: while an endpoint is registered (and asks are pushed), always, or never (the behaviour before push) |
 | `holdMinutes` | integer 1–120, default 10 | how long it is held; the ask's `holdUntil` |
-| `asks`, `failed`, `finished`, `decisions`, `other` | bool, default true | which kinds are pushed |
+| `asks`, `failed`, `finished`, `decisions`, `other` | bool, default true | which kinds are pushed. `other` covers `pr` (PR autopilot) and any kind added later |
 
 ### `GET /api/push`
 
@@ -8074,9 +8075,9 @@ and plain `application/json` when it did not:
 
 ```
 { v: 1,
-  kind: "ask" | "failed" | "finished" | "decision" | "test" | string,
+  kind: "ask" | "failed" | "finished" | "decision" | "pr" | "test" | string,
   event: "permission" | "plan" | "question" | "failed" | "stalled" | "finished"
-         | "decision" | "test" | string,
+         | "decision" | "pr-wake" | "autopilot-stopped" | "test" | string,
   sessionId: string | null,           // null only for a test
   requestId: string | null,           // an ask's, for POST /api/sessions/:id/permission
   title: string,                      // a fixed headline, below
@@ -8093,7 +8094,9 @@ other features add their own (a pull request's, for one).
 The headline is fixed per `event`, ASCII, and says nothing about the session:
 `Approval waiting`, `A plan to approve`, `A question for you`, `A turn failed`,
 `A turn may be stuck`, `A turn finished`, `A decision is needed`,
-`TGXCode test notification`.
+`A PR needs attention` (`pr-wake`), `Auto-fix stopped on a PR` (`autopilot-stopped`),
+`TGXCode test notification`. A `pr` push's `sessionId` is the session autopilot woke;
+at `full` its summary is the PR key and the reasons (`owner/repo#12: checks failed`).
 
 | `content` | adds |
 |---|---|

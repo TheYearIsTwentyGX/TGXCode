@@ -267,21 +267,31 @@ function make(name = 'p.json') {
         settings.failed = false;
         assert.strictEqual(p.fromRow({ id: 'x6', type: 'failed', loud: true, sessionId: 's1' }), false, 'kind switched off');
         settings.failed = true;
-        assert.strictEqual(p.notify({ kind: 'pr-merged', sessionId: 's1', key: 'pr:1' }), true, 'a new kind is "other"');
+        assert.strictEqual(p.notify({ kind: 'pr', event: 'pr-wake', sessionId: 's1', key: 'pr:1' }), true,
+            'a PR wake is "other"');
+        assert.strictEqual(p.message({ kind: 'pr', event: 'pr-wake', sessionId: 's1', summary: 'a/b#7: checks failed' },
+            'minimal').title, 'A PR needs attention');
+        assert.strictEqual(p.message({ kind: 'pr', event: 'pr-wake', sessionId: 's1', summary: 'a/b#7: checks failed' },
+            'minimal').body, null, 'and minimal does not name the PR');
         settings.other = false;
-        assert.strictEqual(p.notify({ kind: 'pr-merged', sessionId: 's1', key: 'pr:2' }), false);
+        assert.strictEqual(p.notify({ kind: 'pr', sessionId: 's1', key: 'pr:2' }), false);
+        assert.strictEqual(p.fromRow({ id: 'x7', type: 'autopilot-stopped', loud: true, sessionId: 's1' }), false,
+            'autopilot giving up is "other" too');
+        settings.other = true;
+        assert.strictEqual(p.fromRow({ id: 'x8', type: 'autopilot-stopped', loud: true, sessionId: 's1' }), true);
+        settings.other = false;
         settings.other = true;
         delegated.add('w1');
         assert.strictEqual(p.notify({ kind: 'ask', sessionId: 'w1', key: 'ask:w' }), false, 'a worker’s ask is its orchestrator’s');
         test.add('t1');
         assert.strictEqual(p.notify({ kind: 'ask', sessionId: 't1', key: 'ask:t' }), false, 'a test session is quiet');
-        await until(() => got.length === 3, 2000, 'the pushes');
+        await until(() => got.length === 4, 2000, 'the pushes');
         ok('only loud rows of enabled kinds, once per ask, never a worker’s ask or a test session');
 
         got.length = 0;
         let sent = 0;
         for (let i = 0; i < 30; i++) if (p.notify({ kind: 'finished', sessionId: 's1', key: `burst${i}` })) sent++;
-        assert.strictEqual(sent, push.PER_MINUTE - 3, 'capped a minute, counting the three sent above');
+        assert.strictEqual(sent, push.PER_MINUTE - 4, 'capped a minute, counting the four sent above');
         clock += 61_000;
         assert.strictEqual(p.notify({ kind: 'finished', sessionId: 's1', key: 'after' }), true, 'and free a minute on');
         await until(() => got.length === sent + 1, 3000, 'the burst');

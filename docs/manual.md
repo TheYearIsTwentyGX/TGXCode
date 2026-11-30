@@ -1895,8 +1895,9 @@ worse than none.
 
 **What gets pushed** is what the Notifications rules already count as worth
 interrupting you for: an ask, a failed or stuck turn, a turn that ran past 30
-seconds, and a decision an orchestrator's brief puts to you. Each can be switched
-off. A worker's asks are not pushed: its orchestrator answers them. Test sessions
+seconds, a decision an orchestrator's brief puts to you, and a pull request PR
+autopilot wakes a session for (checks failed, a review, a conflict) or gives up on.
+Each can be switched off. A worker's asks are not pushed: its orchestrator answers them. Test sessions
 are not pushed either.
 
 **What a push says** defaults to **Minimal**: "Approval waiting" and which session,
