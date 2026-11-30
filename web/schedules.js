@@ -85,6 +85,14 @@ export function applySched(data) {
     state.sched.error = null;
     paintSchedBadge();
     if (schedVisible()) renderSched();
+    // A push is how a delivery arriving shows up, so an open Deliveries list
+    // asks again. Only the open ones: the list is its own route on purpose.
+    if (schedVisible()) {
+        for (const id of state.sched.deliveries.keys()) {
+            if (state.sched.rows.some(r => r.id === id)) loadDeliveries(id);
+            else state.sched.deliveries.delete(id);
+        }
+    }
 }
 
 export async function loadSched() {
@@ -372,6 +380,8 @@ function schedLast(s) {
  * will run again when you press Resume.
  */
 function schedNext(s) {
+    // An event trigger has no next time to name; `nextRunAt` is null on purpose.
+    if (isEventRow(s)) return s.enabled ? 'waiting for an event' : 'paused';
     if (s.spent) {
         return s.once ? 'no further runs — it ran its one slot'
             : 'never — the expression matches no real date';
@@ -385,6 +395,101 @@ function schedNext(s) {
         ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', ...hourOpts() })
         : d.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', ...hourOpts() });
     return `next ${when}`;
+}
+
+/** Does something other than a clock start it? See bridge/schedule-triggers.js. */
+const isEventRow = (s) => !!(s.trigger && s.trigger.kind && s.trigger.kind !== 'cron');
+
+// ── deliveries ───────────────────────────────────────────────────────────
+//
+// What reached an event-triggered schedule, fired or not, and why. Fetched from
+// `GET /api/schedules/:id/deliveries` only while a card has it open, and fetched
+// again on each push: `schedules-changed` carries `lastDelivery` and no more.
+// The state lives in `state.sched.deliveries`, keyed by schedule id, so a push
+// re-rendering the card keeps the list open.
+
+export async function loadDeliveries(id) {
+    const held = state.sched.deliveries.get(id) || { list: null, error: null };
+    state.sched.deliveries.set(id, { ...held, loading: true });
+    try {
+        const r = await get(`/api/schedules/${id}/deliveries`);
+        if (!state.sched.deliveries.has(id)) return;   // closed meanwhile
+        state.sched.deliveries.set(id, { list: r.deliveries || [], error: null, loading: false });
+    } catch (err) {
+        if (!state.sched.deliveries.has(id)) return;
+        state.sched.deliveries.set(id, { list: held.list, error: err.message, loading: false });
+    }
+    if (schedVisible()) renderSched();
+}
+
+function toggleDeliveries(id) {
+    if (state.sched.deliveries.has(id)) {
+        state.sched.deliveries.delete(id);
+        renderSched();
+    } else {
+        state.sched.deliveries.set(id, { list: null, error: null, loading: true });
+        renderSched();
+        loadDeliveries(id);
+    }
+}
+
+const EVENT_LABEL = {
+    opened: 'opened', ready_for_review: 'marked ready', merged: 'merged',
+    labeled: 'labelled', review_requested: 'review requested', api: 'API call',
+};
+
+/** What arrived, in a few words. Untrusted text, but htm escapes it. */
+function deliveryWhat(d) {
+    const sub = d.subject || {};
+    if (d.source === 'api') {
+        return sub.text ? `API call — “${clip(sub.text.replace(/\s+/g, ' '), 80)}”` : 'API call';
+    }
+    let what = `#${sub.number} ${EVENT_LABEL[d.event] || d.event}`;
+    if (d.event === 'labeled' && sub.label) what += ` ${sub.label}`;
+    if (d.event === 'review_requested' && sub.reviewer) what += ` (${sub.reviewer})`;
+    return what;
+}
+
+const DELIVERY_WHY = {
+    filtered: 'filtered out', disabled: 'paused', stale: 'found too late', expired: 'waited too long',
+    interrupted: 'interrupted', 'rate-limited': 'too many starting', error: 'could not start',
+};
+
+/** The outcome: fired, or why not. */
+function deliveryOutcome(d) {
+    if (d.status === 'fired') return { cls: 'is-ok', text: 'fired' };
+    if (d.status === 'pending' || d.status === 'starting') return { cls: 'is-quiet', text: 'waiting to start' };
+    const why = DELIVERY_WHY[d.reason] || d.reason || d.status;
+    return { cls: d.status === 'failed' ? 'is-bad' : 'is-quiet', text: why };
+}
+
+function Deliveries({ s }) {
+    const held = state.sched.deliveries.get(s.id);
+    if (!held) return null;
+    if (held.error && !held.list) return html`<p class="sched-dl-note is-bad">${held.error}</p>`;
+    if (!held.list) return html`<p class="sched-dl-note">Loading…</p>`;
+    if (!held.list.length) {
+        return html`<p class="sched-dl-note">Nothing has arrived yet. ${s.trigger.kind === 'api'
+            ? 'Call POST /api/schedules/' + s.id + '/fire with the bridge token.'
+            : 'Pull requests are noticed within 20 seconds to 20 minutes.'}</p>`;
+    }
+    return html`<ol class="sched-dl">
+        ${held.list.slice(0, 30).map((d) => {
+            const out = deliveryOutcome(d);
+            const when = agoWords(new Date(d.at).toISOString());
+            return html`<li key=${d.id} class="sched-dl-row">
+                <span class="sched-dl-when" title=${new Date(d.at).toLocaleString()}>${when}</span>
+                <span class="sched-dl-what" title=${d.subject && d.subject.title ? d.subject.title : ''}
+                    >${deliveryWhat(d)}</span>
+                <span class=${`sched-dl-out ${out.cls}`} title=${d.detail || ''}>${out.text}</span>
+                ${d.detail && d.status !== 'fired'
+                    ? html`<span class="sched-dl-detail">${d.detail}</span>` : null}
+                ${d.sessionId ? html`<button class="sched-open" type="button"
+                    title="Open the session this event started"
+                    onClick=${() => { showSched(false); openSession(d.sessionId); }}>Open</button>` : null}
+            </li>`;
+        })}
+    </ol>`;
 }
 
 // A function rather than one shared vnode: a vnode is a record of one place in
@@ -464,6 +569,7 @@ function SchedCard({ s }) {
                     title="Open the session the last run produced"
                     onClick=${() => { showSched(false); openSession(s.lastSessionId); }}>Open</button>` : null}</p>
             <p class="dr-prompt">${clipLines(s.prompt, 400)}</p>
+            ${isEventRow(s) ? html`<${Deliveries} s=${s} />` : null}
             <div class="tb-acts">
                 <button class="tb-btn primary" type="button"
                     title="Start a run now, whatever the clock says"
@@ -473,6 +579,11 @@ function SchedCard({ s }) {
                     title=${s.enabled ? 'Stop it firing, without deleting it' : 'Arm it again'}
                     onClick=${() => schedToggle(s)}>${s.enabled ? 'Pause' : 'Resume'}</button>
                 <button class="tb-btn" type="button" onClick=${() => schedEdit(s)}>Edit</button>
+                ${isEventRow(s) ? html`<button class="tb-btn" type="button"
+                    aria-expanded=${state.sched.deliveries.has(s.id) ? 'true' : 'false'}
+                    title="What has reached this schedule, whether it fired, and why not"
+                    onClick=${() => toggleDeliveries(s.id)}>${`Deliveries${
+                        s.lastDelivery ? ` · last ${deliveryOutcome(s.lastDelivery).text}` : ''}`}</button>` : null}
                 <button class="tb-btn quiet danger" type="button" title="Delete this schedule"
                     onClick=${() => schedDelete(s)}>Delete</button>
             </div>

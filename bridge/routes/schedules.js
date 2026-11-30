@@ -22,7 +22,11 @@ const {
 } = require('../schedule');
 const {
     SWEEP_MS, fireSchedule, scheduleFields, scheduleOut, schedulesPayload,
+    fireApi, mayFire, triggerStores,
 } = require('../scheduler');
+const {
+    NEVER_CRON, API_TEXT_MAX, EVENT_ID_MAX, isEventTrigger, deliveryOut,
+} = require('../schedule-triggers');
 const { draftsPayload } = require('./drafts');
 
 // Handed over by server.js — see the note above ROUTES there.
@@ -175,6 +179,10 @@ async function handle(req, res, url, pathname, seg, who) {
                         + 'some before adding another',
                 });
             }
+            // Beside the row, not on it — see bridge/schedule-triggers.js.
+            if (v.fields.trigger && isEventTrigger(v.fields.trigger)) {
+                triggerStores().triggers.set(row.id, v.fields.trigger);
+            }
 
             // **The draft this schedule was converted from, consumed here rather
             // than by the client.**
@@ -216,6 +224,26 @@ async function handle(req, res, url, pathname, seg, who) {
 
             const before = schedules.get(seg[2]);
             if (!before) return send(res, 404, { error: 'schedule not found' });
+
+            // The trigger the row will have after this edit, and the clock it
+            // needs. An event row keeps NEVER_CRON and cannot be given a clock
+            // without changing its trigger; a row going back to a clock must be
+            // given one, since the sentinel it carried is not a schedule.
+            const { triggers } = triggerStores();
+            const wasTrigger = triggers.get(before.id);
+            const nextTrigger = v.fields.trigger !== undefined ? v.fields.trigger : wasTrigger;
+            if (isEventTrigger(nextTrigger) && v.fields.trigger === undefined) {
+                if (v.fields.cron !== undefined || v.fields.gate) {
+                    return send(res, 400, {
+                        error: `this schedule has a ${nextTrigger.kind} trigger, so it has no clock `
+                            + 'or gate; set trigger {"kind": "cron"} with a cron to give it one',
+                    });
+                }
+            }
+            if (!isEventTrigger(nextTrigger) && isEventTrigger(wasTrigger)
+                && (v.fields.cron === undefined || v.fields.cron === NEVER_CRON)) {
+                return send(res, 400, { error: 'cron (or at) is required when the trigger is a clock' });
+            }
 
             // **The mode already on the row is refused too, not just one in the
             // body.** Checking only what was sent leaves a real hole here that
@@ -314,6 +342,14 @@ async function handle(req, res, url, pathname, seg, who) {
 
             const row = schedules.update(seg[2], v.fields);
             if (!row) return send(res, 404, { error: 'schedule not found' });
+            if (v.fields.trigger !== undefined) {
+                triggers.set(seg[2], v.fields.trigger);
+                // Back onto a clock: count from now. The cursor may be months
+                // old, and the new cron must not owe the slots in between.
+                if (!isEventTrigger(v.fields.trigger) && isEventTrigger(wasTrigger)) {
+                    schedules.resetCursor(seg[2]);
+                }
+            }
             if (marker) schedules.note(seg[2], { marker });
             if (reseeded) schedules.setReviewed(seg[2], reseeded);
             // A window belongs to the gate that opened it. Leaving one open across a
@@ -330,8 +366,74 @@ async function handle(req, res, url, pathname, seg, who) {
             if (!schedules.remove(seg[2])) {
                 return send(res, 404, { error: 'schedule not found' });
             }
+            triggerStores().triggers.forget(seg[2]);
+            triggerStores().deliveries.forget(seg[2]);
             broadcast('schedules-changed', schedulesPayload());
             return send(res, 200, { ok: true, id: seg[2] });
+        }
+
+        // Every trigger that reached it, newest first: fired, skipped, and why.
+        // Its own route rather than part of the list payload, which is pushed
+        // whole on every change and should not carry a hundred entries a row.
+        if (seg[2] && seg[3] === 'deliveries' && !seg[4] && req.method === 'GET') {
+            const row = schedules.get(seg[2]);
+            if (!row) return send(res, 404, { error: 'schedule not found' });
+            const { deliveries } = triggerStores();
+            deliveries.reload();
+            return send(res, 200, {
+                id: row.id,
+                trigger: triggerStores().triggers.get(row.id),
+                deliveries: deliveries.list(row.id).map(deliveryOut),
+            });
+        }
+
+        // An API trigger: start a run now, with a short text as its event.
+        //
+        // Not Run now under another name. Run now is a press that skips the gate;
+        // this is an event, recorded in Deliveries, deduped by `eventId`, and its
+        // text reaches the agent only inside a wrapped block (eventPrompt in
+        // bridge/schedule-triggers.js). It obeys the clock's rule about which
+        // bridge may fire a row, which Run now does not. docs/remote.md argues
+        // why a phone may call it.
+        if (seg[2] && seg[3] === 'fire' && !seg[4] && req.method === 'POST') {
+            const body = await readJson(req);
+            const text = body.text == null ? '' : body.text;
+            if (typeof text !== 'string') return send(res, 400, { error: 'text must be a string' });
+            if (text.length > API_TEXT_MAX) {
+                return send(res, 400, { error: `text is longer than ${API_TEXT_MAX} characters` });
+            }
+            let key = null;
+            if (body.eventId != null) {
+                if (typeof body.eventId !== 'string' || !body.eventId.trim()
+                    || body.eventId.length > EVENT_ID_MAX) {
+                    return send(res, 400, {
+                        error: `eventId must be a non-empty string of at most ${EVENT_ID_MAX} characters`,
+                    });
+                }
+                key = body.eventId.trim();
+            }
+
+            const row = schedules.get(seg[2]);
+            if (!row) return send(res, 404, { error: 'schedule not found' });
+            const trigger = triggerStores().triggers.get(row.id);
+            if (trigger.kind !== 'api') {
+                return send(res, 409, {
+                    error: 'this schedule is not an API trigger; give it trigger {"kind": "api"} '
+                        + 'first, or use /run to start it once',
+                    reason: 'not-api',
+                });
+            }
+            if (!mayFire(row)) {
+                return send(res, 409, {
+                    error: row.test
+                        ? 'a test schedule fires only on a development bridge started with '
+                            + 'TGXCODE_SCHEDULE_ON_DEV=1'
+                        : 'only the everyday bridge fires this schedule',
+                    reason: 'wrong-bridge',
+                });
+            }
+            const out = await fireApi(row, { text, eventId: key, who });
+            return send(res, out.status, out.body);
         }
 
         // Run it now, whatever the clock says.

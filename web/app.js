@@ -157,7 +157,7 @@ import { openPublish, wirePublish } from './github/publish.js';
 import { wireClone } from './github/clone.js';
 import { applyWorktreePrep, openWorktrees, wireWorktrees } from './worktrees.js';
 import {
-    drSave, drToOrchestrator, drToSchedule, paintGateFields, schedSave, startNew, whenBuild,
+    drSave, drToOrchestrator, drToSchedule, paintGateFields, paintTriggerFields, schedSave, startNew, whenBuild,
 } from './new-session/trigger.js';
 import { setTermOpen, setTermTab, showTerm, termPane, wireTerm } from './term-pane.js';
 import { enter, isUp, present } from './motion.js';
@@ -4636,6 +4636,7 @@ dom.newSchedSave.addEventListener('click', () => schedSave());
 // debounced fetch behind it absorbs the rest.
 whenBuild();
 dom.newGateKind.addEventListener('change', () => paintGateFields());
+dom.newTrigKind.addEventListener('change', () => paintTriggerFields());
 dom.notesNotable.addEventListener('click', () => setNotesScope('notable'));
 dom.notesAll.addEventListener('click', () => setNotesScope('all'));
 dom.notesClear.addEventListener('click', async () => {

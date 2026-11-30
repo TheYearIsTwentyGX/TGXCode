@@ -572,6 +572,31 @@
 }
 .when-args select:hover { background: var(--s3); color: var(--text); }
 
+/* A schedule's event trigger: the events as a row of ticks, then the filters
+   two to a line. Empty filters match anything, so they read as placeholders. */
+.trig-events {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-5);
+    font-size: var(--fs-md);
+    color: var(--text-2);
+}
+.trig-events label { display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer; }
+.trig-filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--sp-2);
+    margin-top: var(--sp-3);
+}
+/* Slimmer than the dialog's main boxes: eight optional filters, not the form. */
+.trig-filters input[type="text"] {
+    padding: var(--sp-4) var(--sp-6);
+    font-family: var(--sans);
+    font-size: var(--fs-md);
+}
+.trig-filters .gh-select { max-width: none; }
+#new-trig-api-note code { overflow-wrap: anywhere; }
+
 /* The day ticks sit on their own line under Weekly's time, indented to the
    argument column: seven pills plus a time do not fit on one 640px row, and
    wrapping them mid-week looked like two groups. */
@@ -758,6 +783,34 @@
     text-underline-offset: 2px;
 }
 .sched-open:hover { color: var(--on-blue-cont); }
+
+/* Deliveries: what reached an event-triggered schedule, one line each. */
+.sched-dl {
+    list-style: none;
+    margin: var(--sp-2) 0 0;
+    padding: var(--sp-2) 0 0;
+    border-top: 1px solid var(--outline-soft);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    max-height: 220px;
+    overflow-y: auto;
+    font-size: var(--fs-sm);
+}
+.sched-dl-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--sp-1) var(--sp-3);
+}
+.sched-dl-when { color: var(--text-4); min-width: 5.5em; }
+.sched-dl-what { color: var(--text-2); overflow-wrap: anywhere; }
+.sched-dl-out.is-ok { color: var(--green); }
+.sched-dl-out.is-bad { color: var(--red); }
+.sched-dl-out.is-quiet { color: var(--text-3); }
+.sched-dl-detail { color: var(--text-4); flex-basis: 100%; padding-left: 5.5em; }
+.sched-dl-note { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--text-3); }
+.sched-dl-note.is-bad { color: var(--red); }
 
 /* The expression in English, with the raw text on the title attribute. Slightly
    brighter than the rest of the meta line because it is the field the card is

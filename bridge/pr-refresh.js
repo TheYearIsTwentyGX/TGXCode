@@ -26,10 +26,17 @@ let pool = null;
 // Told when a pass moved something, for whoever needs more than the broadcast —
 // the orchestrators, whose payload carries their workers' PR status.
 let onChanged = null;
+// Schedule triggers (bridge/scheduler.js): more repositories to list, and who to
+// hand each pass's transitions to. Optional, so a caller without schedules — a
+// test — need not pass them.
+let extraReposHook = null;
+let onPrEvents = null;
 
 function init(deps) {
     ({ index, pool } = deps);
     onChanged = deps.onChanged || null;
+    extraReposHook = deps.extraRepos || null;
+    onPrEvents = deps.onPrEvents || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -91,6 +98,13 @@ async function runPrPass(force) {
     const roots = [...new Set(sessions.map(s => s.projectCwd || s.cwd).filter(Boolean))];
     const extraRepos = (await mapLimit(roots, 8, (dir) => pulls.repoOf(dir)))
         .filter(Boolean);
+    // A `pr` trigger watches its repository whether or not a session here is
+    // about it — that is the point of a trigger.
+    if (extraReposHook) {
+        try { extraRepos.push(...await extraReposHook()); } catch (err) {
+            console.error(`[tgxcode] schedule trigger repositories: ${err.message}`);
+        }
+    }
 
     const result = await prStore.tick({
         sessions, running, extraRepos, force, autopilot: prAutopilot.watchedRepos(),
@@ -118,6 +132,14 @@ async function runPrPass(force) {
     // Its own broadcast; a failure is a missing review, not a failed pass.
     await prReviews.refreshRemote().catch(err => console.error(
         `[tgxcode] PR review read failed: ${err.message}`));
+
+    // Schedule triggers: what moved on this pass, as events. Drained every pass
+    // whether or not anybody listens, so the queue cannot grow.
+    const events = prStore.takeEvents();
+    if (onPrEvents && events.length) {
+        await onPrEvents(events).catch(err => console.error(
+            `[tgxcode] schedule triggers failed: ${err.message}`));
+    }
     return result;
 }
 

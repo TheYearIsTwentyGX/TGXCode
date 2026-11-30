@@ -72,7 +72,7 @@ const REPO_TTL_MS = 10 * 60_000;
 // the only safe way to set one of three is to know which are on.
 const PR_FIELDS = 'number,title,url,headRefName,headRefOid,baseRefName,labels,'
     + 'isDraft,updatedAt,createdAt,mergedAt,closedAt,'
-    + 'reviewDecision,author,state,mergeable,statusCheckRollup';
+    + 'reviewDecision,author,state,mergeable,statusCheckRollup,reviewRequests';
 
 const cache = {
     /** @type {Map<string, {value?: any, pending?: Promise<any>, at: number}>} checkout -> owner/name */
@@ -205,6 +205,11 @@ const normalise = (p, repo) => ({
     state: p.state || 'OPEN',
     mergeable: p.mergeable || 'UNKNOWN',
     checks: checkSummary(p.statusCheckRollup),
+    // Who has been asked to review, as names: a user's login or a team's slug.
+    // Schedule triggers diff this between two lists to see `review_requested`
+    // (bridge/pr-store.js `diffPulls`); it is a few bytes per PR.
+    reviewRequests: Array.isArray(p.reviewRequests)
+        ? p.reviewRequests.map(r => r && (r.login || r.slug || r.name)).filter(Boolean) : [],
     repo,
 });
 
@@ -285,6 +290,24 @@ async function pullState(repo, number) {
             terminal: false,
             pull: null,
         };
+    }
+}
+
+/**
+ * One pull request's description, for a schedule trigger about to fire.
+ *
+ * Not in PR_FIELDS on purpose: the list returns up to a hundred PRs per
+ * repository every pass, and their bodies would be most of that payload and of
+ * prs.json for text almost nothing reads. A trigger asks for one body when an
+ * event needs it — a `bodyContains` filter, or the prompt of a run it starts.
+ */
+async function prBody(repo, number) {
+    const r = await run('gh', ['pr', 'view', String(number), '--repo', repo, '--json', 'body']);
+    if (!r.ok) return { ok: false, error: ghError(r), body: '' };
+    try {
+        return { ok: true, error: null, body: String(JSON.parse(r.stdout).body || '') };
+    } catch (err) {
+        return { ok: false, error: `could not read gh output: ${err.message}`, body: '' };
     }
 }
 
@@ -790,7 +813,7 @@ async function enableAutoMerge(repo, number, method) {
 
 module.exports = {
     run, ghError, forgetRepo,
-    githubRepo, repoOf, originWebUrl, originUrlOf, openPulls, remoteHeads, pullState, resolveStatus, checkSummary,
+    githubRepo, repoOf, originWebUrl, originUrlOf, openPulls, remoteHeads, pullState, prBody, resolveStatus, checkSummary,
     resolveBatch, aggregate, ATTENTION_ORDER,
     comment, ensureLabel, setVerdictLabel, VERDICT_LABELS,
     failedChecks, failedLog, prComments, viewerLogin, defaultMergeMethod, enableAutoMerge, MERGE_METHODS,

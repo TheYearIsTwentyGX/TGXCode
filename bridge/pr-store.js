@@ -140,7 +140,18 @@ const state = {
     terminal: new Map(),
     loaded: false,
     saveTimer: null,
+    /**
+     * Transitions seen by `refreshRepo`, waiting for `takeEvents`. Memory only —
+     * see `diffPulls` for why nothing here needs to survive a restart.
+     * @type {Array<{repo: string, at: number, baselineAt: number, transitions: Array}>}
+     */
+    events: [],
 };
+
+// How many batches of transitions may wait for `takeEvents`. A pass drains them
+// within the same tick, so this is a brake for a caller that never drains (a
+// bridge with no schedule triggers wired, a test), not a queue anybody waits in.
+const EVENTS_KEPT = 500;
 
 const key = (repo, number) => `${repo}#${number}`;
 
@@ -480,8 +491,75 @@ async function refreshRepo(repo) {
         }
         entry.unknownStreak = mergeUnknown(entry) ? entry.unknownStreak + 1 : 0;
     }
+    // What moved since the last good list, for schedule triggers. Both lists must
+    // be real answers: a first sighting is a baseline, not a burst of "opened",
+    // and a failed list says nothing about what is open.
+    if (r.ok && prev && prev.ok && prev.checkedAt) {
+        const transitions = diffPulls(prev.pulls, entry.pulls);
+        if (transitions.length) {
+            state.events.push({ repo, at: now, baselineAt: prev.checkedAt, transitions });
+            if (state.events.length > EVENTS_KEPT) state.events.splice(0, state.events.length - EVENTS_KEPT);
+        }
+    }
     state.repos.set(repo, entry);
     return before !== signature(entry);
+}
+
+/**
+ * What changed between two open lists of one repository, as events.
+ *
+ * Pure, and the whole of how a schedule hears about a pull request: this store
+ * already lists every repository in play on a clock, so the difference between
+ * two lists *is* the event stream, with no webhook and nothing listening on a
+ * port. It is therefore exactly as fresh as the list — 20 seconds to 20 minutes,
+ * by the floors at the top of this file — and docs/api.md says so.
+ *
+ *   * `opened`: a number in the new list and not the old.
+ *   * `ready_for_review`: draft in the old, not in the new.
+ *   * `labeled`: one per label the PR wears now and did not before.
+ *   * `review_requested`: one per reviewer asked now and not before.
+ *   * `departed`: in the old list and not the new — merged or closed, which
+ *     the list cannot tell apart. Whoever cares asks `pulls.pullState`.
+ *
+ * No state of its own survives a restart, and it does not need to: prs.json is
+ * loaded as the baseline, so what moved while the bridge was down is found by the
+ * first pass after it comes back. `baselineAt` on the batch says how old that
+ * baseline was, which is how a consumer tells a fresh event from a week-old one.
+ *
+ * @returns {Array<{type: string, number: number, pull: object, label?: string,
+ *   reviewer?: string}>}
+ */
+function diffPulls(prevPulls, nextPulls) {
+    const before = new Map((prevPulls || []).filter(p => p && p.number).map(p => [p.number, p]));
+    const after = new Map((nextPulls || []).filter(p => p && p.number).map(p => [p.number, p]));
+    const out = [];
+    for (const [number, pull] of after) {
+        const old = before.get(number);
+        if (!old) {
+            out.push({ type: 'opened', number, pull });
+            continue;
+        }
+        if (old.draft && !pull.draft) out.push({ type: 'ready_for_review', number, pull });
+        const hadLabels = new Set(old.labels || []);
+        for (const label of pull.labels || []) {
+            if (!hadLabels.has(label)) out.push({ type: 'labeled', number, pull, label });
+        }
+        const hadReviewers = new Set(old.reviewRequests || []);
+        for (const reviewer of pull.reviewRequests || []) {
+            if (!hadReviewers.has(reviewer)) out.push({ type: 'review_requested', number, pull, reviewer });
+        }
+    }
+    for (const [number, pull] of before) {
+        if (!after.has(number)) out.push({ type: 'departed', number, pull });
+    }
+    return out;
+}
+
+/** Everything `refreshRepo` has seen move since the last call, oldest first. */
+function takeEvents() {
+    const out = state.events;
+    state.events = [];
+    return out;
 }
 
 /**
@@ -776,13 +854,14 @@ function reset() {
     if (state.saveTimer) { clearTimeout(state.saveTimer); state.saveTimer = null; }
     state.repos.clear();
     state.terminal.clear();
+    state.events = [];
     state.loaded = false;
 }
 
 module.exports = {
     openPulls, terminalPull, lookup, checkedAt, ghError, baseSha,
     forSession, forSessions,
-    tick, invalidate, refreshRepo, resolveTerminal, reposFor, watchBases,
+    tick, invalidate, refreshRepo, diffPulls, takeEvents, resolveTerminal, reposFor, watchBases,
     dueAt, isDue, interval, checksRunning, mergeUnknown, carryMergeable,
     load, save, flush, snapshot, seed, reset,
     STORE_FILE, TICK_MS, ACTIVE_MS, CHECKS_MS, IDLE_MS, BACKOFF_MS,

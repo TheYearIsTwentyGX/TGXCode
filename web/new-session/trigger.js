@@ -332,6 +332,12 @@ export function paintNewSend() {
  */
 export function paintGateFields() {
     const kind = dom.newGateKind.value;
+    // An event trigger takes no gate: the event is the "something new".
+    if (dom.newTrigKind.value !== 'cron') {
+        dom.newGateRefRow.hidden = true;
+        dom.newPrRow.hidden = true;
+        return;
+    }
     dom.newGateRefRow.hidden = kind !== 'git-commits';
     dom.newPrRow.hidden = kind !== 'open-prs';
     // A Codex schedule reviews with Codex's own reviewer (`review/start`), so the
@@ -344,6 +350,72 @@ export function paintGateFields() {
         : (kind === 'git-commits'
             ? 'One session per run, and only when the ref below has moved.'
             : 'A gated run that finds nothing new starts no session at all.');
+}
+
+/**
+ * Show the fields the chosen trigger needs, and hide the clock for an event.
+ *
+ * Only in schedule mode; `openNew` hides all of these otherwise. `id` is the
+ * schedule being edited, so the API note can name its real URL.
+ */
+export function paintTriggerFields(id = state.sched.editing) {
+    const sched = !dom.newTrigRow.hidden;
+    const kind = dom.newTrigKind.value;
+    dom.newTrigPrRow.hidden = !sched || kind !== 'pr';
+    dom.newTrigApiRow.hidden = !sched || kind !== 'api';
+    dom.newCronRow.hidden = !sched || kind !== 'cron';
+    dom.newGateRow.hidden = !sched || kind !== 'cron';
+    if (kind === 'api') {
+        const where = id ? `/api/schedules/${id}/fire` : '/api/schedules/<id>/fire';
+        dom.newTrigApiNote.textContent = '';
+        dom.newTrigApiNote.append(
+            'Each call starts a run: ',
+            el('code', {}, `curl -X POST ${location.origin}${where} -H "Authorization: Bearer $TOKEN" `
+                + `-H 'X-TGXCode-Client: 1' -H 'Content-Type: application/json' -d '{"text": "…"}'`),
+            '. The text reaches the agent quoted, as data. Add "eventId" to make a retry safe.'
+                + (id ? '' : ' The id is on the card once saved.'));
+    }
+    paintGateFields();
+}
+
+/** Fill the trigger fields from a schedule's `trigger`, or reset them. */
+export function setTrigger(trigger) {
+    const t = trigger || { kind: 'cron' };
+    dom.newTrigKind.value = t.kind || 'cron';
+    const pr = t.kind === 'pr' ? t : {};
+    const events = new Set(pr.events || ['opened']);
+    for (const box of dom.newTrigPrRow.querySelectorAll('.trig-ev')) box.checked = events.has(box.value);
+    dom.newTrigRepo.value = pr.repo || '';
+    dom.newTrigAuthors.value = (pr.authors || []).join(', ');
+    dom.newTrigBase.value = pr.base || '';
+    dom.newTrigHead.value = pr.head || '';
+    dom.newTrigLabels.value = (pr.labels || []).join(', ');
+    dom.newTrigDraft.value = pr.draft == null ? '' : String(pr.draft);
+    dom.newTrigTitle.value = pr.titleContains || '';
+    dom.newTrigBody.value = pr.bodyContains || '';
+}
+
+/** The trigger as the dialog says it, or null after a warning. */
+function triggerValues() {
+    const kind = dom.newTrigKind.value;
+    if (kind !== 'pr') return { kind };
+    const events = [...dom.newTrigPrRow.querySelectorAll('.trig-ev')].filter(b => b.checked).map(b => b.value);
+    if (!events.length) {
+        toast('Tick at least one pull request event.', 'warn');
+        return null;
+    }
+    const v = (input) => input.value.trim() || null;
+    return {
+        kind: 'pr', events,
+        repo: v(dom.newTrigRepo),
+        authors: dom.newTrigAuthors.value,
+        base: v(dom.newTrigBase),
+        head: v(dom.newTrigHead),
+        labels: dom.newTrigLabels.value,
+        draft: dom.newTrigDraft.value === '' ? null : dom.newTrigDraft.value === 'true',
+        titleContains: v(dom.newTrigTitle),
+        bodyContains: v(dom.newTrigBody),
+    };
 }
 
 /**
@@ -365,6 +437,13 @@ function schedDialogValues() {
     body.title = newDialogName();
     // Which CLI each run starts on; always sent, so an edit can switch it back.
     body.runtime = newDialogRuntimeAlways();
+
+    // An event trigger has no clock and no gate; the bridge stores its own
+    // sentinel cron (bridge/schedule-triggers.js), so neither is sent.
+    const trigger = triggerValues();
+    if (!trigger) return null;
+    body.trigger = trigger;
+    if (trigger.kind !== 'cron') return body;
 
     const when = whenValues();
     if (!when) return null;

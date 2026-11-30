@@ -35,7 +35,9 @@ import {
 import {
     browseNote, browseTo, cancelMkdir, setPickerTab, startMkdir, submitMkdir,
 } from './picker.js';
-import { describeCronSoon, paintGateFields, paintNewAttach, paintNewSend, setWhen } from './trigger.js';
+import {
+    describeCronSoon, paintGateFields, paintNewAttach, paintNewSend, paintTriggerFields, setTrigger, setWhen,
+} from './trigger.js';
 import { openPublish } from '../github/publish.js';
 import { openClone } from '../github/clone.js';
 import { prepareTemplates } from './templates.js';
@@ -249,7 +251,11 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
         ? gate.includeDrafts !== false : true;
     dom.newPrPost.checked = gate && gate.kind === 'open-prs'
         ? gate.post !== false : true;
-    paintGateFields();
+    // What starts it. Painted last, because an event trigger hides the clock
+    // and gate rows the lines above have just shown.
+    dom.newTrigRow.hidden = !schedMode;
+    setTrigger(sched ? sched.trigger : null);
+    paintTriggerFields(sched ? sched.id : null);
     if (schedMode) describeCronSoon();
 
     // Schedule mode swaps Start and Save-as-draft for one button: a schedule you

@@ -1532,6 +1532,24 @@ class Schedules {
     }
 
     /**
+     * Start counting slots from now.
+     *
+     * For a row going from an event trigger back onto a clock: its `lastSlotAt`
+     * may be months old, and `dueSlot` walks forward from it, so without this the
+     * first tick would owe — and, inside the catch-up window, run — a slot of an
+     * expression the row did not have at the time.
+     */
+    resetCursor(id) {
+        const row = this.rows.find(r => r.id === id);
+        if (!row) return null;
+        row.lastSlotAt = Date.now();
+        row.updatedAt = this._stamp();
+        this._sort();
+        this.save();
+        return clean(row);
+    }
+
+    /**
      * Take a slot, or find that somebody else already has.
      *
      * The last guard against two bridges firing the same schedule. The caller

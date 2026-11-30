@@ -3470,6 +3470,8 @@ right thing to show and edit; it is just not byte-for-byte what the session is s
 | `runs` | number — sessions actually started, ever. Skips do not count |
 | **`createdBy`** | **object or null** — `{sessionId: string, title: string or null}`, the session that made this schedule through `POST /api/schedules` with `from` (the `schedule_session` agent tool). `null` for one made in the dialog. Set once, at create; `PATCH` never changes it. `title` is the session's title *when the schedule was made* and may since have changed — link by `sessionId` |
 | `createdAt`, `updatedAt` | numbers, epoch ms. `createdAt` never moves |
+| **`trigger`** | **object**, never null — what starts it. `{kind: "cron"}` is the clock, and every schedule made before this field existed reads that way. `{kind: "pr", …}` and `{kind: "api"}` are events — see *Event and API triggers* below for the full shape. **When `trigger.kind` is not `"cron"`, `cron` means nothing**: it is stored as `"0 0 31 2 *"` (31 February — it parses, so older bridges keep the row, and it never matches, so no clock fires it), `cronText` describes the trigger instead (`"when a pull request is opened or labelled in owner/name"`, `"when called through the API"`), `cronForm` is `null`, `nextRunAt` is `null` and `spent` is `false`. Absent from a bridge older than this field, which a client should read as `{kind: "cron"}` |
+| **`lastDelivery`** | **object or null** — the newest event that reached the schedule, `{at: number (epoch ms), event: string, status: string, reason: string or null}`; the fields mean what they mean on a delivery (below). `null` for a schedule nothing has reached, which is every clock-only one. The full list is `GET /api/schedules/:id/deliveries` |
 
 Ordered **newest `updatedAt` first**. Note that a *run* bumps `updatedAt`, so the order
 moves on its own here in a way the drafts list's does not.
@@ -3550,6 +3552,126 @@ entry's `sessionId` is the record, and the text is that session's final message.
 the PR's branch to act on it. A PR this bridge did not review falls back to the PR
 comment, read in the background.
 
+#### Event and API triggers
+
+A schedule can start on an event instead of a clock. **Each event is its own run**, and
+the same event seen twice — a second pass, a second bridge, a retried call — starts
+nothing the second time, because every event has an id and the delivery log refuses an
+id it already holds.
+
+The `trigger` field, by `kind`:
+
+- **`{kind: "cron"}`** — the clock, as always.
+- **`{kind: "api"}`** — `POST /api/schedules/:id/fire` starts a run. See that route.
+- **`{kind: "pr", events: string[], repo: string or null, authors: string[], base: string or null, head: string or null, labels: string[], draft: boolean or null, titleContains: string or null, bodyContains: string or null}`** — a pull request changed.
+  - `events` is a non-empty subset of `opened`, `ready_for_review` (draft → ready), `merged`, `labeled` (one event per label added) and `review_requested` (one per reviewer added). Sent as an array or a comma-separated string; always returned as an array, in that order.
+  - `repo` is `owner/name`; `null` means the repository of the schedule's `cwd`, from its `origin`.
+  - `authors` and `labels` match if any one matches, case-insensitively; empty means any. For a `labeled` event it is the label just added that must be in `labels`, not one the PR already wore.
+  - `base` and `head` are branch names where `*` is a wildcard and nothing else is special.
+  - `draft`: `true` only drafts, `false` only ready PRs, `null` either.
+  - `titleContains` and `bodyContains` are case-insensitive substrings, at most 200 characters. The body costs one `gh pr view` per event that passed every other filter, so it is asked for last.
+  - Refused with `400` on create or `PATCH`: an unknown kind or event, no events, a `repo` not shaped `owner/name`, a login that is not one, more than 20 authors or labels.
+
+**PR events are eventually consistent: 20 seconds to 20 minutes.** There is no webhook.
+The bridge's PR refresher (the same one behind `prs-changed`) already lists every
+repository in play on a clock, and the difference between two successive lists of a
+repository *is* the event stream. How soon a change is seen depends on how often that
+repository is listed: about a minute when a session here is active on it, 20 seconds
+just after a merge, and at worst the 20-minute idle floor. A repository a `pr` trigger
+watches is listed even when no session is about it. Consequences a client should know:
+
+- **The first list of a repository is a baseline**, not a burst of `opened`. Neither is
+  a list after a failed one.
+- **A change that comes and goes between two lists is never seen** — a label added and
+  removed within the interval, say.
+- `merged` is a PR that left the open list and that `gh pr view` then says is `MERGED`;
+  one closed without merging is no event.
+- Events found while the bridge was down are found on its first pass back. One whose PR
+  was last updated more than 12 hours earlier is recorded as `stale` and not run, by the
+  clock's catch-up rule.
+- At most 100 open PRs per repository are listed, as for everything else here.
+
+**Only the bridge that may fire a row records its events**, by the clock's rule: the
+everyday bridge for ordinary rows, and a dev bridge with `TGXCODE_SCHEDULE_ON_DEV=1` for
+`test` rows only. A bridge that may not fire a row records nothing for it, since its
+record would be the dedup that stopped the right bridge running the event. **A `test`
+row never fires on the everyday bridge**, from an event or from `/fire`.
+
+**The event's data reaches the agent as data.** The prompt a triggered run is sent is,
+in order: the stored `prompt` with placeholders filled **only from values that cannot
+carry an instruction** — `{{pr}}`, `{{prUrl}}` (a github.com URL), `{{repo}}`,
+`{{prBranch}}`/`{{prBase}}`/`{{ref}}` (only if plainly a branch name, else empty),
+`{{prAuthor}}` (only if a login), `{{head}}` — while `{{prTitle}}` becomes "(the title
+is in the event data below)"; then a note in the bridge's words saying what happened
+and that the block that follows is data, naming the block's nonce; then the block — the
+PR title, the label or reviewer added, and the description, or the API caller's text —
+between `<<<GITHUB DATA <nonce> BEGIN>>>` / `<<<EXTERNAL DATA <nonce> BEGIN>>>` markers,
+every line quoted with `> `, anything shaped like a marker defanged to `‹‹‹`/`›››`, and
+every `@` that would read as a file mention (start of text, or after whitespace) turned
+into a fullwidth `＠`, because `claude` expands `@path` even inside a quote. Capped at
+about 6 KB. The unattended note comes last, as on every scheduled run.
+
+**An event run never writes to GitHub from the bridge.** Unlike the `open-prs` gate it
+posts no comment and sets no label; what the agent does is the prompt's business.
+
+#### Deliveries
+
+Every event that reached a schedule, fired or not, is a **delivery**:
+
+| Field | Type |
+|---|---|
+| `id` | string — the event id. `pr:<owner>/<name>#<n>:opened` and `…:merged` (once in a PR's life); `…:labeled:<label>@<updatedAt>`, `…:review_requested:<login>@<updatedAt>` and `…:ready_for_review@<updatedAt>`, so a label taken off and put back is a new event; `api:<eventId>`, or `api:<uuid>` when the caller sent none |
+| `at` | number, epoch ms — when the bridge saw it |
+| `source` | `"pr"` or `"api"` |
+| `event` | string — one of the five PR events, or `"api"` |
+| **`subject`** | **object** — for `pr`: `{repo, number, url, title, author, branch, base, headSha, draft, label, reviewer}`, strings or null except `number` (number) and `draft` (boolean); for `api`: `{text}`, what the caller sent (`""` for nothing). **`title`, `label` and `text` are untrusted text from somebody else**: render them escaped, never as markup |
+| **`status`** | **string** — `pending` (recorded, waiting for the create budget), `starting`, `fired`, `skipped`, `failed` |
+| **`reason`** | **string or null** — why it did not fire: `filtered` (a filter refused it; `detail` says which), `disabled` (the schedule was paused), `stale`, `expired` (pending for more than 12 hours), `interrupted` (the bridge stopped while it was `starting`; it is not re-run), `rate-limited`, `error`. `null` when it fired |
+| `detail` | string or null — a sentence, e.g. `"author mallory is not one of alice, bob"` |
+| `sessionId` | string or null — the session it started |
+| `firedAt` | number or null, epoch ms |
+
+An event whose type the trigger does not listen for, or from another repository, is not
+that schedule's business and is **not** recorded. At most three runs start per schedule
+per pass, and none while the shared create limit is near its end; the rest stay
+`pending` and the schedule tick (30 s) starts them. The log keeps 100 per schedule.
+
+### `GET /api/schedules/:id/deliveries`
+
+`→ {id, trigger, deliveries[]}`, newest `at` first, the shape above. `404` for an unknown
+id. Not part of the `schedules-changed` payload, which carries `lastDelivery` only:
+refetch on that event while the list is showing.
+
+### `POST /api/schedules/:id/fire`
+
+`{text?: string, eventId?: string}` → `{sessionId, delivery}`. Start a run of an
+`api`-triggered schedule now, as an event.
+
+- **`text`** is at most 4000 characters and reaches the agent only inside the wrapped
+  block described under *Event and API triggers*. Absent is `""`.
+- **`eventId`** is an idempotency key, 1–128 characters. A second call with the same key
+  starts nothing and answers **`200 {duplicate: true, delivery}`** with the first call's
+  delivery, `sessionId` included. Without one, every call is its own event.
+
+Not Run now under another name: Run now skips the gate and is a press; this is recorded
+as a delivery, deduped, and obeys the clock's rule about which bridge may fire the row.
+It does not skip the permission-mode refusal or the create limit.
+
+Refusals:
+
+- `404` unknown id.
+- `409 {error, reason: "not-api"}` when `trigger.kind` is not `"api"`.
+- `409 {error, reason: "wrong-bridge"}` when this bridge may not fire the row: a `test`
+  row on the everyday bridge, an ordinary row on a dev bridge, or any row on a dev bridge
+  without `TGXCODE_SCHEDULE_ON_DEV=1`. Nothing is recorded.
+- `409 {error, delivery}` when the schedule is paused; recorded as `skipped`/`disabled`.
+- `400` for a `text` that is not a string or is too long, or a bad `eventId`; also when
+  the run could not start (a directory that no longer resolves), with `delivery`
+  recorded as `failed`.
+- `403 {error, remote: true, delivery}` for a schedule in a mode a remote caller may not
+  start (`bypassPermissions`, `dontAsk`) — the rule `/run` applies. See docs/remote.md.
+- `429` past the create limit. **Not recorded**, so a retry may reuse the `eventId`.
+
 ### `GET /api/schedules/describe?cron=<expr>&once=1`
 
 What an expression means, without saving anything. This is where a "runs Tue–Sat at
@@ -3624,6 +3746,7 @@ The record, field by field — it was documented by reference before, which is t
 | **`headSha`** | **string or null** — the head commit. What a scheduled review keys "have I seen this pull request as it stands" on; `updatedAt` cannot serve, because a comment moves it |
 | **`base`** | **string or null** — the base ref name, and on these repositories regularly **not** `main`: pull requests here stack, so one may target another branch's worktree. A diff computed against a fixed ref would attribute somebody else's commits to the PR |
 | **`labels`** | **array of strings** — names only. gh returns objects; the id is a node id nothing here can use, and the full array would be hundreds of bytes per PR on a payload carrying a hundred of them |
+| **`reviewRequests`** | **array of strings** — who has been asked to review: a user's login or a team's slug. `[]` for none, and on a record cached before the field existed it may be **absent**, which reads the same. Schedule triggers diff it between two lists to see `review_requested` |
 | `draft` | boolean |
 | **`reviewDecision`** | **string or null** — `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"`, or null for none |
 | `author` | string or null — a login, falling back to a display name |
@@ -4584,7 +4707,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `templates-changed` | `{at, templates[], counts}` — the whole unfiltered `GET /api/templates` payload. Ungated, exactly as `drafts-changed` is, and it only fires when somebody creates, edits or deletes a template. A client that fetched with `?cwd=` must filter this itself |
 | `later-changed` | `{at, messages[], counts}` — the whole `GET /api/later` payload, so there is nothing to refetch. Ungated, exactly as `drafts-changed` is. Like `schedules-changed` and unlike `drafts-changed` it also fires **without anybody having done anything**: a delivery, a message going past its window, and a failed wake all move it. That is how a chip starts saying "sent 02:00" while nobody is looking at it, and it is the only signal a client gets that a scheduled message has left — the session list is not pushed for it |
 | `snippets-changed` | `{at, snippets[], groups[], counts}` — the whole `GET /api/snippets` payload, so there is nothing to refetch. Ungated, exactly as `drafts-changed` is, and like it, it never fires without somebody having done something: a snippet or group created, edited or deleted, and a reorder **that actually moved a row** — a drag that lands where it started pushes nothing. Both arrays every time, because deleting a group re-homes its snippets and sending half the answer would leave a client drawing a card that no longer exists. **Always unfiltered by `cwd`**, so a client that fetched with `?cwd=` must apply the filter itself here or watch its list silently widen |
-| `schedules-changed` | `{at, schedules[], counts}` — the whole `GET /api/schedules` payload. Ungated, exactly as `drafts-changed` is. Unlike that one it fires **without anybody having done anything**: a schedule firing, skipping a slot, or having its outcome recorded when the turn ends all push it. So a client that assumed the payload only moves in response to a user action will be wrong here, and pleasantly so — this is how a card starts saying "ran 2h ago — BLOCK" while nobody is looking at it |
+| `schedules-changed` | `{at, schedules[], counts}` — the whole `GET /api/schedules` payload. Ungated, exactly as `drafts-changed` is. Unlike that one it fires **without anybody having done anything**: a schedule firing, skipping a slot, having its outcome recorded when the turn ends, or an event trigger recording a delivery all push it. So a client that assumed the payload only moves in response to a user action will be wrong here, and pleasantly so — this is how a card starts saying "ran 2h ago — BLOCK" while nobody is looking at it |
 | `sessions-changed` | `{at}` — a nudge to refetch the list |
 | `prs-changed` | **the whole `GET /api/prs` payload** — `{sessions, gh, checkedAt}` — so a rail has nothing to refetch. Ungated, exactly as `drafts-changed` is, and like `schedules-changed` it fires **without anybody having done anything**: it is a background refresher noticing that a review landed, a build finished, or somebody merged. Fires only when the answer actually moved, so a pass that re-lists a quiet repository and finds it unchanged pushes nothing — this is not a heartbeat and must not be treated as one. It is the *only* signal that PR status changed; there was none before, and clients polled. A client wanting per-PR detail for one session should refetch `GET /api/sessions/:id/prs` on this event, which is cheap and does not shell out |
 | `pr-reviews-changed` | `{keys: string[]}` — a nightly review was read or replaced. `keys` are `owner/name#N` and **may be empty** (a gate session just finished and the bridge has not worked out which PR is affected before saying so). A nudge, not a payload: refetch `GET /api/sessions/:id/prs` or `GET /api/dashboard` for the `review` summaries and `GET /api/pr-review` for any findings on screen. Ungated, and it fires without anybody having done anything — a gate session finishing, a transcript read landing after a restart, the refresher reading a PR comment |
@@ -5527,9 +5650,15 @@ notice.
 
 ### `POST /api/schedules`
 
-`{cwd, prompt, cron | at, once?, gate?, title?, model?, effort?, permissionMode?, runtime?,
+`{cwd, prompt, cron | at, once?, gate?, trigger?, title?, model?, effort?, permissionMode?, runtime?,
 test?, enabled?, seed?, fromDraft?, from?}` → `{schedule}`, the row as `GET /api/schedules`
-returns it. `runtime` is read as on `POST /api/drafts` (absent is `"claude"`, unknown is
+returns it.
+
+**`trigger`** is the object `GET /api/schedules` documents; absent is `{kind: "cron"}`.
+With a `pr` or `api` trigger, `cron` and `at` must be left out (`400` if sent — a
+`cron` of exactly `"0 0 31 2 *"` is tolerated, so a client may echo a row back), `gate`
+must be absent or null, and `once` is ignored; the bridge stores the never-matching
+cron itself. `runtime` is read as on `POST /api/drafts` (absent is `"claude"`, unknown is
 `400`); `PATCH` changes it only when sent.
 
 **A `runtime: "codex"` run** starts a Codex thread with the filled prompt. The session it
@@ -5663,13 +5792,21 @@ re-armable: turning one back on starts it from now, not from the slot it was spe
 for — though it will then next match a year later, which is why re-arming one is
 usually a matter of editing its date.
 
+**`trigger` moves a schedule between a clock and an event.** Sent alone with a `pr` or
+`api` kind, it replaces the cron with the sentinel and clears the gate. Going back to
+`{kind: "cron"}` needs a `cron` (or `at`) in the same body — `400` otherwise, since the
+sentinel is not a schedule — and moves the slot cursor to now, so the new expression
+owes nothing from before. A `cron` or `gate` sent to an event row *without* a `trigger`
+is `400`: change the trigger to give it a clock. Deliveries survive a trigger change.
+
 Validation runs *before* the id is looked up, so a refused mode is `403` whether or not
 the schedule exists — the order `PATCH /api/drafts/:id` uses, and for the same reason.
 `404` for an unknown id.
 
 ### `DELETE /api/schedules/:id`
 
-`→ {ok: true, id}`, or `404`. Takes the run history and the marker with it, so
+`→ {ok: true, id}`, or `404`. Takes the run history, the marker, the trigger and the
+deliveries with it, so
 recreating the same schedule afterwards starts its range from scratch. `web/app.js`
 confirms first for that reason, where it does not for a draft.
 
