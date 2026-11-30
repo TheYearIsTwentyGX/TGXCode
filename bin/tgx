@@ -1,0 +1,334 @@
+#!/usr/bin/env node
+'use strict';
+
+// tgx — TGXCode from a shell.
+//
+// A thin wrapper over the bridge's HTTP API (docs/api.md) for scripts and for
+// people at a prompt: list sessions, send to one, start one, fire a schedule,
+// raise a notification, bring the desktop window to a session. Node built-ins
+// only, like bridge/, so it runs wherever the bridge does and needs no install.
+//
+// **Which bridge.** `--port`, else `TGXCODE_PORT` (or the old
+// `CLAUDE_SESSIONS_PORT`), else 45888, the everyday one. Reading an inherited
+// TGXCODE_PORT is safe here, unlike in a script that binds one: tgx only talks
+// to a bridge, it never starts one. `--verbose` says which port it used and
+// where that came from. Whatever answers must say `app: "tgxcode"` on
+// /api/health.
+//
+// **Not the everyday bridge from a worktree**, the rule scripts/restart-bridge.sh
+// keeps: run from under `.claude/worktrees/` (the directory you are in, or this
+// script's own checkout), port 45888 is refused unless you name it with
+// `--port`. An agent working in a worktree that types `tgx new …` should reach
+// its own dev bridge, not start sessions in the window the user is using.
+//
+// **Auth.** The token at `$XDG_DATA_HOME/tgxcode/token` (default
+// ~/.local/share), and both CSRF headers on every request, as bridge/mcp.js
+// sends them.
+//
+// **Exit codes**, for scripts: 0 ok; 1 usage; 2 refused (the worktree rule, or
+// the bridge refusing a remote-only action); 3 no bridge on that port; 4 not
+// authorised (401/403); 5 not found (404); 6 any other failure.
+
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const EVERYDAY_PORT = 45888;
+const EXIT = { OK: 0, USAGE: 1, REFUSED: 2, UNREACHABLE: 3, AUTH: 4, NOT_FOUND: 5, FAILED: 6 };
+const COMMANDS = ['sessions', 'send', 'new', 'fire', 'notify', 'open', 'help'];
+
+const USAGE = `tgx — drive TGXCode from a shell
+
+  tgx sessions [--all] [-q text]          list sessions (archived with --all)
+  tgx send <id> "message"                 send to a session, in its own permission mode
+  tgx new --cwd <dir> "prompt"            start a session
+          [--title t] [--model m] [--effort e] [--mode m] [--test]
+  tgx fire <scheduleId>                   run a schedule now
+          [--api [--text t]]              or fire an api-triggered one with text
+  tgx notify "text" [--title t] [--session id]
+                                          raise a TGXCode notification
+  tgx open <id> [--no-browser]            show a session in the desktop window,
+                                          or open it in a browser if none is up
+
+Options: --port N, --json (print the bridge's answer), --verbose, --help.
+A session id may be shortened to a unique prefix.
+Exit codes: 0 ok, 1 usage, 2 refused, 3 no bridge, 4 not authorised,
+5 not found, 6 failed.`;
+
+// Flags that take a value, and their short forms.
+const VALUE_FLAGS = { port: 'port', cwd: 'cwd', title: 'title', model: 'model', effort: 'effort',
+    mode: 'mode', q: 'query', query: 'query', text: 'text', session: 'session' };
+const BOOL_FLAGS = { json: 'json', verbose: 'verbose', v: 'verbose', test: 'test', all: 'all',
+    api: 'api', help: 'help', h: 'help', 'no-browser': 'noBrowser' };
+
+/**
+ * argv (after `node tgx`) → `{cmd, args, flags}` or `{error}`. Pure.
+ */
+function parseArgs(argv) {
+    const flags = {};
+    const args = [];
+    let rest = false;
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (rest || !a.startsWith('-') || a === '-') { args.push(a); continue; }
+        if (a === '--') { rest = true; continue; }
+        const m = /^--?([^=]+)(?:=(.*))?$/.exec(a);
+        const name = m ? m[1] : '';
+        if (VALUE_FLAGS[name]) {
+            let v = m[2];
+            if (v === undefined) {
+                if (i + 1 >= argv.length) return { error: `--${name} needs a value` };
+                v = argv[++i];
+            }
+            flags[VALUE_FLAGS[name]] = v;
+        } else if (BOOL_FLAGS[name] && m[2] === undefined) {
+            flags[BOOL_FLAGS[name]] = true;
+        } else {
+            return { error: `unknown option ${a}` };
+        }
+    }
+    if (flags.port !== undefined) {
+        const p = Number(flags.port);
+        if (!Number.isInteger(p) || p < 1 || p > 65535) return { error: `--port must be a port number, not ${flags.port}` };
+        flags.port = p;
+    }
+    const cmd = args.shift() || (flags.help ? 'help' : null);
+    if (!cmd) return { error: 'no command given' };
+    if (!COMMANDS.includes(cmd)) return { error: `unknown command "${cmd}"` };
+    const need = { sessions: [0, 0], send: [2, 2], new: [1, 1], fire: [1, 1], notify: [1, 1],
+        open: [1, 1], help: [0, 0] }[cmd];
+    if (args.length < need[0]) {
+        return { error: { send: 'send needs a session id and a message', new: 'new needs a prompt',
+            fire: 'fire needs a schedule id', notify: 'notify needs the text',
+            open: 'open needs a session id' }[cmd] };
+    }
+    if (args.length > need[1]) return { error: `too many arguments for ${cmd} — quote the message` };
+    if (cmd === 'new' && !flags.cwd) return { error: 'new needs --cwd (use --cwd . for here)' };
+    if (flags.text !== undefined && !flags.api) return { error: '--text goes with fire --api' };
+    return { cmd, args, flags };
+}
+
+/** The port to use, and where it came from. Pure. */
+function resolvePort(flags, env) {
+    if (flags.port) return { port: flags.port, source: '--port' };
+    for (const name of ['TGXCODE_PORT', 'CLAUDE_SESSIONS_PORT']) {
+        const p = Number(env[name]);
+        if (env[name] && Number.isInteger(p) && p > 0) return { port: p, source: name };
+    }
+    return { port: EVERYDAY_PORT, source: 'default' };
+}
+
+const inWorktreePath = (p) => !!p && `${p}/`.includes('/.claude/worktrees/');
+
+/**
+ * restart-bridge.sh's rule: from a worktree, 45888 only when named with --port.
+ * A message, or null. Pure.
+ */
+function worktreeRefusal({ port, source }, { cwd, scriptPath }) {
+    if (port !== EVERYDAY_PORT || source === '--port') return null;
+    const where = inWorktreePath(cwd) ? cwd : inWorktreePath(scriptPath) ? path.dirname(path.dirname(scriptPath)) : null;
+    if (!where) return null;
+    return `${where} is a worktree, and ${EVERYDAY_PORT} is the everyday bridge`
+        + `${source === 'default' ? '' : ` (from ${source})`}. Use your own: tgx --port 45899 …`
+        + ` (or name --port ${EVERYDAY_PORT} if you really mean the everyday one).`;
+}
+
+/** An HTTP status → an exit code. Pure. */
+function exitForStatus(status) {
+    if (status >= 200 && status < 300) return EXIT.OK;
+    if (status === 401 || status === 403) return EXIT.AUTH;
+    if (status === 404) return EXIT.NOT_FOUND;
+    return EXIT.FAILED;
+}
+
+function tokenFile(env) {
+    const base = env.XDG_DATA_HOME || path.join(env.HOME || os.homedir(), '.local', 'share');
+    return path.join(base, 'tgxcode', 'token');
+}
+
+function request(port, method, route, body, token) {
+    return new Promise((resolve) => {
+        const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
+        const req = http.request({
+            host: '127.0.0.1', port, method, path: route, timeout: 30_000,
+            headers: {
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                'X-TGXCode-Client': '1', 'X-Claude-Sessions-Client': '1',
+                ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
+            },
+        }, (res) => {
+            const chunks = [];
+            res.on('data', c => chunks.push(c));
+            res.on('end', () => {
+                const text = Buffer.concat(chunks).toString('utf8');
+                let json = null;
+                try { json = JSON.parse(text); } catch { /* not JSON */ }
+                resolve({ status: res.statusCode, body: json, text });
+            });
+        });
+        req.on('timeout', () => req.destroy(new Error('timed out')));
+        req.on('error', (err) => resolve({ status: 0, error: err.message }));
+        if (payload) req.write(payload);
+        req.end();
+    });
+}
+
+const enc = encodeURIComponent;
+
+/**
+ * Run one command. `io` is {cwd, env, out(line), err(line), scriptPath, opener}
+ * so the tests can drive it; returns the exit code.
+ */
+async function main(argv, io = {}) {
+    const env = io.env || process.env;
+    const cwd = io.cwd || process.cwd();
+    const out = io.out || ((s) => process.stdout.write(`${s}\n`));
+    const err = io.err || ((s) => process.stderr.write(`${s}\n`));
+    const scriptPath = io.scriptPath !== undefined ? io.scriptPath : realScript();
+
+    const parsed = parseArgs(argv);
+    if (parsed.error) {
+        err(`tgx: ${parsed.error}`);
+        err('Run tgx --help for usage.');
+        return EXIT.USAGE;
+    }
+    const { cmd, args, flags } = parsed;
+    if (cmd === 'help' || flags.help) { out(USAGE); return EXIT.OK; }
+
+    const where = resolvePort(flags, env);
+    const refused = worktreeRefusal(where, { cwd, scriptPath });
+    if (refused) { err(`tgx: ${refused}`); return EXIT.REFUSED; }
+    if (flags.verbose) err(`tgx: port ${where.port} (${where.source})`);
+
+    const health = await request(where.port, 'GET', '/api/health');
+    if (!health.status || !health.body || health.body.app !== 'tgxcode') {
+        err(`tgx: no TGXCode bridge on port ${where.port}${health.error ? ` (${health.error})` : ''}.`);
+        return EXIT.UNREACHABLE;
+    }
+    if (flags.verbose && health.body.root) err(`tgx: serving ${health.body.root}`);
+
+    let token = null;
+    try { token = fs.readFileSync(tokenFile(env), 'utf8').trim(); } catch {
+        err(`tgx: cannot read the token at ${tokenFile(env)}.`);
+        return EXIT.AUTH;
+    }
+    const call = (method, route, body) => request(where.port, method, route, body, token);
+
+    // Print the answer (or the refusal) and give the exit code.
+    const finish = (r, say) => {
+        if (!r.status) { err(`tgx: the bridge stopped answering (${r.error}).`); return EXIT.UNREACHABLE; }
+        const code = exitForStatus(r.status);
+        if (flags.json) out(r.text.trim());
+        else if (code !== EXIT.OK) err(`tgx: ${(r.body && (r.body.error || r.body.message)) || `HTTP ${r.status}`}`);
+        else if (say) say(r.body);
+        if (code === EXIT.AUTH && r.body && r.body.remote) return EXIT.REFUSED;
+        return code;
+    };
+
+    // A shortened id → the full one, from the session list.
+    const resolveId = async (id) => {
+        if (/^[0-9a-f-]{36}$/i.test(id)) return { id };
+        const r = await call('GET', '/api/sessions?limit=500');
+        if (r.status !== 200 || !r.body) return { code: finish(r) };
+        const hits = (r.body.sessions || []).filter(s => s.sessionId.startsWith(id));
+        if (hits.length === 1) return { id: hits[0].sessionId };
+        err(`tgx: ${hits.length ? `"${id}" matches ${hits.length} sessions` : `no session starts with "${id}"`}.`);
+        return { code: hits.length ? EXIT.USAGE : EXIT.NOT_FOUND };
+    };
+
+    if (cmd === 'sessions') {
+        const q = flags.query ? `&q=${enc(flags.query)}` : '';
+        const r = await call('GET', `/api/sessions?limit=${flags.all ? 500 : 50}${q}`);
+        return finish(r, (b) => {
+            const rows = (b.sessions || []).filter(s => flags.all || !s.archived);
+            for (const s of rows) {
+                const state = s.live ? 'live' : '-';
+                out([s.sessionId, state, s.projectName || '-', (s.title || '').replace(/\s+/g, ' ')].join('\t'));
+            }
+        });
+    }
+
+    if (cmd === 'send') {
+        const got = await resolveId(args[0]);
+        if (!got.id) return got.code;
+        // Its own mode, sent back unchanged: a send without one sets `auto`.
+        const s = await call('GET', `/api/sessions/${enc(got.id)}?tail=0`);
+        if (s.status !== 200) return finish(s);
+        const mode = (s.body.runner && s.body.runner.permissionMode)
+            || (s.body.summary && s.body.summary.permissionMode) || undefined;
+        const r = await call('POST', `/api/sessions/${enc(got.id)}/send`,
+            { text: args[1], ...(mode ? { permissionMode: mode } : {}) });
+        return finish(r, (b) => out(b.queued ? `queued for ${got.id}` : `sent to ${got.id}`));
+    }
+
+    if (cmd === 'new') {
+        const body = { cwd: path.resolve(cwd, flags.cwd), prompt: args[0] };
+        if (flags.title) body.title = flags.title;
+        if (flags.model) body.model = flags.model;
+        if (flags.effort) body.effort = flags.effort;
+        if (flags.mode) body.permissionMode = flags.mode;
+        if (flags.test) body.test = true;
+        const r = await call('POST', '/api/sessions', body);
+        return finish(r, (b) => out(b.sessionId));
+    }
+
+    if (cmd === 'fire') {
+        const id = enc(args[0]);
+        const r = flags.api
+            ? await call('POST', `/api/schedules/${id}/fire`, flags.text ? { text: flags.text } : {})
+            : await call('POST', `/api/schedules/${id}/run`);
+        return finish(r, (b) => out(b.sessionId || (b.deferred ? 'deferred' : 'started')));
+    }
+
+    if (cmd === 'notify') {
+        const body = { text: args[0] };
+        if (flags.title) body.title = flags.title;
+        if (flags.session) {
+            const got = await resolveId(flags.session);
+            if (!got.id) return got.code;
+            body.sessionId = got.id;
+        }
+        const r = await call('POST', '/api/notify', body);
+        return finish(r, () => {});
+    }
+
+    if (cmd === 'open') {
+        const got = await resolveId(args[0]);
+        if (!got.id) return got.code;
+        const r = await call('POST', `/api/sessions/${enc(got.id)}/open`, {});
+        const code = finish(r, () => {});
+        if (code !== EXIT.OK || !r.body || r.body.delivered > 0) return code;
+        // No desktop window is up: the page itself, in a browser if one can be had.
+        const url = `http://127.0.0.1:${where.port}/#/session/${got.id}`;
+        if (!flags.json) out(url);
+        if (!flags.noBrowser) await (io.opener || openUrl)(url);
+        return EXIT.OK;
+    }
+
+    return EXIT.USAGE;
+}
+
+function realScript() {
+    try { return fs.realpathSync(__filename); } catch { return __filename; }
+}
+
+/** wslview on WSL, else xdg-open; quietly nothing if neither is there. */
+function openUrl(url) {
+    return new Promise((resolve) => {
+        const tryOne = (cmds) => {
+            if (!cmds.length) return resolve(false);
+            const child = spawn(cmds[0], [url], { stdio: 'ignore', detached: true });
+            child.on('error', () => tryOne(cmds.slice(1)));
+            child.on('spawn', () => { child.unref(); resolve(true); });
+        };
+        tryOne(['wslview', 'xdg-open']);
+    });
+}
+
+module.exports = { parseArgs, resolvePort, worktreeRefusal, exitForStatus, tokenFile, main, EXIT, USAGE };
+
+if (require.main === module) {
+    main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+}

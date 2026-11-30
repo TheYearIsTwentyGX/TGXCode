@@ -23,7 +23,7 @@
 
 const changes = require('../changes');
 const orchestration = require('../orchestration');
-const { broadcast } = require('../events');
+const { broadcast, clients, sseSend } = require('../events');
 const { openFile } = require('../explorer');
 const { HandoffLimit, stateOf: handoffState, wakeFailure, wakes } = require('../handoff');
 const { NEXT, readJson, send } = require('../http');
@@ -811,6 +811,26 @@ async function handle(req, res, url, pathname, seg, who) {
             }
             const out = await openFile(file);
             return send(res, out.ok ? 200 : 502, { ...out, file });
+        }
+
+        // --- open: bring the desktop window to this session ---------------------
+        // What `tgx open <id>` asks for. Sent only to desktop windows (`shell=1`
+        // on /api/events), which raise themselves and open the conversation.
+        // `delivered` is how many there were; 0 leaves the caller to open the
+        // page some other way. Local only: from a phone it would raise a window
+        // nobody is in front of.
+        if (tail === 'open' && req.method === 'POST') {
+            if (who.remote) {
+                return send(res, 403, { error: 'opening a desktop window is only for this machine', remote: true });
+            }
+            if (!index.summary(sessionId)) return send(res, 404, { error: 'session not found' });
+            let delivered = 0;
+            for (const c of clients.values()) {
+                if (!c.shell) continue;
+                sseSend(c, 'open-session', { sessionId });
+                delivered++;
+            }
+            return send(res, 200, { sessionId, delivered, url: `/#/session/${sessionId}` });
         }
 
         // --- budget ------------------------------------------------------------

@@ -380,6 +380,12 @@ up for you.
   `~/.claude/settings.json` at `scripts/quota-statusline.py`; it refuses to
   overwrite a status line you already have.
 - **A phone.** Tailscale, then [`docs/remote.md`](docs/remote.md).
+- **The `tgx` command.** `bin/tgx` drives the app from a shell: `tgx sessions`,
+  `tgx send <id> "…"`, `tgx new --cwd . "…"`, `tgx fire <schedule>`,
+  `tgx notify "…"`, `tgx open <id>`, with `--json` and exit codes for scripts. To put
+  it on your PATH, link it into a directory that is already there, for example
+  `ln -s "$PWD/bin/tgx" ~/.local/bin/tgx` from the checkout. `tgx --help` lists the
+  rest, and [`docs/manual.md`](docs/manual.md) §The `tgx` command covers it.
 
 **Moving from another machine?** What is yours rather than the repo's lives in
 three places — copy them across before the first launch:
@@ -632,6 +638,7 @@ Two rules worth knowing before you send a patch:
 | `scripts/build.js` | `npm run build` — `install.ps1` from WSL, electron-builder on Linux |
 | `scripts/release.js` | `npm run release:local` — build the Windows shell without closing the app, and publish it to the updates folder; `--info` prints what a build would be |
 | `scripts/win.js` | Helpers for reaching the Windows side from WSL |
+| `bin/tgx` | The `tgx` shell command: the HTTP API with the token and client headers, finding the port and refusing the everyday one from a worktree; `--json` and exit codes |
 | `scripts/restart-bridge.sh` | `npm run restart` — restart the everyday bridge onto new code, and the nightly cron's entry point |
 | `scripts/land.sh` | `npm run land` — merge a worktree's PR, fast-forward the main checkout, restart the bridge if `bridge/` changed |
 | `scripts/screenshots/index.js` | `npm run screenshots` — an isolated demo bridge (temporary HOME and state, a free port, never 45888, no real `claude`), Playwright's Chromium, and the images written to `docs/screenshots/`. Scans what is on the page for anything private before it keeps a picture |

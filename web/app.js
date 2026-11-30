@@ -3010,7 +3010,9 @@ wirePalette();
 // ── streaming ────────────────────────────────────────────────────────────
 
 function connect() {
-    const es = new EventSource('/api/events');
+    // `shell=1` marks the desktop window, which `POST /api/sessions/:id/open`
+    // (the `tgx open` command) brings forward.
+    const es = new EventSource(window.claudeShell ? '/api/events?shell=1' : '/api/events');
 
     es.addEventListener('hello', (e) => {
         state.clientId = JSON.parse(e.data).clientId;
@@ -3650,6 +3652,12 @@ function connect() {
     // The open conversation's spend, after one of its turns finished.
     es.addEventListener('session-spend', (e) => applySessionSpend(JSON.parse(e.data)));
     es.addEventListener('session-budget', (e) => applySessionBudget(JSON.parse(e.data)));
+    // `tgx open <id>`: raise this window and show that conversation.
+    es.addEventListener('open-session', (e) => {
+        const { sessionId } = JSON.parse(e.data);
+        if (window.claudeShell) window.claudeShell.revealWindow();
+        if (sessionId) openSession(sessionId);
+    });
     es.addEventListener('turn-complete', (e) => {
         const r = JSON.parse(e.data);
         state.unsent.delete(r.sessionId);   // it is in the transcript now

@@ -3879,7 +3879,8 @@ leave it out.
 `type` is one of `permission`, `plan`, `question`, `finished`, `failed`, `stalled`, `agent-done`,
 `peer-message`, `handoff`, `schedule-findings`, `schedule-failed`, `schedule-missed`,
 `later-failed`, `later-missed`, `budget` (a session passed its budget and was stopped,
-§*Budgets*; in the `failures` category, so loud unless that or its project is muted). Treat an unknown `type` as a plain row.
+§*Budgets*; in the `failures` category, so loud unless that or its project is muted), `external` (posted with `POST /api/notify`; always loud,
+`sessionId` often null). Treat an unknown `type` as a plain row.
 `summary` is clipped to 200 characters and `detail` to 400.
 
 **`sessionId` may be `null`, and it is on two of the three schedule types.** Every row
@@ -4961,7 +4962,9 @@ fresh id per poll is a fresh lease per poll). The rules:
   anything works, because the bridge counts a stream from the moment it opens, and it
   is no longer needed once `pollingViewers` appears in `/api/health`.
 
-`GET /api/events` — SSE, `text/event-stream`. Then tell it what to follow:
+`GET /api/events[?shell=1]` — SSE, `text/event-stream`. `shell=1` is for the desktop
+window only: it marks the stream as one `POST /api/sessions/:id/open` may raise, and is
+ignored from a remote caller. A phone leaves it out. Then tell it what to follow:
 
 ```
 POST /api/subscribe  { clientId, sessionId, offset, agent, overview, taskboard }
@@ -5030,6 +5033,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `orchestrator` | **the whole `GET /api/sessions/:id/orchestrator` payload** for one orchestrator (see §*Orchestrators*), so there is nothing to refetch. Sent on any change to it — an item filed, read or settled, a worker started, closed or queued, a worker's `state` or `pending` changing, a worker's PR changing status in the bridge's PR cache, settings, the summary or a decision answered, a pause or a resume — **debounced by about 250 ms**, so a burst is one event carrying the end state. Followed by one `sessions-changed` for the whole burst, which is where the rail counts come from. `enabled: false` means the role was just turned off |
 | `standing-changed` | `{sessionId, standing}` — `standing` is `{text, source, at}` exactly as on the session summary (`text` a string, `source` `"model"` or `"extract"`, `at` epoch ms), or null. Patch that row's `standing`; there is nothing to refetch. Fires about fifteen seconds after a `turn-complete`, and only when the line was actually rewritten — a turn whose reply was already summarised sends nothing |
 | `turn-complete` | `{sessionId, isError, detail, retries, costUsd, durationMs, numTurns, stopReason, usageLimit, notify, routed}` — the runner's `lastResult` with the session id on it, plus the level (§*Notification levels*) and `routed` (`"orchestrator"` or null). `detail` is null unless `isError`. `usageLimit` as in `lastResult` (§*`runner-status`*) |
+| `open-session` | `{sessionId}` — **only to desktop windows** (`/api/events?shell=1`): raise the window and show this session. Sent by `POST /api/sessions/:id/open`, which `tgx open` calls. A client that is not a desktop window never receives it |
 | `session-budget` | `{sessionId, budget: BudgetStatus \| null}` — a session's budget was set, changed or cleared (§*Budgets*). Replace the header's budget with it |
 | `session-spend` | `{sessionId, totals, basis, budget: BudgetStatus \| null}` — `budget` is the session's cap, if any (§*Budgets*). The rest: `totals` is the `Totals` object of `GET /api/analytics/sessions/:id` and `basis` its `basis`, `"api-equivalent"` or `"tokens"` (a Codex session: show no dollar figure): that session's all-time spend. Sent to every client shortly after a `turn-complete`, once the transcript has been re-read. Replace the header figure with it. Only for turns this bridge ran: a session in a terminal sends nothing, so re-fetch on open |
 | `send-failed` | `{sessionId, kind, message, unsent: [text], notify}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
@@ -5497,6 +5501,29 @@ example when auto-merge is off for the repository. Both are recorded on the PR's
   bridge, before gh is asked anything.
 - **Refused remotely** (`403 {remote: true}`): it writes to GitHub as the user, and a phone
   cannot take it back.
+
+### `POST /api/notify`
+
+`{text: string, title?: string, sessionId?: string}` → `200 {ok: true, id: string}`.
+Files a **loud notification row of type `external`** (`summary` is `text`; `title` is
+`title`, else the session's, else `"TGXCode"`), broadcasts it as `notification` and
+pushes it as `kind: "other"`, `event: "external"`, headline `TGXCode notification`. On
+a development bridge it is pushed only for a test session, as every push is. It exists
+for `tgx notify` and for scripts.
+
+- `400` without `text`, or for `text` over 500 characters. `title` is clipped to 100.
+- `404` when `sessionId` names no session.
+- **`429` past 30 a minute**, counted for the whole bridge.
+- **Allowed remotely** (see docs/remote.md for why).
+
+### `POST /api/sessions/:id/open`
+
+No body → `200 {sessionId, delivered: number, url: string}`. Sends `open-session
+{sessionId}` to every **desktop window**, meaning an `/api/events` stream opened with
+`?shell=1` by a local caller. The window raises itself and shows the session.
+`delivered` is how many there were. With `0` nothing is open, and `url`
+(`/#/session/<id>`, relative to the bridge) is what to open instead. `404` for an
+unknown session. **Refused remotely** (`403 {error, remote: true}`).
 
 ### `POST /api/sessions/:id/send`
 
@@ -8619,7 +8646,7 @@ and plain `application/json` when it did not:
 { v: 1,
   kind: "ask" | "failed" | "finished" | "decision" | "pr" | "test" | string,
   event: "permission" | "plan" | "question" | "failed" | "stalled" | "finished"
-         | "decision" | "pr-wake" | "autopilot-stopped" | "budget" | "test" | string,
+         | "decision" | "pr-wake" | "autopilot-stopped" | "budget" | "external" | "test" | string,
   sessionId: string | null,           // null only for a test
   requestId: string | null,           // an ask's, for POST /api/sessions/:id/permission
   title: string,                      // a fixed headline, below
@@ -8638,7 +8665,8 @@ The headline is fixed per `event`, ASCII, and says nothing about the session:
 `A turn may be stuck`, `A turn finished`, `A decision is needed`,
 `A PR needs attention` (`pr-wake`), `Auto-fix stopped on a PR` (`autopilot-stopped`),
 `A budget was spent` (`budget`, sent as `kind: "failed"` and gated by the `failed`
-setting), `TGXCode test notification`. A `pr` push's `sessionId` is the session autopilot woke;
+setting), `TGXCode notification` (`external`, from `POST /api/notify`, gated by `other`),
+`TGXCode test notification`. A `pr` push's `sessionId` is the session autopilot woke;
 at `full` its summary is the PR key and the reasons (`owner/repo#12: checks failed`).
 
 | `content` | adds |

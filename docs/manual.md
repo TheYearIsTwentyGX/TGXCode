@@ -828,6 +828,31 @@ The spend is read at the end of every turn and, for budgeted sessions only, ever
 seconds or so while a turn runs. It can therefore overshoot by whatever one stretch of
 a turn costs.
 
+### The `tgx` command
+
+`bin/tgx` drives the app from a shell or a script. It is plain Node with no
+dependencies. Link it onto your PATH (`ln -s "$PWD/bin/tgx" ~/.local/bin/tgx` from the
+checkout) or call it by path.
+
+| Command | Does |
+|---|---|
+| `tgx sessions [--all] [-q text]` | One line per session: id, `live` or `-`, project, title. Archived ones only with `--all` |
+| `tgx send <id> "message"` | Sends to a session in the permission mode it is already in |
+| `tgx new --cwd <dir> "prompt"` | Starts a session and prints its id. `--title`, `--model`, `--effort`, `--mode`, `--test` |
+| `tgx fire <scheduleId>` | Runs a schedule now, as its Run now button does. `--api --text "…"` fires an API-triggered one with a payload |
+| `tgx notify "text"` | Raises a TGXCode notification, which reaches History, the desktop and push. `--title`, `--session <id>`. At most 30 a minute |
+| `tgx open <id>` | Brings the desktop window forward on that session. With no window open it prints the page's URL and opens it in a browser (`--no-browser` only prints) |
+
+A session id can be shortened to any prefix that matches only one session. `--json`
+prints the bridge's answer unchanged. The exit codes are for scripts: 0 ok, 1 bad
+usage, 2 refused, 3 no bridge on that port, 4 not authorised, 5 not found, 6 anything
+else.
+
+**Which bridge** it talks to: `--port`, else `TGXCODE_PORT`, else 45888. `--verbose`
+says which, and which checkout that bridge serves. Run from a worktree, it refuses
+45888 unless you name it with `--port`, the rule `scripts/restart-bridge.sh` keeps, so
+an agent in a worktree reaches its own dev bridge rather than your window.
+
 ### Folded tool calls
 
 Between one message and the next an agent may make thirty tool calls, and a
