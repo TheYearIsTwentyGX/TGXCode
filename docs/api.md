@@ -1627,9 +1627,9 @@ idle, ts}`) and **no items**; a client that wants the list has to ask here.
 `task-list` event under *The live channel* is the live path, and polling this at
 the end of a turn is not the same thing.
 
-### `GET /api/sessions/:id/changes[?refresh=1]`
+### `GET /api/sessions/:id/changes[?refresh=1][&scope=session|turn]`
 
-`{ dir, checkedAt, git: {...}, edits: [...], agents: {total, edited}, added, deleted }`
+`{ dir, checkedAt, git: {...}, edits: [...], scope, since, agents: {total, edited}, added, deleted }`
 — what this session changed, in the two ways that question has an answer. Both are
 sent because **neither is a better version of the other**, and the client is
 expected to draw them as two lists rather than reconcile them.
@@ -1646,6 +1646,12 @@ root where it is inside one, absolute where it is not), `added`, `deleted`, an
 - `agent` — `{toolUseId, agentType, description}`, set only when *every* edit came
   from a subagent, so there is no call in this transcript to jump to. Where both
   touched a file, `toolId` wins and `agent` is null.
+
+Each entry also carries **`toolIds: string[]`** — the `tool_use` id of every edit
+this transcript made to the file, oldest first, so a client holding the conversation
+can draw exactly those edits' patches and no others. A subagent's edits are **not**
+in it (they are in the subagent's transcript), so it is `[]` on a row where `agent`
+is set, and shorter than `edits` where both touched the file.
 
 Counted from the structured patch Claude Code recorded with the call, not by
 re-diffing a file that has moved on since. Only `Edit`, `Write`, `MultiEdit` and
@@ -1671,6 +1677,24 @@ it on disk) or `status-failed`. Sessions run outside a repository are ordinary.
 
 `agents` says how many subagents the session spawned and how many of them changed
 a file, so a client can explain a count that looks too small.
+
+**`scope`** is `"session"` (the default: every edit the session ever made) or
+`"turn"`: only the edits made **since the latest message that started a turn** — one
+you sent, or one an orchestrator sent its worker; the same moments the turn rail
+marks. Anything else is a `400 {error}`, checked before the session is looked up.
+Under `turn`, `edits` keeps only files with an edit in that turn, and every count on
+an entry (`added`, `deleted`, `edits`, `firstTs`/`lastTs`, `toolIds`) and the
+top-level `added`/`deleted` are recounted from those edits alone. The conversation's
+own edits are placed by **transcript order**, not timestamp, and belong to the turn
+the call was made in even if its result lands after the next message. A subagent's
+edits share no order with the conversation, so they are placed by time: kept when
+stamped at or after `since.ts`. **`git` ignores `scope`** — the working tree has no
+turns — so the tree list is the same under both.
+
+**`since`** is `{id: string, ts: string|null}` — the message that started the
+current turn (`id` is the event id the transcript gives it) — or `null` when the
+conversation has no such message yet, in which case `scope=turn` returns everything,
+as `session` does. Sent under both scopes. The response echoes `scope`.
 
 `refresh=1` drops the cached `git status` **for this directory only** — a 15s TTL
 otherwise, shared with `/api/dashboard`, which asks the same question of the same

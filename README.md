@@ -52,6 +52,12 @@ the turn reads it.
 every open pull request, linked back to the session that did it. PR status —
 draft, approved, checks failing, conflicting, merged — sits on the session title.
 
+**Review the diff, then send it back.** Click a line in a session's diff, or drag
+across several, and say what should change. The comments collect as chips beside
+the transcript and go to the agent as one message, each citing its file and lines,
+queued behind a turn that is still running. Switch the list to *Since your last
+message* to review only what the latest turn did, and tick files off as viewed.
+
 **Dev servers, found not configured.** When a session brings a port up it appears
 as a chip; one click shows its page — in the window's own browser preview, or in
 [DevBrowser](https://github.com/TheYearIsTwentyGX/dev-browser), as Settings says —
@@ -114,6 +120,13 @@ full size.
 <a href="docs/screenshots/images.png"><img src="docs/screenshots/images.png" alt="An image from a conversation, opened full size"></a><br>
 <sub><b>Images.</b> Every picture in a conversation, once each — pasted by you or handed back by a tool.</sub>
 </td>
+</tr>
+<tr>
+<td valign="top">
+<a href="docs/screenshots/diff-comments.png"><img src="docs/screenshots/diff-comments.png" alt="Review comments being written on a diff"></a><br>
+<sub><b>Review comments.</b> Comment on lines of a diff and send them all to the agent as one message.</sub>
+</td>
+<td valign="top"></td>
 </tr>
 </table>
 
@@ -644,7 +657,9 @@ Two rules worth knowing before you send a patch:
 | `web/transcript/review.js` | Reviewing a plan or a question after the fact |
 | `web/transcript/subagents.js` | The subagent list and the pane that opens one's transcript |
 | `web/transcript/suggestions.js` | Suggested follow-ups — the panel, the dialog that shows one at a readable width, and starting or dismissing one |
-| `web/transcript/changes.js` | What this session changed, its scratchpad, and the diff viewer (diff2html, read as `window.Diff2Html`, never imported), which also shows a scratchpad file |
+| `web/transcript/changes.js` | What this session changed (the whole session or since your last message), its scratchpad, and the diff viewer (diff2html, read as `window.Diff2Html`, never imported), which also shows a scratchpad file |
+| `web/transcript/diff-comments.js` | Review comments as logic, no DOM: a unified diff parsed into lines, a selection turned into a cited, quoted comment, and the one message they are sent as |
+| `web/transcript/diff-review.js` | Review comments on the page: line clicks on the diff by delegation, a layer of our own over diff2html's markup, the drawer's chips and Send, and Viewed marks |
 | `web/transcript/reviews.js` | The Reviews pane beside the transcript, the dialog with one review's findings (Fix in chat, open the file), and the Run menu |
 | `web/transcript/checklist.js` | The session's own task list, the column left of the transcript |
 | `web/transcript/layout.js` | The width the log lays itself out at, the composer's insets, and sliding a side column in and out |

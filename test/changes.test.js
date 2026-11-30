@@ -258,6 +258,91 @@ const only = (events) => {
     ok('the file touched most recently is at the top');
 }
 
+// --- since your last message ------------------------------------------------
+
+const msg = (ts, kind = 'user') => ({ id: `msg_${++nextId}`, kind, ts, text: 'go' });
+const edit = (file, added, ts) => call('Edit', { file_path: file },
+    { filePath: file, patch: patch(added, 0) }, { ts });
+
+{
+    const turn = { n: 0, since: null };
+    const into = changes.fromEvents([
+        msg('2026-08-21T10:00:00.000Z'),
+        edit('/repo/a.ts', 3, '2026-08-21T10:00:05.000Z'),
+        edit('/repo/b.ts', 1, '2026-08-21T10:00:06.000Z'),
+    ], { turn });
+    // The second message, and an edit stamped in the *same millisecond* as it.
+    // Placed by order, it is after the message; by time it would be a tie, and a
+    // tie broken either way is wrong for one of the two edits around it.
+    const second = msg('2026-08-21T10:05:00.000Z');
+    changes.fromEvents([
+        second,
+        edit('/repo/a.ts', 2, '2026-08-21T10:05:00.000Z'),
+        edit('/repo/c.ts', 4, '2026-08-21T10:05:01.000Z'),
+    ], { into, turn });
+
+    assert.deepStrictEqual(turn.since, { id: second.id, ts: second.ts });
+    const out = changes.summarize(changes.sinceTurn(into, turn), { root: '/repo' });
+    assert.deepStrictEqual(out.map(f => f.relPath).sort(), ['a.ts', 'c.ts'],
+        'b.ts was the previous turn');
+    const a = out.find(f => f.relPath === 'a.ts');
+    assert.strictEqual(a.added, 2, 'counted from this turn\'s edits only');
+    assert.strictEqual(a.edits, 1);
+    assert.strictEqual(a.toolIds.length, 1);
+
+    const whole = changes.summarize(into, { root: '/repo' });
+    assert.strictEqual(whole.find(f => f.relPath === 'a.ts').added, 5,
+        'the whole session is untouched by the filter');
+    ok('scope=turn keeps the edits after the last message, placed by order, recounted');
+}
+
+{
+    // A result arriving after the next message belongs to the turn that called it.
+    const turn = { n: 0, since: null };
+    const into = new Map();
+    const pending = new Map();
+    const c = call('Edit', { file_path: '/repo/a.ts' }, null, { status: 'pending' });
+    changes.fromEvents([msg('2026-08-21T10:00:00.000Z'), c], { into, pending, turn });
+    changes.fromEvents([msg('2026-08-21T10:01:00.000Z'), {
+        id: `${c.id}:result`, kind: 'tool-result', toolId: c.id, status: 'ok',
+        resultTs: '2026-08-21T10:01:00.000Z',
+        result: { filePath: '/repo/a.ts', patch: patch(1, 0) },
+    }], { into, pending, turn });
+    assert.strictEqual(changes.sinceTurn(into, turn).size, 0);
+    ok('an edit is placed in the turn it was called in, not the one its result lands in');
+}
+
+{
+    // Orchestrator messages start a worker's turn the way yours do.
+    const turn = { n: 0, since: null };
+    changes.fromEvents([msg('2026-08-21T10:00:00.000Z', 'orchestrator-message')], { turn });
+    assert.strictEqual(turn.n, 1);
+    ok('a message from an orchestrator starts a turn');
+}
+
+{
+    // A subagent shares no order with the conversation, so its edits go by time.
+    const turn = { n: 0, since: null };
+    const into = changes.fromEvents([msg('2026-08-21T10:00:00.000Z')], { turn });
+    const agent = { toolUseId: 'toolu_task_9', agentType: 'Explore' };
+    const sub = changes.fromEvents([
+        edit('/repo/before.ts', 1, '2026-08-21T09:59:59.000Z'),
+        edit('/repo/after.ts', 1, '2026-08-21T10:00:00.000Z'),
+    ], { agent });
+    changes.merge(into, sub);
+    const out = changes.summarize(changes.sinceTurn(into, turn), { root: '/repo' });
+    assert.deepStrictEqual(out.map(f => f.relPath), ['after.ts']);
+    assert.deepStrictEqual(out[0].toolIds, [], 'a subagent\'s edit is not in this transcript');
+    ok('a subagent\'s edits are placed by time against the last message');
+}
+
+{
+    // No message yet — a session started from a prompt file, say — has no boundary.
+    const into = changes.fromEvents([edit('/repo/a.ts', 1, '2026-08-21T10:00:00.000Z')]);
+    assert.strictEqual(changes.sinceTurn(into, { n: 0, since: null }).size, 1);
+    ok('with no message there is no boundary, and every edit is kept');
+}
+
 // ---------------------------------------------------------------------------
 // git status
 // ---------------------------------------------------------------------------

@@ -2180,8 +2180,14 @@
         <option value="staged">Staged only</option>
         <option value="unstaged">Unstaged only</option>
       </select>
+      <!-- A row of the drawer's edits list only: marked here or on the row, and
+           unmarked by itself when the file changes again (diff-review.js). -->
+      <label id="diff-viewed-wrap" class="diff-opt" hidden><input id="diff-viewed" type="checkbox"> Viewed</label>
       <span class="spacer"></span>
       <span id="diff-note" class="diff-note"></span>
+      <!-- Review comments: click a line number, or drag across lines, to write
+           one. Shown once this session has any; sends them all as one message. -->
+      <button id="diff-review-send" class="btn small primary" type="button" hidden>Send comments</button>
       <button id="diff-jump" class="btn small" type="button" hidden>Jump to the edit</button>
       <!-- Scratchpad files only. They are outside the repository, so there is no
            open-file route for them; this posts to /api/fs/open instead. -->

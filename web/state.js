@@ -287,7 +287,14 @@ export const state = {
         on: localStorage.getItem('changesOn') === '1',
         shut: localStorage.getItem('changesShut') === '1',
         sessionId: null, data: null, scratch: null, at: 0, loading: false, error: null,
+        // The whole session, or only what changed since the latest message that
+        // started a turn (`scope=turn` on /changes). A window property, like `on`.
+        scope: localStorage.getItem('changesScope') === 'turn' ? 'turn' : 'session',
     },
+    // Review comments on diffs, per session id, and the "viewed" marks on the
+    // drawer's rows — both read from localStorage the first time they are asked
+    // for (web/transcript/diff-review.js), so this browser's, not the phone's.
+    review: { comments: new Map(), viewed: null },
     // The file on screen in the diff viewer.
     //
     // Values copied off a row, never the row itself. `renderChanges` redraws on
@@ -308,6 +315,19 @@ export const state = {
         mode: 'worktree', source: null, text: null, meta: null,
         toolId: null, agent: null, scratchKey: null,
         loading: false, error: null, stale: false, req: 0,
+        // Only these edits' patches, from the transcript: a row opened under the
+        // drawer's "since your last message" scope. Null for every edit.
+        only: null,
+        // The drawer row this was opened from, for its Viewed mark; null for a
+        // row that has none (the tree, the scratchpad).
+        viewRow: null,
+        // Commenting: the lines selected (`fi` a file block, `anchor`/`focus`
+        // indexes into it — diff-comments.js), whether the editor is open and on
+        // which comment (`{id: null}` for a new one), what is typed in it, and
+        // whether a drag-selection is being offered as a comment.
+        sel: null, editing: null, draft: '', offer: false,
+        // A review comment to scroll to once the file has painted (a chip click).
+        reveal: null,
         split: localStorage.getItem('diffSplit') === '1',
         words: localStorage.getItem('diffWords') !== '0',
         wrap: localStorage.getItem('diffWrap') === '1',

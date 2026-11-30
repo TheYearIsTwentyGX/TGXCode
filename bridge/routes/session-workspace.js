@@ -146,6 +146,13 @@ async function handle(req, res, url, pathname, seg, who) {
         // Not on the summary, for `prs`' reason one line further down: it shells
         // out, and the session list must never wait on that.
         if (tail === 'changes' && req.method === 'GET') {
+            // Which edits: the whole session, or only those since the latest
+            // message that started a turn. Checked before the session is looked
+            // up, as `/diff`'s `mode` is, so a 400 says nothing about which ids exist.
+            const scope = url.searchParams.get('scope') || 'session';
+            if (scope !== 'session' && scope !== 'turn') {
+                return send(res, 400, { error: 'scope must be session or turn' });
+            }
             // The summary, not the transcript: `changes.js` reads the file itself,
             // from wherever it stopped last time. A panel that re-asked on every
             // turn would otherwise re-parse the whole conversation each time, and
@@ -172,6 +179,7 @@ async function handle(req, res, url, pathname, seg, who) {
                 // The repository root where there is one, so a path reads the same
                 // here as it does in the tree list beside it.
                 root: (tree && tree.root) || dir,
+                scope,
             });
             if (!derived) return send(res, 404, { error: 'session not found' });
 
@@ -180,6 +188,8 @@ async function handle(req, res, url, pathname, seg, who) {
                 checkedAt: new Date().toISOString(),
                 git: tree,
                 edits: derived.files,
+                scope: derived.scope,
+                since: derived.since,
                 agents: derived.agents,
                 added: derived.added,
                 deleted: derived.deleted,
