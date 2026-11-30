@@ -387,6 +387,7 @@ class SessionIndex extends EventEmitter {
         const known = this.knownIds();
         if (this.flags) this.flags.prune(known);
         if (this.suggestions) this.suggestions.prune(known);
+        if (this.attempts) this.attempts.prune(known);
 
         if (changed) { this._scheduleSave(); this.emit('changed'); }
         // After the index is in place, so a listener asking for the summary of
@@ -710,6 +711,10 @@ class SessionIndex extends EventEmitter {
             // `{text, source, at}` — a line about where the last turn left things,
             // or null. See bridge/standing.js for where it comes from.
             standing: this.standing ? this.standing.forSession(m.sessionId) : null,
+            // One of several attempts at the same prompt, if it is:
+            // `{groupId, name, index, of, label, kept}`, `kept` null while the
+            // group is undecided. Null on everything else. See bridge/attempts.js.
+            attempt: this.attempts ? this.attempts.forSession(m.sessionId) : null,
             cwd: moved ? moved.cwd : m.cwd,
             projectCwd: moved ? moved.projectCwd : m.projectCwd,
             projectName: projectName(moved ? moved.projectCwd : (m.projectCwd || m.cwd)),
@@ -1299,6 +1304,7 @@ class SessionIndex extends EventEmitter {
         // By id first: a stamp spares a fresh flag from prune, not from a delete.
         if (this.flags) { this.flags.forget(sessionId); this.flags.prune(left); }
         if (this.suggestions) this.suggestions.prune(left);
+        if (this.attempts) this.attempts.forget(sessionId);
         this._scheduleSave();
         this.emit('changed');
         return removed;

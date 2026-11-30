@@ -25,8 +25,9 @@ const { resolveWorkdir } = require('../runner');
 let index = null;
 let pool = null;
 let runs = null;
+let attempts = null;
 
-function init(deps) { ({ index, pool, runs } = deps); }
+function init(deps) { ({ index, pool, runs, attempts } = deps); }
 
 // A cap on one bulk removal, so a malformed body cannot keep git busy for an hour.
 const MAX_PATHS = 100;
@@ -37,6 +38,9 @@ function ctx(extra = {}) {
         runners: pool.statuses(),
         allow: (p) => cfg.withinRoots(p),
         stopRuns: (p) => { if (runs) runs.stopWorkspace(p); },
+        // A losing attempt of a decided group (bridge/attempts.js): the one
+        // case where unpushed and PR-less is not a reason to keep it.
+        waive: (p) => !!attempts && attempts.waives(p),
         ...extra,
     };
 }

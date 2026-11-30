@@ -97,6 +97,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'new-tree', 'new-mkdir', 'new-mkdir-name', 'new-mkdir-go', 'new-browse-note',
     'new-mkdir-gh', 'new-mkdir-gh-row', 'new-gh',
     'new-start-row', 'new-orch-row', 'new-orch', 'new-orch-note',
+    'new-ways-row', 'new-ways', 'new-ways-list', 'try-scrim', 'try-title', 'try-body', 'try-foot',
     'new-wt-row', 'new-wt', 'new-wt-fields', 'new-wt-name', 'new-wt-base', 'new-wt-note',
     'new-wt-setup-row', 'new-wt-setup', 'new-wt-setup-label',
     'new-tpl-row', 'new-tpl', 'new-tpl-edit', 'new-tpl-del', 'new-tpl-fill', 'new-tpl-save',
@@ -266,7 +267,10 @@ export function modalUp() {
         || isUp(dom.wtScrim)
         // Send to an orchestrator: no work in it either, and here for that
         // same last reason. It can be up over Start-a-session.
-        || isUp(dom.orchPickScrim);
+        || isUp(dom.orchPickScrim)
+        // Compare attempts: a view with a confirming step in it, here for the
+        // janitor's reason.
+        || isUp(dom.tryScrim);
 }
 
 /**

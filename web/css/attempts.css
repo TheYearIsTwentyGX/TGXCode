@@ -1,0 +1,171 @@
+/* Compare attempts (web/attempts.js), and the "Run N ways" row in Start a
+   session. Only the shared tokens from base.css are read, as worktrees.css does. */
+
+.modal.try { width: min(1100px, 100%); }
+.modal.try .modal-body { padding-bottom: var(--sp-4); }
+
+.try-wrap { display: flex; flex-direction: column; gap: var(--sp-5); transition: opacity var(--t-fast) var(--ease); }
+.try-wrap.loading { opacity: 0.75; }
+
+.try-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-3);
+    align-items: baseline;
+    padding: 0 var(--sp-1);
+    font: 400 var(--fs-md)/var(--lh-snug) var(--sans);
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+}
+.try-summary .sep { color: var(--text-4); }
+.try-decided { color: var(--green); }
+.try-prompt {
+    padding: var(--sp-4) var(--sp-6);
+    border-radius: var(--r-sm);
+    background: var(--s3);
+    font: 400 var(--fs-md)/var(--lh-base) var(--sans);
+    color: var(--text-2);
+    white-space: pre-wrap;
+    max-height: 6.5em;
+    overflow: hidden;
+}
+.try-note { padding: var(--sp-4) var(--sp-6); border-radius: var(--r-sm); background: var(--s3); color: var(--text-2); }
+.try-note.warn { color: var(--yellow); }
+
+.try-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--try-cols, 2), minmax(0, 1fr));
+    gap: var(--sp-5);
+}
+@media (max-width: 820px) {
+    .try-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.try-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+    min-width: 0;
+    padding: var(--sp-5) var(--sp-6);
+    border-radius: var(--r);
+    background: var(--s3);
+    border: 1px solid transparent;
+}
+.try-card.kept { border-color: var(--green-edge); }
+.try-card.lost { opacity: 0.7; }
+
+.try-head { display: flex; align-items: baseline; gap: var(--sp-3); min-width: 0; }
+.try-num { font: 500 var(--fs-sm)/var(--lh-tight) var(--mono); color: var(--text-3); }
+.try-label {
+    flex: 1;
+    min-width: 0;
+    font: 500 var(--fs-base)/var(--lh-tight) var(--sans);
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.try-state {
+    flex: none;
+    padding: 1px var(--sp-4);
+    border-radius: var(--pill);
+    background: var(--s4);
+    font: 500 var(--fs-xs)/var(--lh-prose) var(--sans);
+    color: var(--text-2);
+}
+.try-state.working { color: var(--blue); }
+.try-state.needs-you { color: var(--yellow); }
+.try-state.error, .try-state.gone { color: var(--red); }
+.try-activity {
+    font: 400 var(--fs-sm)/var(--lh-snug) var(--sans);
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.try-stats {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--sp-2) var(--sp-5);
+    margin: 0;
+    font: 400 var(--fs-md)/var(--lh-snug) var(--sans);
+    font-variant-numeric: tabular-nums;
+}
+.try-stats dt { color: var(--text-3); }
+.try-stats dd { margin: 0; color: var(--text); display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: baseline; }
+.try-add { color: var(--green); font-family: var(--mono); }
+.try-del { color: var(--red); font-family: var(--mono); }
+.try-dim { color: var(--text-3); }
+.try-warn { color: var(--yellow); font-size: var(--fs-sm); }
+.try-branch {
+    font: 400 var(--fs-xs)/var(--lh-tight) var(--mono);
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.try-when { font-size: var(--fs-sm); }
+.try-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-top: auto; }
+.try-actions .spacer { flex: 1; }
+.try-kept { font: 500 var(--fs-sm)/var(--lh-tight) var(--sans); color: var(--green); padding: 0 var(--sp-4); }
+
+.try-confirm, .try-outcome {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    padding: var(--sp-5) var(--sp-6);
+    border-radius: var(--r);
+    background: var(--s4);
+}
+.try-confirm-lead { margin: 0; font: 500 var(--fs-lg)/var(--lh-snug) var(--sans); color: var(--text); }
+.try-small { margin: 0; font: 400 var(--fs-sm)/var(--lh-snug) var(--sans); color: var(--text-2); }
+.try-confirm-actions { display: flex; gap: var(--sp-3); justify-content: flex-end; }
+.try-out-row { display: flex; gap: var(--sp-4); font: 400 var(--fs-sm)/var(--lh-snug) var(--sans); color: var(--yellow); }
+.try-out-row.ok { color: var(--text-2); }
+.try-out-name { color: var(--text); flex: none; }
+
+/* Start a session: "Run N ways", and one picker row per attempt. While it is on,
+   the footer's single Agent / Model / Effort pickers stand aside. */
+.ways-pick { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--text-2); }
+.ways-list { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
+.ways-row { display: flex; align-items: center; gap: var(--sp-4); }
+.ways-row .ways-num { width: 2.2em; font: 500 var(--fs-sm)/var(--lh-tight) var(--mono); color: var(--text-3); }
+.ways-row select { min-width: 0; }
+.modal.ways-on .opt:has(#new-runtime),
+.modal.ways-on .opt:has(#new-model),
+.modal.ways-on .opt:has(#new-effort) { display: none; }
+
+/* Rail: an attempt group's Compare button sits at the right of its heading, as a
+   project card's ⋮ does; the heading stops short of it. The head is 32px tall. */
+.rail-group.nested.try-group { position: relative; }
+.rail-group.nested.try-group > .group-head { padding-right: 84px; }
+.try-compare {
+    position: absolute;
+    top: 6px;
+    right: var(--sp-4);
+    height: 20px;
+    padding: 0 var(--sp-4);
+    border: 0;
+    border-radius: var(--pill);
+    background: var(--s3);
+    font: 500 var(--fs-xs)/20px var(--sans);
+    color: var(--text-2);
+    cursor: pointer;
+}
+.try-compare:hover { background: var(--s4); color: var(--text); }
+.strip .try-tag { color: var(--text-3); }
+.strip .try-tag.kept { color: var(--green); }
+
+/* The conversation header's "attempt 2 of 3", which opens the comparison. */
+.try-sub {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--text-2);
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+.try-sub:hover { color: var(--text); }

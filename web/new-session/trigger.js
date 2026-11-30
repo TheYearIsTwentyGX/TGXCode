@@ -25,6 +25,9 @@ import {
     closeNew, newC, newDialogName, newDialogOrchestrator, newDialogRuntime, newDialogRuntimeAlways,
     newDialogValues, newDialogWorktree, newDialogSetup, openNew,
 } from './dialog.js';
+import { newDialogAttempts } from './ways.js';
+import { openAttempts } from '../attempts.js';
+import { loadSessions } from '../app.js';
 
 // ── the trigger picker ──────────────────────────────────────────────────────
 //
@@ -727,6 +730,17 @@ export async function startNew() {
     // different.
     const runtime = newDialogRuntime();
     if (runtime) body.runtime = runtime;
+    // Run N ways: one attempt per row, each with its own runtime and model, so
+    // the footer's single choices are not sent beside them. The worktree name is
+    // the stem each attempt's `<name>-<i>` is made from.
+    const tries = newDialogAttempts();
+    if (tries) {
+        body.attempts = tries;
+        delete body.runtime;
+        delete body.model;
+        delete body.effort;
+        delete body.orchestrator;
+    }
 
     dom.newGo.disabled = true;
     dom.newGo.textContent = 'Starting';
@@ -741,6 +755,16 @@ export async function startNew() {
         }
         const r = await post('/api/sessions', body);
         closeNew();
+        if (r.groupId) {
+            if (fromDraft && draftsVisible()) showDrafts(false);
+            const failed = r.failed || [];
+            toast(`Started ${r.sessions.length} attempt${r.sessions.length === 1 ? '' : 's'}`
+                + (failed.length ? `; ${failed.map(f => `#${f.index} ${f.label} failed: ${f.error}`).join('; ')}` : '.'),
+            failed.length ? 'warn' : 'ok');
+            loadSessions();
+            openAttempts(r.groupId);
+            return;
+        }
         // Only when a draft was consumed, and the same move `drStart` makes: the
         // board has one fewer card and we are about to open a session behind it,
         // so leaving it up would put a list over the thing it just started. A
@@ -757,7 +781,7 @@ export async function startNew() {
         // Said in words rather than as the bare code the route answers with, and
         // the dialog stays open on it: the fix is a different name, one box away.
         if (err.status === 409 && err.data && err.data.error === 'worktree-exists') {
-            toast(`A worktree called "${worktree.name}" already exists`
+            toast(`A worktree called "${err.data.branch ? err.data.branch.replace(/^worktree-/, '') : worktree.name}" already exists`
                 + `${err.data.path ? ` at ${err.data.path}` : ''} — pick another name.`, 'warn');
             dom.newWtName.focus();
             dom.newWtName.select();

@@ -502,6 +502,7 @@ project filter on `GET /api/sessions?project=`.
 | **`standing`** | **object or null** — `{text, source, at}`: `text` a string of at most 80 characters, `source` `"model"` or `"extract"`, `at` epoch ms; see below |
 | **`orchestrator`** | **object or null** — `{inbox: number, workers: number, paused: boolean}` on a session marked as an orchestrator: unread inbox items, open workers, and whether the usage cutoff stopped it. Null otherwise. See §*Orchestrators* |
 | **`worker`** | **object or null** — `{orchestratorId: string, title: string\|null, closed: boolean}` on a session an orchestrator started. Null otherwise. A worker whose orchestrator is gone keeps the field; draw it as an ordinary session |
+| **`attempt`** | **object or null** — `{groupId: string, name: string, index: number, of: number, label: string, kept: boolean\|null}` on a session started as one attempt of a prompt run several ways (§*Attempts*). `index` is 1-based and `of` the group's size; `label` is the runtime and model (`"Claude · Opus"`, `"Codex · default"`). `kept` is `null` while the group is undecided, then `true` on the one kept and `false` on the others. Null on every other session. A Codex attempt carries it under its minted id once the create call has answered, and not before. **Anything that archives idle sessions on its own should skip an undecided attempt (`kept: null`)**: it is idle because it is waiting to be compared. Once decided, the kept one follows the ordinary rules and the others are already archived |
 | `prs` | array of `{number, url, repo}`, empty if none |
 | `runtime` | string — the CLI that wrote this conversation: `"claude"`, or `"codex"` for a Codex thread. See §*`runtime` and `capabilities`* |
 | **`capabilities`** | **object** of booleans — what a client may offer on this session, **on every row whether or not a process is live**. Same object as on `GET /api/sessions/:id`. Absent from a bridge older than Codex sessions, where every flag is true |
@@ -4709,6 +4710,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `snippets-changed` | `{at, snippets[], groups[], counts}` — the whole `GET /api/snippets` payload, so there is nothing to refetch. Ungated, exactly as `drafts-changed` is, and like it, it never fires without somebody having done something: a snippet or group created, edited or deleted, and a reorder **that actually moved a row** — a drag that lands where it started pushes nothing. Both arrays every time, because deleting a group re-homes its snippets and sending half the answer would leave a client drawing a card that no longer exists. **Always unfiltered by `cwd`**, so a client that fetched with `?cwd=` must apply the filter itself here or watch its list silently widen |
 | `schedules-changed` | `{at, schedules[], counts}` — the whole `GET /api/schedules` payload. Ungated, exactly as `drafts-changed` is. Unlike that one it fires **without anybody having done anything**: a schedule firing, skipping a slot, having its outcome recorded when the turn ends, or an event trigger recording a delivery all push it. So a client that assumed the payload only moves in response to a user action will be wrong here, and pleasantly so — this is how a card starts saying "ran 2h ago — BLOCK" while nobody is looking at it |
 | `sessions-changed` | `{at}` — a nudge to refetch the list |
+| `attempts-changed` | `{at, groupId: string}` — a group of attempts was started, or one of them kept (§*Attempts*). A nudge: refetch `GET /api/attempts/:groupId` if it is on screen. A keep also sends `sessions-changed`, which is where the rail's `attempt.kept` comes from |
 | `prs-changed` | **the whole `GET /api/prs` payload** — `{sessions, gh, checkedAt}` — so a rail has nothing to refetch. Ungated, exactly as `drafts-changed` is, and like `schedules-changed` it fires **without anybody having done anything**: it is a background refresher noticing that a review landed, a build finished, or somebody merged. Fires only when the answer actually moved, so a pass that re-lists a quiet repository and finds it unchanged pushes nothing — this is not a heartbeat and must not be treated as one. It is the *only* signal that PR status changed; there was none before, and clients polled. A client wanting per-PR detail for one session should refetch `GET /api/sessions/:id/prs` on this event, which is cheap and does not shell out |
 | `pr-reviews-changed` | `{keys: string[]}` — a nightly review was read or replaced. `keys` are `owner/name#N` and **may be empty** (a gate session just finished and the bridge has not worked out which PR is affected before saying so). A nudge, not a payload: refetch `GET /api/sessions/:id/prs` or `GET /api/dashboard` for the `review` summaries and `GET /api/pr-review` for any findings on screen. Ungated, and it fires without anybody having done anything — a gate session finishing, a transcript read landing after a restart, the refresher reading a PR comment |
 | `autopilot-changed` | `{keys: string[]}` — PR autopilot's state moved for these PRs (`owner/name#N`): turned on or off, a wake queued, stopped by the cap, a merge or a close, its owner gone, or a merge requested. A nudge, not a payload: refetch `GET /api/sessions/:id/prs` or `GET /api/dashboard` for the `autopilot` summaries, or `GET /api/autopilot` for all of them. Ungated, and it fires without anybody having done anything — the refresher noticing a PR move |
@@ -4858,6 +4860,57 @@ causes auto-denials.
 fromDraft?, worktree?: {name: string, base?: string}, setup?: boolean, orchestrator?: boolean,
 runtime?: "claude" | "codex"}` →
 `{sessionId, status, test, orchestrator: boolean, worktree?: {path: string, branch: string, prep: Prep}}`.
+
+With **`attempts`** the same call starts one prompt several ways and answers with a
+group instead — see *Several ways at once* below.
+
+#### Several ways at once: `attempts`
+
+`attempts?: [{runtime?: "claude" | "codex", model?: string, effort?: string}]`, **2 to
+4** of them, starts the prompt once per entry, each in **a worktree of its own**, and
+records them as one group (§*Attempts*). It needs `worktree: {name: string, base?:
+string}`: attempt *i* is made at `.claude/worktrees/<name>-<i>` on a new branch
+`worktree-<name>-<i>`. `base` (default `HEAD`) is resolved to **one commit** before
+anything is made, and every attempt branches from that commit. Each attempt's runtime,
+model and effort come from its entry, and the top-level `runtime`, `model`, `effort`
+are ignored. `prompt`, `attachments`, `title`, `permissionMode`, `setup`, `test` and
+`fromDraft` apply to every attempt. With `title` (or else the prompt's first line) as
+the group's `name`, each session is named `"<name> · <label>"`.
+
+→ `200 {groupId: string, name: string, base: string /* commit sha */, sessionId: string
+/* the first attempt that started */, sessions: [{sessionId, status, index: number,
+runtime, model: string|null, label: string, worktree: {path, branch, base, prep: Prep}}],
+failed: [{index, runtime, model, label, status: number, error: string, kind?: string,
+worktree}], test: boolean}`.
+
+- **Refused before anything is made**, so no directory, branch or process is left:
+  - a list that is not 2–4 objects, an unknown runtime, or a `model`/`effort` that is
+    not a string: `400 {error}`;
+  - no `worktree.name`: `400 {error}`;
+  - `orchestrator: true`: `400 {error: "attempts cannot start as orchestrators"}`;
+  - a `base` that is not a commit: `400 {error, code: "bad-base"}`;
+  - **any** planned worktree path or branch already exists: `409 {error:
+    "worktree-exists", message, path, branch}`, naming the first clash; none of the
+    others is made;
+  - not enough of the create budget left for all of them: `429 {error}`. Each attempt
+    costs one of the eight creates a minute, and a group the budget cannot hold whole
+    is refused whole;
+  - **from a remote caller:** `403 {error, remote: true}`, because every attempt needs
+    a worktree.
+- **An attempt that fails to start does not stop the others**, which are already
+  running. It is listed in `failed` with the status its own create would have had
+  (`502` for a Codex that did not open the conversation, `400` otherwise), it is
+  removed from the group, and its worktree stays on disk (named in `failed[].worktree`),
+  exactly as a failed single start's does. If **none** started the answer is that
+  status with `{error: "no attempt started: …", groupId: null, failed}` and no group
+  exists.
+- **Codex attempts** wait for their minted ids **in parallel**, so a group with a Codex
+  attempt answers in about the time one Codex create takes. Every `sessionId` in the
+  answer is the real one.
+- **The group exists before the answer**, recorded under the Claude ids at once and
+  under each Codex id when it is minted, and an `attempts-changed` event is sent. A
+  `GET /api/sessions` made in between can list a Codex attempt without its `attempt`
+  field; it gains it on the next read.
 
 **`runtime`** (string, default `"claude"`) is the CLI to run it on (§*`runtime` and
 `capabilities`*). An unknown one is `400 {error: "unknown runtime: …"}`. With
@@ -8993,6 +9046,94 @@ not one of its worktrees; `404 {error, state: "none"}` when nothing is declared;
 are live). **Refused to remote callers:** `403 {error, remote: true}`.
 
 
+## Attempts
+
+One prompt run two to four ways, to keep the best: started by `POST /api/sessions`
+with `attempts`, each attempt a session of its own in a worktree of its own, all
+branched from one commit. The store is `bridge/attempts.js`, and its header has the
+reasoning. A session's summary says which group it is in (`attempt`, on
+`GET /api/sessions`).
+
+### `GET /api/attempts[?cwd=<dir>]`
+
+`{groups: [{id, name, cwd, prompt, base: string|null, test: boolean, createdAt: number,
+keptId: string|null, keptAt: number|null, of: number, attempts: [{sessionId, index,
+label}]}]}`, newest first. `cwd` narrows it to groups started in that directory. A
+`test` group is listed only by a development bridge, as test sessions are. Open to
+remote callers.
+
+### `GET /api/attempts/:groupId`
+
+The comparison. `404 {error}` for an unknown group. Open to remote callers.
+
+```json
+{ "group": { "id": "…", "name": "Faster CSV export", "cwd": "/home/me/proj",
+             "prompt": "…", "base": "<sha>", "test": false, "createdAt": 1796079592000,
+             "keptId": null, "keptAt": null, "of": 3 },
+  "attempts": [ {
+    "sessionId": "…", "index": 1, "label": "Claude · Opus", "runtime": "claude", "model": "opus",
+    "kept": null, "title": "Faster CSV export · Claude · Opus", "archived": false,
+    "state": "working", "activity": "Editing src/export.js",
+    "turns": { "user": 1, "assistant": 5, "tools": 3 },
+    "spend": { "basis": "api-eq", "costUsd": 0.0594, "tokens": 132813 },
+    "diff": { "files": 1, "added": 3, "deleted": 5, "untracked": 0, "commits": 0,
+              "dirty": true, "uncommitted": 1 },
+    "worktree": { "path": "…/.claude/worktrees/fast-csv-1", "branch": "worktree-fast-csv-1",
+                  "base": "<sha>", "exists": true },
+    "lastTs": "2026-11-30T10:00:00.000Z" } ] }
+```
+
+- **`state`:** `working` (busy or starting), `needs-you` (an ask is waiting), `idle`,
+  `error`, `stopped` (no process: the normal state of a session nobody is using), or
+  `gone` (no transcript, for example deleted). `activity` is the runner's line, or
+  `null`.
+- **`diff`** is measured against `base`, the commit every attempt started from: `git
+  diff --numstat <base>` in the worktree, so **committed and uncommitted changes are
+  counted together, once**. `files` includes untracked files, whose lines are not
+  counted; `untracked` says how many. `commits` is how many commits the attempt made on
+  top of `base`; `dirty` and `uncommitted` are `git status`'s. `null` when the worktree
+  is gone or could not be read.
+- **`spend`** is `GET /api/analytics/sessions/:id`'s figure: `basis: "api-eq"` with
+  `costUsd` for Claude, `basis: "tokens"` with `tokens` only for Codex. `null` before
+  the first response is written.
+- **`turns`** is `{user, assistant, tools}` (the summary's `userMessages`,
+  `assistantMessages`, `toolCalls`), or `null` when `gone`.
+- **`kept`** is as on the summary's `attempt`.
+- Each attempt's diff, file by file, is the session's own `GET /api/sessions/:id/changes`
+  and `/diff`, including `scope=turn`.
+
+### `POST /api/attempts/:groupId/keep`
+
+Body `{sessionId: string, removeWorktrees?: boolean}`. Keeps that attempt, in order:
+
+1. Records it as the group's `keptId`. Keeping again later changes the decision.
+2. Takes the kept session out of the archive, if it is there.
+3. For every other attempt: **stops a turn still running** (softly, as
+   `POST /api/sessions/:id/stop` does), then archives it with the same flag as
+   `POST /api/sessions/:id/flags {archived: true}`, stopping its project runs the
+   same way. Nothing is deleted. An attempt archived by any other path (by hand, or
+   by anything that archives idle sessions) is in the same state, and restoring one
+   from the Archived card works as it always has.
+4. With **`removeWorktrees: true`**, each other attempt's worktree goes through
+   Archive with worktree (`removeWorktree` on the flags route): the janitor judges it
+   again at that moment and removes it **only if it is safe**. For a losing attempt,
+   being unpushed and having no PR does not count against it, and **its branch is
+   always kept** (see *The worktree janitor*). **Uncommitted work keeps the worktree**
+   (`reasons: ["dirty"]`), and so does a session still running there.
+
+→ `200 {ok: true, groupId, keptId, archived: [sessionId], stopped: [sessionId],
+worktrees?: [{sessionId, path, removed: boolean, branch?, branchDeleted?: false,
+branchKept?: boolean, cleanup?, code?, reasons?: string[], error?}]}`. `worktrees` is
+present only with `removeWorktrees`, one entry per other attempt, in the shape of the
+flags route's `worktree`. `sessions-changed` and `attempts-changed` follow.
+
+- `400 {error, code: "not-in-group"}` for a `sessionId` that is not one of the group's
+  attempts. `404 {error}` for an unknown group. `400` for a `removeWorktrees` that is
+  not a boolean. Nothing is decided on any of them.
+- **Remote callers** may keep one, which only archives. With `removeWorktrees: true`
+  they get `403 {error: "worktrees can only be removed at the machine they live on",
+  remote: true}`, refused before anything is decided.
+
 ## The worktree janitor
 
 Every git worktree of one project, what is in each, and removal of the ones nothing
@@ -9005,6 +9146,13 @@ header. In brief, a worktree is **safe** when all of these hold:
 - its tip is on some remote-tracking ref, or is the head of its PR
 - its PR is merged or closed
 - no session is in it
+
+**One exception, for a superseded attempt** (§*Attempts*): a worktree recorded as a
+not-kept attempt of a group whose `keptId` is set is safe **without** being on a
+remote or having a merged or closed PR. Everything else still applies (it must be
+clean, unlocked, with no session in it, and an **open** PR still refuses it), and its
+**branch is never deleted**, so every commit it made survives. Such a row says
+`superseded: true`.
 
 ### `GET /api/worktrees?cwd=<dir>[&refresh=1][&except=<sessionId>]`
 
@@ -9027,6 +9175,7 @@ the `live-session` test — what Archive with worktree asks before offering remo
     "prState": "merged",
     "sessions": { "live": false, "count": 2,
                   "recent": [ { "id": "…", "title": "…", "lastTs": "…", "live": false } ] },
+    "superseded": false,
     "safe": true, "reasons": [] } ] }
 ```
 
@@ -9054,6 +9203,9 @@ the `live-session` test — what Archive with worktree asks before offering remo
   - A session in a nested worktree does not count against the main checkout.
   - `count` is every session with that cwd or worktree path.
   - `recent` is up to five of them, newest first.
+- **`superseded`:** boolean, true for a losing attempt of a decided group (see
+  above). On such a row `unpushed`, `pr-none`, `pr-unknown` and `pr-closed` are not
+  among `reasons`, and `POST /api/worktrees/remove` keeps its branch.
 - **`reasons`:** an array of strings, empty exactly when `safe`. Possible values:
   `main`, `self`, `locked`, `dirty`, `unreadable`, `unpushed`, `pr-open`, `pr-none`,
   `pr-unknown`, `live-session`.
@@ -9083,7 +9235,8 @@ worktree that passes is then:
 - removed with `git worktree remove` without `--force`, or with `git worktree prune`
   if its directory is already gone
 - left with its local branch deleted (`git branch -D`) **only** if its PR is `merged`
-  and that PR's head is still the branch tip. Otherwise the branch is kept.
+  and that PR's head is still the branch tip, and the row is not `superseded`.
+  Otherwise the branch is kept.
 
 `200 { results: [ {path, removed: bool, branch?: string|null, branchDeleted: bool,
 branchKept: bool, cleanup?: Step, error?: string, code?: string, reasons?: string[]} ] }`,

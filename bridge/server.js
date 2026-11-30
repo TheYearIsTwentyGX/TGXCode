@@ -69,6 +69,7 @@ const laterDelivery = require('./later-delivery');
 const wakes = require('./wakes');
 const prAutopilot = require('./pr-autopilot');
 const { Orchestrators } = require('./orchestrators');
+const { Attempts } = require('./attempts');
 const orchestration = require('./orchestration');
 const { pair } = require('./pairing');
 // Plumbing every route shares, and the API itself — see bridge/routes/.
@@ -157,6 +158,9 @@ const schedules = new Schedules();
 // Sessions marked as orchestrators, their workers, and the inbox between them —
 // see bridge/orchestrators.js. What acts on it is bridge/orchestration.js.
 const orchestrators = new Orchestrators();
+// Sessions started together on one prompt, and which of them was kept — see
+// bridge/attempts.js. The rail folds each group; the janitor asks it about losers.
+const attempts = new Attempts();
 const index = new SessionIndex(flags);
 // Tokens and API-equivalent cost out of the transcripts — see bridge/spend-index.js.
 const spend = new SpendIndex();
@@ -249,6 +253,9 @@ index.later = later;
 // So a summary says which session is an orchestrator and which works for one,
 // and the rail can nest the workers. Absent, neither field appears.
 index.orchestrators = orchestrators;
+// So a summary says which attempt of which group it is. Absent, every summary
+// carries `attempt: null`.
+index.attempts = attempts;
 // One line per session saying where its last turn left things, for the rail. Only
 // sessions this pool runs get one — see bridge/standing.js for why, and for the
 // three things that keep it from spending quota twice on the same reply.
@@ -830,6 +837,7 @@ const ROUTES = [
     require('./routes/quota'),
     require('./routes/analytics'),
     require('./routes/orchestrators'),
+    require('./routes/attempts'),
     require('./routes/session'),
     require('./routes/session-workspace'),
     require('./routes/commands'),
@@ -854,7 +862,7 @@ const ROUTE_DEPS = {
     hookScripts, hookSources,
     spinner, suggestions,
     beacon, drafts, later, standing, snippetStore, templates, schedules, claudeVersion, terminals,
-    codexVersion, codexQuota, slashCommands, runs, notifications, reads, orchestrators,
+    codexVersion, codexQuota, slashCommands, runs, notifications, reads, orchestrators, attempts,
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd, shutdown,
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
     phoneInstalls, briefFor, sudoAsks, secretAsks, push,
@@ -1491,6 +1499,7 @@ function shutdown(code = 0) {
     // `pending` — the one transition this store must never make.
     try { later.flush(); } catch { /* nothing to save */ }
     try { orchestrators.flush(); } catch { /* nothing to save */ }
+    try { attempts.flush(); } catch { /* nothing to save */ }
     // The same argument one notch quieter: a snippet lost inside the debounce is a
     // paragraph to retype rather than a session started twice. It is on this list
     // because everything with a debounce belongs on it, and because a deletion is

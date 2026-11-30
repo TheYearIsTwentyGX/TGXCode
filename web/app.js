@@ -156,6 +156,7 @@ import { showNewMenu, wireNewMenu } from './new-session/recent.js';
 import { openPublish, wirePublish } from './github/publish.js';
 import { wireClone } from './github/clone.js';
 import { applyWorktreePrep, openWorktrees, wireWorktrees } from './worktrees.js';
+import { attemptsChanged, wireAttempts } from './attempts.js';
 import {
     drSave, drToOrchestrator, drToSchedule, paintGateFields, paintTriggerFields, schedSave, startNew, whenBuild,
 } from './new-session/trigger.js';
@@ -2935,7 +2936,14 @@ function connect() {
     // The whole record every time; see web/phone-installs.js.
     es.addEventListener('phone_install', (e) => applyPhoneInstall(JSON.parse(e.data)));
 
-    es.addEventListener('sessions-changed', () => loadSessions());
+    es.addEventListener('sessions-changed', () => { loadSessions(); attemptsChanged(); });
+    // An attempt group started, or one of its attempts kept: an open comparison
+    // re-reads. The rail needs nothing more; its rows carry `attempt`.
+    es.addEventListener('attempts-changed', (e) => {
+        let d = {};
+        try { d = JSON.parse(e.data); } catch { /* no payload is still a change */ }
+        attemptsChanged(d.groupId || null);
+    });
 
     // A pull request moved — a review landed, a build finished, somebody merged.
     // Nothing in a conversation says so, and this used to be three independent
@@ -4265,6 +4273,7 @@ wireNewDialog();
 wirePublish();
 wireClone();
 wireWorktrees();
+wireAttempts();
 
 // ✕, Cancel and a whole click outside — no Escape; see modalUp().
 for (const n of dom.delScrim.querySelectorAll('[data-close-del]')) {
