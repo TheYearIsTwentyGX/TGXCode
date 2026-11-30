@@ -48,7 +48,7 @@ import { ICON, PR_ICON } from './icons.js';
 import {
     projectColor,
     elsewhere, awayWords, prWords, prUnknownWhy, inProjectCard, groupKeyOf, rankOf,
-    setFlags, askDelete, startRename, cancelRename, commitRename, toggleGroup, onRailDragStart, onRailDragEnd,
+    setFlags, askDelete, showSnoozeMenu, snoozeWords, settledWords, startRename, cancelRename, commitRename, toggleGroup, onRailDragStart, onRailDragEnd,
     showProjMenu, closeProjMenu, showStripMenu, renderRail,
 } from './app.js';
 import { openSession } from './transcript/conversation.js';
@@ -139,7 +139,10 @@ function railTree() {
     // Held order, not the order the bridge sent. See rememberOrder.
     const ordered = [...state.sessions].sort((a, b) => rankOf(a) - rankOf(b));
 
-    const pinned = ordered.filter(s => s.pinned);
+    // Snoozed: out of every other card, into a fold of their own until they
+    // wake (bridge/settle.js). A filter still finds them there.
+    const snoozed = ordered.filter(s => s.snoozed && !s.archived);
+    const pinned = ordered.filter(s => s.pinned && !s.snoozed);
     const archived = ordered.filter(s => s.archived && !s.pinned);
     // Scratch sessions gathered in one place, because the point of labelling one
     // is to be able to find it again and delete it. Only a development bridge
@@ -179,7 +182,7 @@ function railTree() {
     const hosts = new Set(ordered.filter(s => s.orchestrator).map(s => s.sessionId));
     const workersOf = new Map();
     const nestedWorker = (s) => !!s.worker && hosts.has(s.worker.orchestratorId)
-        && !s.pinned && !s.archived;
+        && !s.pinned && !s.archived && !s.snoozed;
     for (const s of ordered) {
         if (!nestedWorker(s) || gone.has(s.sessionId)) continue;
         const id = s.worker.orchestratorId;
@@ -207,7 +210,7 @@ function railTree() {
     const rest = ordered.filter(s => inProjectCard(s) && !nestedWorker(s));
     // A test orchestrator's workers are test sessions too, and belong under it
     // like any other's rather than a second time in this card.
-    const test = ordered.filter(s => s.test && !s.pinned && !s.archived && !nestedWorker(s));
+    const test = ordered.filter(s => s.test && !s.pinned && !s.archived && !s.snoozed && !nestedWorker(s));
 
     const cards = [];
 
@@ -280,6 +283,8 @@ function railTree() {
         cards.push(groupCard('test', 'Test sessions', tried.rest,
             { after, all: test, lead: tried.cards.length ? tried.cards : null }));
     }
+    // Shut until opened, like Scheduled: the point of snoozing is not seeing it.
+    if (snoozed.length) cards.push(groupCard('snoozed', 'Snoozed', snoozed, { after, shut: true }));
     if (archived.length) cards.push(groupCard('archived', 'Archived', archived, { after }));
 
     // Said out loud rather than left to look like a rail that has lost its
@@ -389,7 +394,7 @@ function isOpen(key, nested) {
  * `collapsed` (default open). A nested card is shut until asked for, except an
  * orchestrator's Workers, which are the thing you came to look at.
  */
-const shutByDefault = (opts) => !!opts.nested && !opts.defaultOpen;
+const shutByDefault = (opts) => !!opts.shut || (!!opts.nested && !opts.defaultOpen);
 
 /** One of web/icons.js's ICON glyphs, as a vnode. Its icon() is the DOM twin. */
 function icon(name, size = 15) {
@@ -483,6 +488,14 @@ function groupCard(key, label, list, opts = {}) {
         </section>`;
 }
 
+/** "9:00", or "Mon" when it is not today — the row's short form of a snooze. */
+function snoozeShort(until) {
+    const d = new Date(until);
+    const today = new Date();
+    if (d.toDateString() === today.toDateString()) return hhmm(d.toISOString());
+    return d.toLocaleDateString(undefined, { weekday: 'short' });
+}
+
 function strip(s) {
     drawn.push(s.sessionId);
     const running = s.runner && (s.runner.state === 'busy' || s.runner.state === 'starting');
@@ -519,6 +532,8 @@ function strip(s) {
                 <span class="strip-meta">
                     ${s.pinned ? html`<span class="tag-pin" title="Pinned">${icon('pin', 11)}</span>` : null}
                     ${s.test ? html`<span class="tag-test">test</span>` : null}
+                    ${s.snoozed ? html`<span class="tag-snooze" title=${snoozeWords(s.snoozed)}>${
+                        icon('snooze', 11)}${s.snoozed.until ? snoozeShort(s.snoozed.until) : null}</span>` : null}
                     ${can('send', s) ? null : html`<span class="tag-runtime"
                         title=${`Read-only here: written by ${s.runtime || 'another program'}`}>${s.runtime || 'read-only'}</span>`}
                     ${orchestratorBadge(s)}
@@ -569,8 +584,14 @@ function strip(s) {
                     aria-pressed=${String(!!s.pinned)}
                     onClick=${(e) => { e.stopPropagation(); setFlags(s, { pinned: !s.pinned }); }}
                 >${icon('pin')}</button>
+                ${s.archived ? null : html`<button class=${'mini' + (s.snoozed ? ' on' : '')} type="button"
+                    title=${s.snoozed ? `${snoozeWords(s.snoozed)}. Wake or change…` : 'Snooze…'}
+                    aria-haspopup="menu"
+                    aria-expanded=${String(!!state.projMenu && state.projMenu.snooze === s.sessionId)}
+                    onClick=${(e) => { e.stopPropagation(); showSnoozeMenu(s, e.currentTarget); }}
+                >${icon('snooze')}</button>`}
                 <button class="mini" type="button"
-                    title=${s.archived ? 'Restore from archive' : 'Archive'}
+                    title=${s.archived ? (s.settled ? `${settledWords(s.settled)}. Restore from archive` : 'Restore from archive') : 'Archive'}
                     onClick=${(e) => { e.stopPropagation(); setFlags(s, { archived: !s.archived }); }}
                 >${icon(s.archived ? 'unarchive' : 'archive')}</button>
                 ${can('delete', s) ? html`<button class="mini danger" type="button" title="Delete permanently"

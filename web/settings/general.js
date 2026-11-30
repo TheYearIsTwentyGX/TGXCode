@@ -175,6 +175,23 @@ export const SETTINGS = [
         ],
     },
     {
+        title: 'Tidying up', section: 'autoSettle', category: 'workspace', userOnly: true,
+        note: 'Settling archives a session for you and says why in the conversation. A settled '
+            + 'session is still searchable, and comes back by itself when it gets a new message. '
+            + 'Hide finished in the rail hides the same sessions for now; this files them away.',
+        rows: [
+            { key: 'onPr', type: 'bool',
+                label: 'Settle a session when its pull requests are merged or closed',
+                note: 'On by default. Only PRs that land after this first ran count, so turning it on '
+                    + 'never archives a backlog. Pinned sessions, orchestrators and anything running '
+                    + 'are left alone, and a session’s snooze menu can say Never.' },
+            { key: 'idleDays', type: 'int', min: 0, max: 365,
+                label: 'Settle a session idle this many days',
+                note: '0 is off, the default: a quiet conversation is as often a reference as a '
+                    + 'finished job. 14 is a sensible start.' },
+        ],
+    },
+    {
         title: 'Power', section: 'power', category: 'workspace', userOnly: true,
         note: 'A sleeping PC freezes WSL, and every running turn with it.',
         rows: [

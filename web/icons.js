@@ -18,6 +18,12 @@ export const ICON = {
     pin: '<path d="M9 3h6l-.7 5.2 3 2.6V13H6.7v-2.2l3-2.6L9 3Z" stroke="currentColor" '
         + 'stroke-width="1.8" stroke-linejoin="round"/><path d="M12 13v8" stroke="currentColor" '
         + 'stroke-width="1.8" stroke-linecap="round"/>',
+    // Snooze: a clock face with a "z" over its shoulder would be three things at
+    // 11px, so it is the clock alone — hands at ten past, which reads as a time.
+    snooze: '<circle cx="12" cy="13" r="7.5" stroke="currentColor" stroke-width="1.8"/>'
+        + '<path d="M12 9v4l2.6 1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+        + 'stroke-linejoin="round"/><path d="M5 4.5 3 6.5M19 4.5l2 2" stroke="currentColor" '
+        + 'stroke-width="1.8" stroke-linecap="round"/>',
     pencil: '<path d="M4.5 19.5 5.3 15.6 15.6 5.3a1.9 1.9 0 0 1 2.7 0l.4.4a1.9 1.9 0 0 1 0 2.7'
         + 'L8.4 18.7l-3.9.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
         + '<path d="m13.8 7.1 3.1 3.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',

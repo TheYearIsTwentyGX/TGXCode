@@ -414,7 +414,7 @@ export const groupKeyOf = (s) => `project:${s.projectName || 'unknown'}`;
 // filters and the only ones a `dynamic` bump moves the card for. Shared with
 // web/rail.js — two copies of this is how the rows and the ordering would come to
 // disagree.
-export const inProjectCard = (s) => !s.pinned && !s.archived && !s.test;
+export const inProjectCard = (s) => !s.pinned && !s.archived && !s.test && !s.snoozed;
 
 /**
  * Decide where each row and each group card sits, once.
@@ -731,11 +731,15 @@ export const prUnknownWhy = () => state.prsError || 'not looked up yet';
  * under the cursor. The answer's `title` is the name the session now shows —
  * with a name cleared, what the transcript calls it — so it can be copied as is.
  */
-export async function setFlags(summary, change) {
+export async function setFlags(summary, change, { undoable = true } = {}) {
+    // What Undo puts back: the state before this change, for the two changes
+    // that move a row out of sight. bridge/settle.js has the model.
+    const before = { archived: !!summary.archived, snoozed: summary.snoozed || null };
     try {
         const r = await post(`/api/sessions/${summary.sessionId}/flags`, change);
         const next = {
             pinned: r.pinned, archived: r.archived, test: r.test,
+            snoozed: r.snoozed || null, settled: r.settled || null, autoSettle: r.autoSettle || null,
             ...(r.title ? { title: r.title, titleSource: r.titleSource } : {}),
         };
         Object.assign(summary, next);
@@ -747,10 +751,129 @@ export async function setFlags(summary, change) {
             renderHeaderActions();
         }
         renderRail();
+        if (undoable) offerUndo(summary, change, before, next);
         if (change.archived === true) offerWorktreeRemoval(summary);
     } catch (err) {
         toast(`Could not update the session: ${err.message}`, 'error');
     }
+}
+
+/**
+ * A short toast with Undo after a manual archive or snooze — the two changes
+ * that take a row away from where you were looking. Undo is a plain
+ * `setFlags` back to `before`, and is not itself undoable.
+ *
+ * An auto-settle has no toast (nobody pressed anything); its Undo is the row's
+ * Restore button in the Archived card, whose tooltip says why it was settled.
+ */
+function offerUndo(summary, change, before, next) {
+    let text = null;
+    let back = null;
+    if (change.archived === true && !before.archived) {
+        text = 'Archived.';
+        back = { archived: false };
+    } else if (change.snooze && next.snoozed) {
+        text = `${snoozeWords(next.snoozed)}.`;
+        back = { snooze: before.snoozed && (!before.snoozed.until || before.snoozed.until > Date.now())
+            ? { until: before.snoozed.until } : null };
+    }
+    if (!text) return;
+    const title = clip(summary.title || 'Session', 40);
+    toast(`${title}: ${text}`, 'ok', { ms: 6000, action: {
+        label: 'Undo',
+        onClick: () => setFlags(summary, back, { undoable: false }),
+    } });
+}
+
+/** "Snoozed until Mon 09:00", or "Snoozed until something happens". */
+export function snoozeWords(sn) {
+    if (!sn) return '';
+    if (!sn.until) return 'Snoozed until something happens';
+    const d = new Date(sn.until);
+    const sameDay = d.toDateString() === new Date().toDateString();
+    const day = sameDay ? 'today' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit',
+        hour12: BOOT_PREFS.transcript.clock === '12h' });
+    return `Snoozed until ${day} ${time}`;
+}
+
+/** Why the app archived a session: "Settled: PR #12 merged". */
+export function settledWords(st) {
+    if (!st) return '';
+    if (st.reason === 'idle') return 'Settled by the app: idle';
+    const pr = st.pr ? `PR #${st.pr.number}` : 'its pull request';
+    return `Settled by the app: ${pr} ${st.reason === 'pr-merged' ? 'merged' : 'closed'}`;
+}
+
+/**
+ * The times a snooze offers, as epoch ms, worked out at the moment the menu is
+ * drawn. "Tomorrow" and "Monday" are 9:00 local; Monday on a Monday is next week.
+ */
+export function snoozeTimes(now = new Date()) {
+    const at9 = (d) => { const x = new Date(d); x.setHours(9, 0, 0, 0); return x; };
+    const tomorrow = at9(now); tomorrow.setDate(tomorrow.getDate() + 1);
+    const monday = at9(now);
+    monday.setDate(monday.getDate() + (((8 - monday.getDay()) % 7) || 7));
+    return [
+        { label: 'For an hour', until: now.getTime() + 3600_000 },
+        { label: 'Until tomorrow, 9:00', until: tomorrow.getTime() },
+        { label: 'Until Monday, 9:00', until: monday.getTime() },
+        { label: 'Until something happens', until: null,
+            hint: 'An ask, a question, an error or a new message wakes it' },
+    ];
+}
+
+/** The snooze rows, shared by the clock button's menu and the compact ⋮. */
+function snoozeRows(s, row) {
+    const rows = [];
+    if (s.snoozed) {
+        rows.push(el('div', { class: 'menu-note' }, `${snoozeWords(s.snoozed)}.`));
+        rows.push(row('Wake now', (x) => setFlags(x, { snooze: null }, { undoable: false })));
+    }
+    for (const t of snoozeTimes()) {
+        rows.push(row(`Snooze ${t.label[0].toLowerCase()}${t.label.slice(1)}`,
+            (x) => setFlags(x, { snooze: { until: t.until } }), null, t.hint));
+    }
+    return rows;
+}
+
+/** The Never-auto-settle switch, as a menu row. */
+function neverRow(s, row) {
+    const never = s.autoSettle === 'never';
+    return row(never ? '✓ Never auto-settle' : 'Never auto-settle',
+        (x) => setFlags(x, { autoSettle: x.autoSettle === 'never' ? null : 'never' }, { undoable: false }),
+        null, 'Keep this session out of auto-settle when its PR lands or it goes idle');
+}
+
+/**
+ * The clock button's menu: snooze times, Wake now when it is snoozed, and the
+ * per-session Never. Drawn into the project cards' menu element like
+ * showStripMenu, so one menu is ever open.
+ */
+export function showSnoozeMenu(s, btn) {
+    if (state.projMenu && state.projMenu.snooze === s.sessionId) { closeProjMenu(); return; }
+    state.projMenu = { sessionId: s.sessionId, snooze: s.sessionId };
+    present(dom.projMenu, true, { as: 'menu' });
+    renderRail();
+    const row = menuRow(() => state.sessions.find(x => x.sessionId === s.sessionId) || s);
+    dom.projMenu.replaceChildren(
+        el('div', { class: 'menu-note' }, clip(s.title, 30)),
+        el('div', { class: 'sep' }),
+        ...snoozeRows(s, row),
+        el('div', { class: 'sep' }),
+        neverRow(s, row),
+    );
+    placeProjMenu(btn);
+    dom.projMenu.querySelector('.picker-row').focus();
+}
+
+/** A menu row acting on the session as it is when pressed (see showStripMenu). */
+function menuRow(now) {
+    return (label, act, cls, hint) => el('button', {
+        class: 'picker-row' + (cls ? ` ${cls}` : ''), type: 'button', role: 'menuitem',
+        ...(hint ? { title: hint } : {}),
+        onclick: () => { closeProjMenu(); act(now()); },
+    }, el('span', {}, label));
 }
 
 /**
@@ -2466,17 +2589,16 @@ export function showStripMenu(s, btn) {
     state.projMenu = { sessionId: s.sessionId };
     present(dom.projMenu, true, { as: 'menu' });
     renderRail();   // the ⋮ draws itself expanded
-    const now = () => state.sessions.find(x => x.sessionId === s.sessionId) || s;
-    const row = (label, act, cls) => el('button', {
-        class: 'picker-row' + (cls ? ` ${cls}` : ''), type: 'button', role: 'menuitem',
-        onclick: () => { closeProjMenu(); act(now()); },
-    }, el('span', {}, label));
+    const row = menuRow(() => state.sessions.find(x => x.sessionId === s.sessionId) || s);
     dom.projMenu.replaceChildren(
         el('div', { class: 'menu-note' }, clip(s.title, 30)),
         el('div', { class: 'sep' }),
         row('Rename', startRename),
         row(s.pinned ? 'Unpin' : 'Pin to the top', (x) => setFlags(x, { pinned: !x.pinned })),
-        row(s.archived ? 'Restore from archive' : 'Archive', (x) => setFlags(x, { archived: !x.archived })),
+        row(s.archived ? 'Restore from archive' : 'Archive', (x) => setFlags(x, { archived: !x.archived }), null,
+            s.settled ? settledWords(s.settled) : null),
+        ...(s.archived ? [] : [el('div', { class: 'sep' }), ...snoozeRows(s, row)]),
+        neverRow(s, row),
         el('div', { class: 'sep' }),
         row('Copy session ID', (x) => copyText(x.sessionId, 'Session ID')),
         ...(resumeCommand(s) ? [row('Copy resume command', (x) => copyText(resumeCommand(x), 'Resume command'))] : []),
@@ -2547,7 +2669,9 @@ const PROJ_MENU_W = 220;
  */
 function syncProjMenu() {
     if (!state.projMenu) return;
-    const btn = dom.rail.querySelector(state.projMenu.sessionId
+    const btn = dom.rail.querySelector(state.projMenu.snooze
+        ? `.strip[data-id="${cssEscape(state.projMenu.snooze)}"] .strip-actions .mini[aria-haspopup="menu"]`
+        : state.projMenu.sessionId
         ? `.strip[data-id="${cssEscape(state.projMenu.sessionId)}"] > .strip-menu-btn`
         : `.rail-group[data-key="${cssEscape(state.projMenu.key)}"] .group-menu-btn`);
     if (!btn) { closeProjMenu(); return; }
@@ -2944,6 +3068,9 @@ function connect() {
         try { d = JSON.parse(e.data); } catch { /* no payload is still a change */ }
         attemptsChanged(d.groupId || null);
     });
+    // Settled, snoozed, woken: the rows move on the sessions-changed that comes
+    // with it; this is for an open conversation's header and menus.
+    es.addEventListener('session-settle', () => renderHeaderActions());
 
     // A pull request moved — a review landed, a build finished, somebody merged.
     // Nothing in a conversation says so, and this used to be three independent

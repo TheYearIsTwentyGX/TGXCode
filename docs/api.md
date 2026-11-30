@@ -497,6 +497,9 @@ project filter on `GET /api/sessions?project=`.
 | `userMessages`, `assistantMessages`, `toolCalls`, `bytes`, `mtimeMs` | numbers |
 | `pinned`, `archived`, `test`, `active` | bools. These flags live in one file every bridge on the machine shares, and a bridge picks up another's change within about a second — so a session labelled `test` on a development bridge is hidden from the everyday bridge's lists too. (Until this release a bridge read them only at startup, so a test session started after the everyday bridge did was listed there, unlabelled.) **`archived` is also true for a Codex thread Codex itself has archived** — see §*Codex archived threads* |
 | **`worktree`** | **object or null** — `{name, branch, path, originalCwd}` |
+| **`snoozed`** | **object or null** — `{until: number\|null, at: number}`, epoch ms. `until` null means "until something happens". **A snoozed session is still in this list**; the web rail moves it into a shut *Snoozed* card and out of every other card, and a client should do the same. See §*Settling and snoozing* |
+| **`settled`** | **object or null** — `{reason: "pr-merged"\|"pr-closed"\|"idle", at: number, pr?: {repo: string\|null, number: number}}`. Set only on a session **the app archived** (`archived` is then true); a session you archived by hand has `settled: null`. See §*Settling and snoozing* |
+| **`autoSettle`** | **`"never"` or null** — `"never"` keeps this session out of auto-settle |
 | **`schedule`** | **object or null** — `{id, title}`, both strings; see below |
 | **`later`** | **object or null** — `{pending, nextAt}`, both numbers; see below |
 | **`standing`** | **object or null** — `{text, source, at}`: `text` a string of at most 80 characters, `source` `"model"` or `"extract"`, `at` epoch ms; see below |
@@ -2102,9 +2105,9 @@ rather than taken at face value; the default stands. Without `?cwd=` you get the
 user-level answer, which is also what every page is served in a `tgx-prefs`
 `<meta>` tag (minus `sources` and `problems`).
 
-**Sixteen sections may only be set in the user's own file**: `quota`, `keyboard`,
+**Seventeen sections may only be set in the user's own file**: `quota`, `keyboard`,
 `projects`, `toolbar`, `wispr`, `preview`, `devbrowser`, `standing`, `startup`, `agentBrowser`,
-`orchestrator`, `digest`, `power`, `sudo`, `secrets` and `push`. A project file that carries one is ignored and says so in
+`orchestrator`, `digest`, `power`, `sudo`, `secrets`, `push` and `autoSettle`. A project file that carries one is ignored and says so in
 `problems`. What directory this app starts `claude` in, and which keys your
 hands use, are not a repository's business — and a repository that could rebind
 your keys could make the window unusable with hand-editing the file as the only
@@ -2414,6 +2417,15 @@ file only**, and **applied by the bridge when it spawns `claude`**, not by a cli
 | Key | Type | |
 |---|---|---|
 | `mode` | **`"visible"` or `"headless"`**, default `"visible"` | `"headless"` sets `PLAYWRIGHT_MCP_HEADLESS=true` in the environment of each session the bridge starts, so the Playwright MCP server launches its browser without a window. `"visible"` sets nothing and leaves the bridge's own environment in charge. Read at spawn: a session already running keeps the browser it has until its `claude` is restarted. Sessions started outside this bridge (a terminal, VS Code) are unaffected. |
+
+`autoSettle` is when the bridge archives a session on its own (§*Settling and
+snoozing*). **User file only**, and **applied by the bridge**, by the everyday
+bridge alone:
+
+| Key | Type | |
+|---|---|---|
+| `onPr` | **boolean**, default `true` | Archive a session once every pull request it raised is merged or closed, and the latest of them moved after auto-settle first ran on this machine (`settleSince`) or after the session last came out of an archive. |
+| `idleDays` | **integer 0–365**, default `0` (off) | Archive a session with no activity for this many days, counted from those same moments at the earliest. |
 
 `digest` is the desktop's "while you were away" card. **User file only**, and
 **applied by the client** — the bridge stores it and `GET /api/digest` does not read
@@ -2900,7 +2912,7 @@ deliberately the same predicates in the same order as `why()` in `overview.js`:
 
 | | |
 |---|---|
-| off the board | `archived` — that is what archiving is for, and it is the only filter applied to a session here |
+| off the board | `archived` — that is what archiving is for — and `snoozed`, unless it is in `needs` (an ask or an error wakes a snoozed session, so this only covers the moment before the wake lands) |
 | `needs` | a pending permission (tool, plan or question), or a runner in `error` |
 | `working` | runner `busy` or `starting`, or a queue behind a stopped turn, or a live registry entry with no runner of ours — a terminal, VS Code, a background agent |
 | `idle` | everything else |
@@ -4711,6 +4723,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `schedules-changed` | `{at, schedules[], counts}` — the whole `GET /api/schedules` payload. Ungated, exactly as `drafts-changed` is. Unlike that one it fires **without anybody having done anything**: a schedule firing, skipping a slot, having its outcome recorded when the turn ends, or an event trigger recording a delivery all push it. So a client that assumed the payload only moves in response to a user action will be wrong here, and pleasantly so — this is how a card starts saying "ran 2h ago — BLOCK" while nobody is looking at it |
 | `sessions-changed` | `{at}` — a nudge to refetch the list |
 | `attempts-changed` | `{at, groupId: string}` — a group of attempts was started, or one of them kept (§*Attempts*). A nudge: refetch `GET /api/attempts/:groupId` if it is on screen. A keep also sends `sessions-changed`, which is where the rail's `attempt.kept` comes from |
+| `session-settle` | `{sessionId: string, action: "settled"\|"restored"\|"snoozed"\|"woke", reason: string, at: number, until?: number\|null}` — a session was auto-settled, taken back out of the app's archive, snoozed, or woken. `reason` is `"pr-merged"`, `"pr-closed"` or `"idle"` for `settled`; `"manual"` for a snooze or wake through `flags`; and for `woke`/`restored` one of `"time"`, `"message"`, `"ask"`, `"question"`, `"plan"`, `"error"`, `"manual"`. `until` only on `snoozed`. Always followed by `sessions-changed`, which is where the rows move; this one is for a toast or a notification. Fires **without anybody having done anything** (a merge, a snooze running out). See §*Settling and snoozing* |
 | `prs-changed` | **the whole `GET /api/prs` payload** — `{sessions, gh, checkedAt}` — so a rail has nothing to refetch. Ungated, exactly as `drafts-changed` is, and like `schedules-changed` it fires **without anybody having done anything**: it is a background refresher noticing that a review landed, a build finished, or somebody merged. Fires only when the answer actually moved, so a pass that re-lists a quiet repository and finds it unchanged pushes nothing — this is not a heartbeat and must not be treated as one. It is the *only* signal that PR status changed; there was none before, and clients polled. A client wanting per-PR detail for one session should refetch `GET /api/sessions/:id/prs` on this event, which is cheap and does not shell out |
 | `pr-reviews-changed` | `{keys: string[]}` — a nightly review was read or replaced. `keys` are `owner/name#N` and **may be empty** (a gate session just finished and the bridge has not worked out which PR is affected before saying so). A nudge, not a payload: refetch `GET /api/sessions/:id/prs` or `GET /api/dashboard` for the `review` summaries and `GET /api/pr-review` for any findings on screen. Ungated, and it fires without anybody having done anything — a gate session finishing, a transcript read landing after a restart, the refresher reading a PR comment |
 | `autopilot-changed` | `{keys: string[]}` — PR autopilot's state moved for these PRs (`owner/name#N`): turned on or off, a wake queued, stopped by the cap, a merge or a close, its owner gone, or a merge requested. A nudge, not a payload: refetch `GET /api/sessions/:id/prs` or `GET /api/dashboard` for the `autopilot` summaries, or `GET /api/autopilot` for all of them. Ungated, and it fires without anybody having done anything — the refresher noticing a PR move |
@@ -7887,7 +7900,7 @@ mode but `ask` only reads.
 | `POST /api/sessions/:id/restart` | `{force?}` | `{ok, restarted, status}` — replace the live process with a fresh `--resume`; see below |
 | `GET/DELETE /api/sessions/:id/queue[/:qid]` | | inspect, drop one, clear. Dropping one answers `{ok, removed, status}`, or `409` if the message has already been sent — including a `handed` one the running turn read first. Clearing answers `{ok, dropped[]}` with only what was actually dropped, so a handed message that lost that race stays out of the list |
 | `POST /api/sessions/:id/queue/reorder` | `{ids}` | |
-| `POST /api/sessions/:id/flags` | `{pinned?, archived?, test?, title?, removeWorktree?}` | `title` is a string to name the session or `null`/`""` to clear the name; it is trimmed, whitespace runs become one space, and it is cut to 200 characters. The name is the bridge's own and is never written to the transcript, so Claude Code's `/resume` does not see it. Answers `{ok, sessionId, pinned, archived, test, title, titleSource, runsStopped}` — `archived` is what the row now shows, which for a Codex thread archived by Codex can be `true` with no `archived` flag set (§*Codex archived threads*) — **`title` is the name the session now shows**, not the flag: after a clear it is the transcript's or schedule's title again. The name is set when `titleSource` is `"user"`. **`removeWorktree: true`** (only with `archived: true`; `400` otherwise) is *Archive with worktree*: after archiving, the worktree the session is in is removed if the janitor judges it safe with **this session left out** of the live-session test — an idle process of its own is shut down first, a busy one refuses as `live-session` — after the project's approved cleanup command. The answer then carries **`worktree`** `{path: string\|null, removed: boolean, branch?, branchDeleted?, branchKept?, cleanup?: Step, code?: string, reasons?: string[], error?: string}`, the shape and codes of a `POST /api/worktrees/remove` result (`not-a-worktree` for a session in none). The archive stands whatever the removal answer. **Refused to remote callers** with `403 {error, remote: true}` before anything is archived, even for an unknown id |
+| `POST /api/sessions/:id/flags` | `{pinned?, archived?, test?, title?, removeWorktree?, snooze?, autoSettle?}` | `title` is a string to name the session or `null`/`""` to clear the name; it is trimmed, whitespace runs become one space, and it is cut to 200 characters. The name is the bridge's own and is never written to the transcript, so Claude Code's `/resume` does not see it. **`snooze`** is `{until: number|null}` (epoch ms in the future, or null for "until something happens") to snooze, or `null` to wake; `400` for a past, non-numeric or missing `until`, **`409`** for a session that is (or with this call's `archived` would be) archived, and nothing is written on either. **`autoSettle`** is `"never"` or `null`; anything else is `400`. Archiving by hand clears `snoozed` and `settled`; pinning keeps a snooze. Answers `{ok, sessionId, pinned, archived, test, title, titleSource, snoozed, settled, autoSettle, runsStopped}` — `archived` is what the row now shows, which for a Codex thread archived by Codex can be `true` with no `archived` flag set (§*Codex archived threads*) — **`title` is the name the session now shows**, not the flag: after a clear it is the transcript's or schedule's title again. The name is set when `titleSource` is `"user"`. **`removeWorktree: true`** (only with `archived: true`; `400` otherwise) is *Archive with worktree*: after archiving, the worktree the session is in is removed if the janitor judges it safe with **this session left out** of the live-session test — an idle process of its own is shut down first, a busy one refuses as `live-session` — after the project's approved cleanup command. The answer then carries **`worktree`** `{path: string\|null, removed: boolean, branch?, branchDeleted?, branchKept?, cleanup?: Step, code?: string, reasons?: string[], error?: string}`, the shape and codes of a `POST /api/worktrees/remove` result (`not-a-worktree` for a session in none). The archive stands whatever the removal answer. **Refused to remote callers** with `403 {error, remote: true}` before anything is archived, even for an unknown id |
 | `GET /api/sessions/:id/suggestions` | | `{sessionId, suggestions}` — the decisions alone. `GET /api/suggestions?session=` is the offers *and* the decisions |
 | `POST /api/sessions/:id/suggestions/:toolUseId` | `{status, startedId?, via?, note?, ifOpen?}` | `status` of `started`, `completed`, `dismissed`, or absent to undo. `completed` keeps the earlier `startedId`/`via` when none is sent. `note` is a string capped at 500 characters. `ifOpen: true` turns the write into a claim: it gets `409 {error, status, startedId}` when a decision is already recorded |
 | `POST /api/suggestions/:sessionId/:toolUseId/start` | `{permissionMode?, cwd?, extra?, …}` | start a task as its own session and mark it started, in one call — see above |
@@ -7973,6 +7986,48 @@ one exists and no client sees the difference. `served` is
 the origin `tailscale serve` is already proxying to this port, or null. Every `url`
 is a real value a client can use directly — never a placeholder to be edited. When
 nothing can be determined, `hosts` is empty and the caller should ask.
+
+## Settling and snoozing
+
+Two ways a finished session gets out of the way (bridge/settle.js).
+
+**Settling is archiving, done by the app.** There is no third state: a settled
+session is `archived: true` with a `settled {reason, at, pr?}` record beside it.
+`reason` is `"pr-merged"` (every PR the session raised is merged or closed, at least
+one merged), `"pr-closed"` (all closed, none merged) or `"idle"`; `pr` is the one
+that moved last. It happens on the **everyday bridge only** (a dev bridge only with
+`TGXCODE_SETTLE_ON_DEV=1` and an isolated state directory), every 30 seconds, under
+`prefs.autoSettle`. It never touches a session that is pinned, an orchestrator, a
+test session, running, queued, holding an ask, live in a terminal, or has
+`autoSettle: "never"`, or is an undecided attempt (`attempt.kept === null`,
+§*Attempts*). It never sweeps a backlog: a PR counts only if its
+`updatedAt` is after the moment auto-settle first ran on the machine, or after the
+session last came out of an archive, so a session you restore is not settled again
+by the PR that settled it.
+
+**A settled session comes back by itself** on a new user message — sent by this
+bridge, or seen in the transcript from anywhere — and `settled` goes. A session
+archived **by hand** (`flags` `archived: true`) has `settled: null` and stays
+archived whatever arrives. Restoring either is `flags` `archived: false`, or
+`pinned: true`.
+
+**Snoozing** (`flags` `snooze`) sets `snoozed {until, at}`. A snoozed session:
+
+- stays in `GET /api/sessions` (the client moves it into a *Snoozed* card);
+- is **absent from `GET /api/taskboard` and `GET /api/overview`**, except while it
+  has an ask or an error, which wake it;
+- wakes when `until` passes (within 30 s), or early on an ask (permission, plan,
+  question, sudo, secret), a turn ending in error, a send that failed, or a new
+  user message. A turn already running when it was snoozed does not wake it.
+
+Archiving ends a snooze; an archived session cannot be snoozed (`409`).
+
+**Each of these writes a `system` row** into the conversation, from the same
+sidecar as the worktree setup note: `{id, kind: "system", subtype, text, ts}` with
+`subtype` `"settled"`, `"restored"`, `"snoozed"` or `"woke"` and ids `settle-<ms>`,
+`unsettle-<ms>`, `snooze-<ms>` and `wake-<ms>`. They arrive on a live tail like any
+other row, and a client that renders `system` rows by `subtype` and `text` needs
+nothing new. Each also fires `session-settle` (§*The live channel*).
 
 ## Approving sudo
 

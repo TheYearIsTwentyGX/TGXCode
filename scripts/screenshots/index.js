@@ -296,6 +296,9 @@ async function main() {
             TGXCODE_HOST_KIND: 'linux',
             TGXCODE_MANAGED_SETTINGS: path.join(root, 'no-managed-settings.json'),
             GIT_CONFIG_NOSYSTEM: '1',
+            // Auto-settle on this isolated bridge, for trying it with --keep.
+            // Safe here: the state directory is the temporary one above.
+            ...(process.env.TGXCODE_SETTLE_ON_DEV === '1' && { TGXCODE_SETTLE_ON_DEV: '1' }),
         };
         const bridge = spawn(process.execPath, [path.join(REPO, 'bridge', 'server.js')], {
             cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'] });

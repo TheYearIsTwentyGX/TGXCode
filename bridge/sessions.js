@@ -689,6 +689,12 @@ class SessionIndex extends EventEmitter {
             pinned: flags.pinned,
             archived: isArchived(this.flags, m, flags),
             test: flags.test,
+            // Put aside until a time or an event — `{until, at}` — and why the
+            // app archived it, if it did — `{reason, at, pr?}`. `autoSettle` is
+            // `'never'` for a session kept out of auto-settle. bridge/settle.js.
+            snoozed: flags.snoozed || null,
+            settled: flags.settled || null,
+            autoSettle: flags.autoSettle || null,
             // `registry` is the live process's own label, for a session whose
             // transcript produced no title at all — scanMeta falls back to
             // "Untitled session", and a name Claude Code derived beats that.

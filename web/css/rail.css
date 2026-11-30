@@ -665,3 +665,17 @@
 }
 .mini.stop:hover { background: var(--red-cont-hover); color: var(--red); }
 .mini.stop:disabled { opacity: .6; cursor: default; }
+
+/* ── snooze (bridge/settle.js) ───────────────────────────────────────────────
+   The tag says when it comes back; the glyph alone means "until something
+   happens". Muted, like the pin: a fact about the row, not an alarm. */
+.strip-meta .tag-snooze {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+    color: var(--text-3);
+}
+.strip[aria-current="true"] .strip-meta .tag-snooze { color: var(--on-blue-cont); }
+/* Held up while its menu is open, the way the compact ⋮ is. */
+.strip-actions:has(.mini[aria-expanded="true"]) { opacity: 1; }

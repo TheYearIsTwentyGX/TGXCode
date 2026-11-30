@@ -50,7 +50,8 @@ const UNIT = ['auth.test.js', 'temp.test.js', 'recent.test.js', 'pulls.test.js',
     'worktree-include.test.js', 'worktree-ports.test.js', 'worktree-setup.test.js',
     // Schedule triggers. schedule-api starts its own isolated bridge rather than
     // sharing the LIVE one: schedules are shared state (CLAUDE.md).
-    'schedule-triggers.test.js', 'schedule-fire.test.js', 'schedule-api.test.js'];
+    'schedule-triggers.test.js', 'schedule-fire.test.js', 'schedule-api.test.js',
+    'settle.test.js', 'settle-route.test.js'];
 const LIVE = ['gate.test.js', 'browser.test.js', 'refusals.test.js', 'unpaired.test.js',
     'file-search-route.test.js'];
 

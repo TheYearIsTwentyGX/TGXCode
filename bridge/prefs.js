@@ -581,6 +581,19 @@ const DEFAULTS = {
         decisions: true,
         other: true,
     },
+    autoSettle: {
+        // Archive a session once every pull request it raised is merged or
+        // closed. On by default: it is the one signal that unambiguously says
+        // the work is over, an archive is reversible and still searchable, and a
+        // session the app archived comes back by itself on a new message. Only
+        // PRs that settle after this first ran on the machine count, so turning
+        // it on never sweeps away a backlog. See bridge/settle.js.
+        onPr: true,
+        // Archive a session idle this many days. 0 is off, and the default:
+        // a conversation with no PR is as often a reference as a finished job,
+        // and quiet says nothing about which.
+        idleDays: 0,
+    },
 };
 
 for (const id of brief.SECTION_IDS) {
@@ -632,9 +645,11 @@ for (const id of brief.SECTION_IDS) {
 // `secrets` is where your credentials may travel, which is yours as well.
 //
 // `push` is what of your sessions leaves the machine, which is the same.
+//
+// `autoSettle` is how your rail tidies itself, which is about your rail.
 const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
     'preview', 'devbrowser', 'standing', 'startup', 'agentBrowser', 'orchestrator',
-    'digest', 'power', 'sudo', 'secrets', 'push']);
+    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle']);
 
 // What each key is allowed to be. A file is a thing people edit, so a bad value
 // is dropped and the default kept rather than taken at face value — a
@@ -825,6 +840,10 @@ const SHAPE = {
         finished: (v) => typeof v === 'boolean',
         decisions: (v) => typeof v === 'boolean',
         other: (v) => typeof v === 'boolean',
+    },
+    autoSettle: {
+        onPr: (v) => typeof v === 'boolean',
+        idleDays: (v) => Number.isInteger(v) && v >= 0 && v <= 365,
     },
     brief: briefShape(),
 };
@@ -1388,6 +1407,7 @@ class Prefs {
             sudo: { ...DEFAULTS.sudo },
             secrets: { ...DEFAULTS.secrets },
             push: { ...DEFAULTS.push },
+            autoSettle: { ...DEFAULTS.autoSettle },
             brief: { ...DEFAULTS.brief },
             reviews: { types: DEFAULTS.reviews.types.map(t => ({ ...t })) },
             sources: [],
