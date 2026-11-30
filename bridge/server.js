@@ -57,6 +57,7 @@ const secretRoutes = require('./routes/secrets');
 const { SecretAsks } = require('./secrets');
 const devbrowser = require('./devbrowser');
 const prStore = require('./pr-store');
+const { Settler, mayAutoSettle, realStateDir } = require('./settle');
 const { TerminalPool } = require('./terminal');
 const { RunPool } = require('./runs');
 // The sections that used to live in this file — see each one's header.
@@ -750,6 +751,26 @@ wakes.init({
     changed: () => { broadcast('later-changed', laterPayload()); laterDelivery.armNext(); },
 });
 
+// Auto-settle and snooze — bridge/settle.js. Built here, beside the other things
+// on a clock, and ticked on the schedule clock in the listen callback.
+const settle = new Settler({
+    flags, index, pool,
+    prefs: () => prefs.forCwd().autoSettle || {},
+    // Resolved from the store, never from gh: the refresher asks GitHub.
+    prsFor: async (list) => {
+        const { repoOfDir } = await prStore.reposFor(list);
+        return new Map(list.map(s => [s.sessionId,
+            prStore.forSession(s.prs, repoOfDir.get(s.cwd) || null).prs]));
+    },
+    notes: require('./session-notes'),
+    broadcast,
+    pushTail: (id, rows) => events.pushTail(id, rows),
+    canSettle: mayAutoSettle({
+        isDev: cfg.IS_DEV, settleOnDev: process.env.TGXCODE_SETTLE_ON_DEV === '1',
+        stateDir: cfg.STATE_DIR, realStateDir: realStateDir(),
+    }),
+});
+
 // PR autopilot wakes a PR's session through the same store; see
 // bridge/pr-autopilot.js. Its pass runs at the end of each PR refresh.
 prAutopilot.init({
@@ -865,7 +886,7 @@ const ROUTE_DEPS = {
     codexVersion, codexQuota, slashCommands, runs, notifications, reads, orchestrators, attempts,
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd, shutdown,
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
-    phoneInstalls, briefFor, sudoAsks, secretAsks, push,
+    phoneInstalls, briefFor, sudoAsks, secretAsks, push, settle,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
 
@@ -1120,6 +1141,13 @@ registry.on('changed', () => broadcast('sessions-changed', { at: Date.now() }));
 // Every status carries `busySince`, which is how the log measures a turn — see
 // NotificationLog#noteRunner for why the result's own duration will not do.
 pool.on('status', (s) => { notifications.noteRunner(s); broadcast('runner-status', s); });
+// A snoozed or auto-settled session comes back on a message, an ask or an error.
+pool.on('status', (s) => settle.onStatus(s));
+pool.on('turn-complete', (r) => settle.onTurn(r));
+pool.on('failed', (f) => settle.onFailed(f));
+for (const asks of [pool, sudoAsks, secretAsks]) {
+    asks.on(asks === pool ? 'permission-request' : 'ask', (p) => settle.onAsk(p));
+}
 // A card is answered from the board, so the board must not be up to a second
 // behind on an ask appearing or being taken away.
 pool.on('permission-request', (p) => {
@@ -1737,6 +1765,13 @@ takeBackHeld().catch((err) => {
     // both refreshing is two `gh pr list` calls and one file rewritten twice.
     tickPrs().catch(err => console.error(
         `[tgxcode] PR catch-up failed: ${err.message}`));
+
+    // Snoozes ending, and sessions settling. On the schedule clock: a snooze
+    // asked for "in an hour" is late by up to thirty seconds, which nobody sees.
+    setInterval(() => {
+        settle.tick().catch(err => console.error(
+            `[tgxcode] settle tick failed: ${err.message}`));
+    }, SCHEDULE_MS).unref();
     setInterval(() => {
         tickPrs().catch(err => console.error(
             `[tgxcode] PR refresh failed: ${err.message}`));

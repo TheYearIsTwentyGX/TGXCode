@@ -59,6 +59,9 @@ function column(s, runner) {
     if (s.archived) return null;
     if (runner && (runner.pendingPermission || runner.sudoAsk || runner.secretAsk)) return 'needs';
     if (runner && runner.state === 'error') return 'needs';
+    // Snoozed: off the board until it wakes. Asks and errors wake it, and are
+    // kept above for the moment before that lands.
+    if (s.snoozed) return null;
     if (runner && (runner.state === 'busy' || runner.state === 'starting')) return 'working';
     // Messages waiting behind a turn that is no longer running are work that
     // will never go out on its own — still working, from where you sit.

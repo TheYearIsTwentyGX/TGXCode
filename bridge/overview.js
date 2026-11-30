@@ -106,6 +106,10 @@ function build(index, pool, registry, { includeTest = false, now = Date.now() } 
     for (const s of summaries) {
         const host = crew.hosts.get(s.sessionId);
         const reason = host ? host.reason : reasons.get(s.sessionId);
+        // A snoozed session is off the board until it wakes. An ask or an error
+        // wakes it (bridge/settle.js), so those are kept regardless: the board
+        // must never be the one place a blocked session cannot be seen.
+        if (s.snoozed && reason !== 'ask' && reason !== 'error') continue;
         if (reason) placed.push([s, reason]);
         else if (!s.archived && activityAt(s) >= since) idle.push(s);
     }

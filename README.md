@@ -378,7 +378,7 @@ three places — copy them across before the first launch:
 
 | | |
 |---|---|
-| **Left rail** | Every session on disk, grouped by project, sorted by when *you* last wrote; the project cards can be ordered four ways, and *Hide finished* drops sessions whose PRs have all landed. A green dot means the transcript moved in the last 90 seconds. |
+| **Left rail** | Every session on disk, grouped by project, sorted by when *you* last wrote; the project cards can be ordered four ways, and *Hide finished* drops sessions whose PRs have all landed. A session whose PRs merge or close is **settled** (archived, with a note saying why) on its own, on by default and undone by a new message; the clock button **snoozes** one until a time or until it needs you. A green dot means the transcript moved in the last 90 seconds. |
 | **Conversation** | Your turns and Claude's, with a collapsible block per tool call; edits render as diffs. |
 | **Task board** | `Ctrl+2` — four columns over everything outstanding. |
 | **Dashboard** | Uncommitted work and open pull requests, per project. |
@@ -543,7 +543,8 @@ Two rules worth knowing before you send a patch:
 | `bridge/notifications.js` | The notification log, what is worth raising, and what you have already read |
 | `bridge/push.js` | Push to a phone: ntfy and UnifiedPush endpoints, what a push says at each content level, RFC 8291 encryption, quiet backoff, the private-address guard, and how long an unattended ask is held (`holdMs`) |
 | `bridge/digest.js` | "While you were away": what happened since a time the client names, assembled from stores the bridge already keeps (pure) |
-| `bridge/flags.js` | Pinned, archived and test state |
+| `bridge/flags.js` | Pinned, archived and test state, snoozes, and why the app archived a session |
+| `bridge/settle.js` | Auto-settle (archive on a merged or closed PR, or after N idle days) and snooze: when each happens, and what wakes a session |
 | `bridge/brief.js` | The agent brief: the short pre-prompt every session is given, the sections `tgxcode_guide` reads, the `{{#if}}` syntax, and gating both on the session's settings, project and role |
 | `bridge/prefs.js` | Settings from `~/.tgxcode/` and from the project — which file each one came from, and which one a save goes to |
 | `bridge/claude-config.js` | Claude Code's *own* settings files — the chain, what each one says, and the preconditions on writing somebody else's format |

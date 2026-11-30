@@ -175,6 +175,9 @@ export function copyText(text, what = 'Text') {
 
 export function toast(text, kind = 'info', opts = {}) {
     const { ms = 4200, action = null } = typeof opts === 'number' ? { ms: opts } : opts;
+    // An action toast waits for you, unless the caller gave it a clock: an Undo
+    // is only worth offering for a few seconds.
+    const timed = !action || (typeof opts === 'object' && opts.ms !== undefined);
     const t = el('div', { class: 'toast', 'data-kind': kind },
         el('span', { class: 'toast-text' }, text));
     // Fades and closes its gap, so the toasts under it slide up rather than jump.
@@ -196,7 +199,7 @@ export function toast(text, kind = 'info', opts = {}) {
     // Held while the pointer or the focus is on it: a toast that leaves while
     // somebody is reading it, or reaching for its ✕, is a message lost. The
     // clock starts over on the way out rather than resuming mid-count.
-    if (!action) {
+    if (timed) {
         let timer = setTimeout(gone, ms);
         const hold = () => { clearTimeout(timer); timer = 0; };
         const resume = () => {

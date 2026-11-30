@@ -614,6 +614,33 @@ Unlike a Send later message, a wake-up is never marked *missed* for being late: 
 the bridge was down when it was due, it goes when the bridge comes back, because
 "carry on" does not stop being true.
 
+### Finished sessions settle, and any session can be snoozed
+
+**Settling** is the app archiving a session for you. When every pull request a
+session raised is merged or closed, the everyday bridge archives it within half a
+minute and adds a *Settled* row to the conversation saying which PR did it. It is
+on by default (Settings → *Tidying up*), and only counts PRs that land after it
+first ran, so turning it on never archives a backlog — *Hide finished* still covers
+those. *Settle a session idle this many days* is off (0) by default.
+
+A settled session is an archived one: searchable, openable, in the Archived card,
+whose Restore button's tooltip says why it is there. **It comes back by itself when
+it gets a new message**, from you, a terminal, an orchestrator or a wake-up. One you
+archived yourself does not: only the app's own decision is ever undone by the app.
+Pinned sessions, orchestrators, test sessions, attempts still being compared, and anything running or waiting on you
+are never settled, and a session's snooze menu has *Never auto-settle*.
+
+**Snoozing** puts a session aside until a time — an hour, tomorrow at 9:00, Monday
+at 9:00 — or until something happens. It leaves the project cards, the live board
+and the taskboard for a shut *Snoozed* card at the foot of the rail, and comes back
+early on an approval, a question, a plan, an error or a new message, so a snooze
+never hides something waiting on you. The clock button on a row (or the row's ⋮ with
+compact actions) does it; a short toast offers Undo after a snooze or an archive.
+
+Only the everyday bridge settles. A dev bridge does with `TGXCODE_SETTLE_ON_DEV=1`
+**and** a state directory that is not the real one — `npm run screenshots -- --keep`
+passes the variable through to its isolated demo bridge, which is the way to try it.
+
 ### The rail is sorted on load, and then left alone
 
 The bridge returns sessions ordered by when *you* last wrote in them, and it

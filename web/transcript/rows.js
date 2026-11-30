@@ -584,7 +584,7 @@ const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 function renderSystem(ev) {
     const label = ev.subtype === 'permission_denied' ? 'Denied'
         : ev.subtype === 'away_summary' ? 'Summary'
-        : sentence(ev.subtype.replace(/_/g, ' '));
+        : sentence(String(ev.subtype || 'note').replace(/_/g, ' '));
     const body = [
         el('div', { class: 'ev-label' }, label),
         // The CLI writes these, and a denial names the tool raw. A summary is the

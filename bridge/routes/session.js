@@ -71,11 +71,12 @@ let terminals = null;
 let standing = null;
 let runs = null;
 let attempts = null;
+let settle = null;
 
 function init(deps) {
     ({
         flags, index, later, modeRefusal, normalizeMode, pool, prefs, sessionCwd, suggestions, terminals,
-        standing, runs, attempts,
+        standing, runs, attempts, settle,
     } = deps);
 }
 
@@ -907,6 +908,20 @@ async function handle(req, res, url, pathname, seg, who) {
             }
             const summary = index.summary(sessionId);
             if (!summary) return send(res, 404, { error: 'session not found' });
+            // Snooze: `{until: ms|null}` puts it aside, `null` wakes it. Checked
+            // before anything is written, so a bad one changes nothing.
+            const snoozeAsked = body.snooze !== undefined;
+            if (snoozeAsked && body.snooze !== null) {
+                const until = body.snooze && typeof body.snooze === 'object' ? body.snooze.until : undefined;
+                if (!(until === null || (Number.isFinite(until) && until > Date.now()))) {
+                    return send(res, 400, { error: 'snooze.until must be a time in the future (epoch ms) or null' });
+                }
+                const archivedAfter = typeof body.archived === 'boolean' ? body.archived : summary.archived;
+                if (archivedAfter) return send(res, 409, { error: 'an archived session cannot be snoozed' });
+            }
+            if (body.autoSettle !== undefined && body.autoSettle !== null && body.autoSettle !== 'never') {
+                return send(res, 400, { error: "autoSettle is 'never' or null" });
+            }
             const next = flags.set(sessionId, {
                 pinned: typeof body.pinned === 'boolean' ? body.pinned : undefined,
                 archived: typeof body.archived === 'boolean' ? body.archived : undefined,
@@ -914,6 +929,11 @@ async function handle(req, res, url, pathname, seg, who) {
                 // A string names the session and `null` or `""` clears the name.
                 title: (typeof body.title === 'string' || body.title === null) ? body.title : undefined,
             });
+            if (body.autoSettle !== undefined) flags.setAutoSettle(sessionId, body.autoSettle);
+            if (snoozeAsked) {
+                if (body.snooze === null) settle.wakeByHand(sessionId);
+                else settle.snooze(sessionId, body.snooze.until);
+            }
             const stopped = next.archived ? archiveStoppedRuns(summary) : 0;
             const removed = wantRemove ? await removeArchivedWorktree(summary) : undefined;
             broadcast('sessions-changed', { at: Date.now() });
@@ -927,6 +947,8 @@ async function handle(req, res, url, pathname, seg, who) {
                 // archived with no flag of ours saying so.
                 archived: after.archived,
                 title: after.title, titleSource: after.titleSource,
+                snoozed: after.snoozed || null, settled: after.settled || null,
+                autoSettle: after.autoSettle || null,
                 runsStopped: stopped,
                 ...(removed !== undefined ? { worktree: removed } : {}),
             });

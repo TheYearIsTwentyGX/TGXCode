@@ -50,6 +50,13 @@
 //     (SessionIndex#note) does not know about it. `added` stamps when an id last
 //     gained a flag, and an id stamped in the last few minutes is not pruned.
 
+// `snoozed`, `settled`, `never`, `back` and `settleSince` belong to auto-settle
+// and snooze — bridge/settle.js says what they mean. They are here rather than in
+// a store of their own because they are the same kind of thing (a decision about
+// one conversation that every bridge must see) and need the same merge-on-write,
+// and because `settled` is only meaningful beside `archived`: the rules that keep
+// the two straight (a manual archive takes over from the app's) are ops below.
+
 const fs = require('fs');
 const path = require('path');
 
@@ -66,7 +73,29 @@ const FRESH_MS = 5 * 60_000;
 /** An empty state: the kinds of flag and when each id last gained one. */
 function emptyState() {
     return { pinned: new Set(), archived: new Set(), test: new Set(), restored: new Set(),
-        titles: new Map(), added: new Map() };
+        titles: new Map(), added: new Map(),
+        // Settling and snoozing — see bridge/settle.js for what they mean.
+        snoozed: new Map(), settled: new Map(), never: new Set(), settleSince: null,
+        // When each id last came out of an archive, by hand or by a message.
+        back: new Map() };
+}
+
+/** A snooze as stored: `{until: ms|null, at: ms}`, or null when it is not one. */
+function cleanSnooze(v) {
+    if (!v || typeof v !== 'object' || !Number.isFinite(v.at)) return null;
+    return { until: Number.isFinite(v.until) ? v.until : null, at: v.at };
+}
+
+const SETTLE_REASONS = new Set(['pr-merged', 'pr-closed', 'idle']);
+
+/** Why the app archived a session: `{reason, at, pr?}`, or null. */
+function cleanSettled(v) {
+    if (!v || typeof v !== 'object' || !SETTLE_REASONS.has(v.reason) || !Number.isFinite(v.at)) return null;
+    const out = { reason: v.reason, at: v.at };
+    if (v.pr && typeof v.pr === 'object' && Number.isFinite(v.pr.number)) {
+        out.pr = { repo: typeof v.pr.repo === 'string' ? v.pr.repo : null, number: v.pr.number };
+    }
+    return out;
 }
 
 /** Parse the file's text into a state. Throws on bad JSON; null for a foreign version. */
@@ -95,6 +124,25 @@ function parseState(raw) {
             if (Number.isFinite(at)) st.added.set(id, at);
         }
     }
+    // Snoozes, the app's own archives, and the per-session Never — absent is
+    // empty, as above.
+    if (data.snoozed && typeof data.snoozed === 'object') {
+        for (const [id, v] of Object.entries(data.snoozed)) {
+            const clean = cleanSnooze(v);
+            if (clean) st.snoozed.set(id, clean);
+        }
+    }
+    if (data.settled && typeof data.settled === 'object') {
+        for (const [id, v] of Object.entries(data.settled)) {
+            const clean = cleanSettled(v);
+            if (clean) st.settled.set(id, clean);
+        }
+    }
+    st.never = new Set(Array.isArray(data.never) ? data.never : []);
+    if (data.back && typeof data.back === 'object') {
+        for (const [id, at] of Object.entries(data.back)) if (Number.isFinite(at)) st.back.set(id, at);
+    }
+    st.settleSince = Number.isFinite(data.settleSince) ? data.settleSince : null;
     return st;
 }
 
@@ -103,15 +151,54 @@ function parseState(raw) {
  * is made and again when it is replayed onto a fresh read of the file, so the
  * rules — pinning un-archives, and the reverse — hold in both.
  */
+/** Every per-id collection, for forget and prune. */
+const perId = (st) => [st.pinned, st.archived, st.test, st.restored, st.titles, st.added,
+    st.snoozed, st.settled, st.never, st.back];
+
 function applyOp(st, op) {
     const { id } = op;
     switch (op.kind) {
         case 'pinned':
-            if (op.on) { st.pinned.add(id); st.archived.delete(id); } else st.pinned.delete(id);
+            // Pinning un-archives, and so takes back an archive the app made.
+            // A snooze is kept: pinned-and-snoozed is "this matters, not now".
+            if (op.on) {
+                if (st.archived.has(id) && Number.isFinite(op.at)) st.back.set(id, op.at);
+                st.pinned.add(id); st.archived.delete(id); st.settled.delete(id);
+            } else st.pinned.delete(id);
             break;
         case 'archived':
+            // Archiving by hand, either way, is your decision and replaces the
+            // app's: `settled` goes, so a later message does not undo it.
             if (op.on) { st.archived.add(id); st.pinned.delete(id); st.restored.delete(id); }
-            else { st.archived.delete(id); st.restored.add(id); }
+            else {
+                st.archived.delete(id); st.restored.add(id);
+                if (Number.isFinite(op.at)) st.back.set(id, op.at);
+            }
+            st.settled.delete(id);
+            st.snoozed.delete(id);
+            break;
+        case 'settle':
+            // The app's archive. The same as yours, plus the reason.
+            st.archived.add(id); st.pinned.delete(id); st.restored.delete(id);
+            st.snoozed.delete(id);
+            st.settled.set(id, op.settled);
+            break;
+        case 'unsettle':
+            // The app taking its own archive back. Only if it is still the app's.
+            if (st.settled.has(id)) {
+                st.settled.delete(id); st.archived.delete(id); st.restored.add(id);
+                if (Number.isFinite(op.at)) st.back.set(id, op.at);
+            }
+            break;
+        case 'snooze':
+            if (op.snooze) st.snoozed.set(id, op.snooze); else st.snoozed.delete(id);
+            break;
+        case 'never':
+            if (op.on) st.never.add(id); else st.never.delete(id);
+            break;
+        case 'since':
+            // First stamp wins: two bridges stamping at once keep the earlier.
+            if (st.settleSince === null || op.at < st.settleSince) st.settleSince = op.at;
             break;
         case 'unrestore':
             st.restored.delete(id);
@@ -126,7 +213,7 @@ function applyOp(st, op) {
             st.added.set(id, op.at);
             break;
         case 'forget':
-            for (const set of [st.pinned, st.archived, st.test, st.restored, st.titles, st.added]) set.delete(id);
+            for (const set of perId(st)) set.delete(id);
             break;
     }
 }
@@ -208,6 +295,11 @@ class Flags {
                 ...(this.restored.size && { restored: [...this.restored] }),
                 titles: Object.fromEntries(this.titles),
                 added: Object.fromEntries(this.added),
+                ...(this.snoozed.size && { snoozed: Object.fromEntries(this.snoozed) }),
+                ...(this.settled.size && { settled: Object.fromEntries(this.settled) }),
+                ...(this.never.size && { never: [...this.never] }),
+                ...(this.back.size && { back: Object.fromEntries(this.back) }),
+                ...(this.settleSince !== null && { settleSince: this.settleSince }),
             }, null, 2));
             fs.renameSync(tmp, STATE_FILE);
             this._ops = [];
@@ -225,7 +317,87 @@ class Flags {
             archived: this.archived.has(sessionId),
             test: this.test.has(sessionId),
             title: this.titles.get(sessionId) || null,
+            snoozed: this.snoozed.get(sessionId) || null,
+            settled: this.settled.get(sessionId) || null,
+            autoSettle: this.never.has(sessionId) ? 'never' : null,
         };
+    }
+
+    /** Every snoozed id and its snooze, for the settle tick. */
+    snoozes() {
+        this.refresh();
+        return new Map(this.snoozed);
+    }
+
+    /** Every id the app archived, and why. */
+    settlements() {
+        this.refresh();
+        return new Map(this.settled);
+    }
+
+    /**
+     * Snooze, or wake with `null`. `snooze` is `{until: ms|null}`; the moment it
+     * was asked for is stamped here, because that is what a wake compares with.
+     */
+    snooze(sessionId, snooze, now = Date.now()) {
+        this.refresh();
+        const id = sessionId;
+        if (snooze) {
+            const v = { until: Number.isFinite(snooze.until) ? snooze.until : null, at: now };
+            this._record({ kind: 'snooze', id, snooze: v });
+            this._record({ kind: 'added', id, at: now });
+        } else {
+            if (!this.snoozed.has(id)) return this.get(id);
+            this._record({ kind: 'snooze', id, snooze: null });
+        }
+        this.save();
+        return this.get(id);
+    }
+
+    /** The app archives a session, saying why: `{reason, at, pr?}`. */
+    settle(sessionId, settled) {
+        this.refresh();
+        const clean = cleanSettled(settled);
+        if (!clean) throw new Error('bad settle record');
+        this._record({ kind: 'settle', id: sessionId, settled: clean });
+        this._record({ kind: 'added', id: sessionId, at: clean.at });
+        this.save();
+        return this.get(sessionId);
+    }
+
+    /** Take back the app's own archive. A no-op on one you made. */
+    unsettle(sessionId) {
+        this.refresh();
+        if (!this.settled.has(sessionId)) return false;
+        this._record({ kind: 'unsettle', id: sessionId, at: Date.now() });
+        this.save();
+        return true;
+    }
+
+    /** `'never'` keeps a session out of auto-settle; null lets it back in. */
+    setAutoSettle(sessionId, value) {
+        this.refresh();
+        const on = value === 'never';
+        this._record({ kind: 'never', id: sessionId, on });
+        if (on) this._record({ kind: 'added', id: sessionId, at: Date.now() });
+        this.save();
+        return this.get(sessionId);
+    }
+
+    /** When this session last came out of an archive, or 0. */
+    backAt(sessionId) {
+        this.refresh();
+        return this.back.get(sessionId) || 0;
+    }
+
+    /** When auto-settle first ran on this machine; stamped once. */
+    since(now = Date.now()) {
+        this.refresh();
+        if (this.settleSince === null) {
+            this._record({ kind: 'since', at: now });
+            this.save();
+        }
+        return this.settleSince;
     }
 
     /** The one flag a list filters on; cheaper than get() for every row. */
@@ -256,8 +428,8 @@ class Flags {
         this.refresh();
         const id = sessionId;
         let gained = false;
-        if (typeof pinned === 'boolean') { this._record({ kind: 'pinned', id, on: pinned }); gained ||= pinned; }
-        if (typeof archived === 'boolean') { this._record({ kind: 'archived', id, on: archived }); gained ||= archived; }
+        if (typeof pinned === 'boolean') { this._record({ kind: 'pinned', id, on: pinned, at: Date.now() }); gained ||= pinned; }
+        if (typeof archived === 'boolean') { this._record({ kind: 'archived', id, on: archived, at: Date.now() }); gained ||= archived; }
         // Not in tension with the other two: a test session can still be pinned
         // while it is being worked on. It just is not the everyday window's
         // business either way.
@@ -290,7 +462,7 @@ class Flags {
         this.refresh();
         const cutoff = Date.now() - freshMs;
         const ids = new Set();
-        for (const set of [this.pinned, this.archived, this.test, this.restored, this.titles, this.added]) {
+        for (const set of perId(this)) {
             for (const id of set.keys()) if (!liveIds.has(id)) ids.add(id);
         }
         let changed = false;
@@ -314,4 +486,4 @@ function cleanTitle(t) {
     return clean || null;
 }
 
-module.exports = { Flags, STATE_FILE, cleanTitle, TITLE_MAX, REFRESH_MS, FRESH_MS };
+module.exports = { Flags, STATE_FILE, cleanTitle, cleanSettled, TITLE_MAX, REFRESH_MS, FRESH_MS };
