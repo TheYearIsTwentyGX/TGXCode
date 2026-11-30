@@ -9,9 +9,9 @@
     position: fixed;
     top: calc(52px + var(--sp-4));   /* the bar's 52px, then a step */
     right: var(--sp-7);
-    /* Under the toasts, over the panes. Also over an open dialog's scrim (50),
-       which a card that is not modal arguably should not be. */
-    z-index: var(--z-over);
+    /* Over the panes; under dialogs, menus and toasts. A card that is not modal
+       has no claim to sit on top of a dialog's scrim. */
+    z-index: var(--z-card);
     width: min(380px, calc(100vw - 2 * var(--sp-7)));
     pointer-events: none;     /* the empty container must not eat clicks */
 }
