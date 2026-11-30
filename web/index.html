@@ -1702,6 +1702,13 @@
                  placeholder="HEAD" aria-label="Branch, tag or commit to start from">
         </div>
         <div id="new-wt-note" class="note" hidden></div>
+        <!-- The project's setup command (.tgxcode/worktree.json), offered when it
+             declares one. Ticked by default only once it has been approved here;
+             ticking it approves it. See bridge/worktree-prep.js. -->
+        <label class="check" id="new-wt-setup-row" hidden>
+          <input id="new-wt-setup" type="checkbox">
+          <span id="new-wt-setup-label">Run setup</span>
+        </label>
         <div class="note" id="new-orch-note" hidden></div>
       </div>
       <!-- What a draft or a schedule is called on its card, and what the session

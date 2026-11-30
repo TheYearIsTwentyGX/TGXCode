@@ -434,6 +434,17 @@ const HOME = os.homedir();
         headers: PHONE, body: { repo: 'acme/demo', number: 7, on: true },
     });
     check('the autopilot toggle gets past the remote rule (no owner here: 404)', apToggle.status, 404);
+    // Running a worktree's setup runs a command here and approves it.
+    const wtSetup = await call('POST', '/api/worktrees/setup', {
+        headers: PHONE, body: { cwd: HOME, path: HOME },
+    });
+    check('running a worktree\'s setup remotely', wtSetup.status, 403);
+    check('…and it says it is a remote refusal', !!(wtSetup.body && wtSetup.body.remote), true);
+    // Archive with worktree removes one too; plain archiving stays allowed.
+    const archRemove = await call('POST', '/api/sessions/00000000-0000-4000-8000-000000000000/flags', {
+        headers: PHONE, body: { archived: true, removeWorktree: true },
+    });
+    check('archive-with-worktree remotely', archRemove.status, 403);
     check('dontAsk remotely', (await call('POST', '/api/sessions', {
         headers: PHONE, body: { cwd: HOME, prompt: 'x', permissionMode: 'dontAsk' },
     })).status, 403);

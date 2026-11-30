@@ -465,6 +465,12 @@ function remoteRefusal(pathname, method) {
     if (pathname === '/api/worktrees/remove') {
         return 'worktrees can only be removed at the machine they live on';
     }
+    // Running a worktree's setup step runs a command on this machine, and
+    // pressing the button is what approves that command (bridge/worktree-prep.js).
+    // Neither is for a caller who cannot see the machine.
+    if (pathname === '/api/worktrees/setup') {
+        return 'a worktree’s setup can only be run at the machine it lives on';
+    }
     // Both methods and every route under it: the writes put files where a model
     // reads its instructions, the import fetches a stranger's repository onto
     // this machine, and the GETs name every path a skill lives at.
@@ -1179,6 +1185,9 @@ orchestration.init({
         }
     },
 });
+// After orchestration.init, which replaces `pool.holdFor`: worktree prep wraps
+// it, so a session's first message can wait for its worktree's setup step.
+require('./worktree-prep').init({ runs, pool });
 // A worker's ask goes to its orchestrator's inbox as well as to any window; the
 // status listener is how an orchestrator going idle gets told what is waiting.
 pool.on('permission-request', (p) => orchestration.onPermissionRequest(p));

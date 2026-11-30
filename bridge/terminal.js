@@ -31,6 +31,7 @@ const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { randomUUID } = require('crypto');
 const { deleteBoth } = require('./legacy-env');
+const { worktreeEnv } = require('./ports');
 
 // Enough to redraw what was on screen when a pane is reopened or the window is
 // reloaded, without holding the output of a `find /` forever.
@@ -158,6 +159,10 @@ class Terminal {
         // A declared `npm run dev` in *this* repo is the same accident with
         // nobody typing anything, which is why it is unconditional.
         deleteBoth(env, 'PORT');
+        // The same rule for a worktree's port block (bridge/ports.js): never the
+        // one this bridge inherited, only the block of the directory this pane or
+        // run is in.
+        worktreeEnv(env, cwd);
         // devservers.js attributes a listening port to the session named in its
         // holder's environment. The bridge's own CLAUDE_CODE_SESSION_ID, when it
         // was started from a session, belongs to that session and not to this

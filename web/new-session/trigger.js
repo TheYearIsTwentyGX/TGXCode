@@ -23,7 +23,7 @@ import { firstLine } from '../transcript/suggestions.js';
 import { sendToOrchestrator } from '../orch-picker.js';
 import {
     closeNew, newC, newDialogName, newDialogOrchestrator, newDialogRuntime, newDialogRuntimeAlways,
-    newDialogValues, newDialogWorktree, openNew,
+    newDialogValues, newDialogWorktree, newDialogSetup, openNew,
 } from './dialog.js';
 
 // ── the trigger picker ──────────────────────────────────────────────────────
@@ -633,6 +633,9 @@ export async function startNew() {
     const worktree = newDialogWorktree();
     if (worktree === false) return;
     if (worktree) body.worktree = worktree;
+    // Run the project's worktree setup, or skip it. Absent when it declares none.
+    const setup = worktree ? newDialogSetup() : undefined;
+    if (setup !== undefined) body.setup = setup;
     // Start alone again: marked before its process starts, so it has its tools
     // from the first turn. See the row in index.html.
     if (newDialogOrchestrator()) body.orchestrator = true;
@@ -664,7 +667,11 @@ export async function startNew() {
         // so leaving it up would put a list over the thing it just started. A
         // plain Ctrl+N from an open board is not that, and leaves it alone.
         if (fromDraft && draftsVisible()) showDrafts(false);
-        toast(r.worktree ? `Session started in ${r.worktree.branch}.` : 'Session started.', 'ok');
+        const settingUp = r.worktree && r.worktree.prep && r.worktree.prep.setup
+            && r.worktree.prep.setup.state === 'running';
+        toast(!r.worktree ? 'Session started.'
+            : settingUp ? `Session started in ${r.worktree.branch}. Its first message waits for setup to finish.`
+                : `Session started in ${r.worktree.branch}.`, 'ok');
         // The transcript only exists once `claude` writes its first line.
         openSessionSoon(r.sessionId);
     } catch (err) {

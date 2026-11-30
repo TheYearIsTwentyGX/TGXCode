@@ -61,6 +61,12 @@ the transcript and go to the agent as one message, each citing its file and line
 queued behind a turn that is still running. Switch the list to *Since your last
 message* to review only what the latest turn did, and tick files off as viewed.
 
+**Worktrees that arrive ready to build.** A worktree the app makes gets the
+gitignored files your `.worktreeinclude` names (`.env` and friends), ten ports of
+its own as `TGXCODE_WORKTREE_PORT`, and your `.tgxcode/worktree.json` setup command,
+which the session's first message waits for. A failed setup is reported, never
+blocking.
+
 **Dev servers, found not configured.** When a session brings a port up it appears
 as a chip; one click shows its page — in the window's own browser preview, or in
 [DevBrowser](https://github.com/TheYearIsTwentyGX/dev-browser), as Settings says —
@@ -443,7 +449,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/analytics.js` | `/api/analytics` and `/api/analytics/sessions/:id` |
 | `bridge/routes/search.js` | `/api/search` — full text across every transcript, with the same test/temp filtering as the list |
 | `bridge/routes/github.js` | `/api/github/*`: account, templates, teams, repo state, name check, publish; repos, resolve, clone-target, clone |
-| `bridge/routes/worktrees.js` | `/api/worktrees*`: the worktree janitor's listing, and the removal refused to remote callers |
+| `bridge/routes/worktrees.js` | `/api/worktrees*`: the worktree janitor's listing, a worktree's prep and Run setup, and the removal and setup refused to remote callers |
 | `bridge/routes/autopilot.js` | `/api/autopilot` (PR autopilot's toggle and state) and `/api/autopilot/merge` (Merge when ready) |
 | `bridge/routes/pr-reviews.js` | `/api/pr-review` (the nightly review's findings) and `/api/pr-review/fix` (a session on the PR's branch to fix them) |
 | `bridge/routes/quota.js` | `/api/quota` and refreshing it |
@@ -464,6 +470,9 @@ Two rules worth knowing before you send a patch:
 | `bridge/dashboard.js` | Uncommitted changes and open PRs, per project |
 | `bridge/git.js` | Every question the bridge asks git about a directory, cached once for all of them |
 | `bridge/worktree.js` | Making `.claude/worktrees/<name>` on `worktree-<name>` for a session about to start in it — under the main checkout, never nested, never reused, never removed here (the janitor, below, is the exception) — and finding or checking out a worktree on an existing branch, for fixing a PR |
+| `bridge/worktree-prep.js` | Making a new worktree ready to build: `.worktreeinclude` files, a port block, and the project's approved setup command (`.tgxcode/worktree.json`), with the session's first message held until setup ends; cleanup before removal; the approval-by-hash gate |
+| `bridge/worktree-include.js` | Copying the gitignored files a repository's `.worktreeinclude` names into a new worktree — git does the matching; never overwrites, never follows a symlink out, bounded |
+| `bridge/session-notes.js` | System rows the bridge adds to a conversation that the transcript does not hold (a worktree's setup result), laid back in on every read |
 | `bridge/worktrees.js` | The worktree janitor: every worktree of a project with its PR, status and sessions, and the user-initiated removal of the ones that are clean, pushed, merged or closed, and unused, judged again at the moment of removal |
 | `bridge/restart.js` | Pulling this checkout and handing over to `scripts/restart-bridge.sh` — the one mutating git call |
 | `bridge/changes.js` | What a session changed, out of its transcript and its subagents' |
@@ -698,7 +707,7 @@ Two rules worth knowing before you send a patch:
 | `web/new-session/picker.js` | The Recent and Browse tabs over one directory, and the New-folder row |
 | `web/github/publish.js` | The Publish to GitHub dialog, opened from the project ⋮ menu and from Start-a-session |
 | `web/github/clone.js` | The Clone from GitHub dialog, opened from Start-a-session |
-| `web/worktrees.js` | The worktree janitor dialog, opened from the project ⋮ menu and a dashboard project heading. Removing one safe row takes one click; Remove all safe asks first, in the dialog |
+| `web/worktrees.js` | The worktree janitor dialog, opened from the project ⋮ menu and a dashboard project heading. Removing one safe row takes one click; Remove all safe asks first, in the dialog. Each worktree's port block and last setup result, with Run / Rerun setup |
 | `web/new-session/templates.js` | The template picker, its placeholder boxes, Save as…, and the dialog's edit-a-template mode |
 | `web/new-session/recent.js` | The recent-directories menu on the New button's split half |
 | `web/new-session/trigger.js` | The schedule picker that composes cron, the gate fields, and the Start, Save-draft and Schedule buttons |

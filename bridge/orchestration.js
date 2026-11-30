@@ -53,6 +53,7 @@ const cfg = require('./config');
 const { broadcast } = require('./events');
 const { resolveWorkdir } = require('./runner');
 const { createWorktree } = require('./worktree');
+const worktreePrep = require('./worktree-prep');
 const {
     shouldNudge, usageTrips, resumeAtFor, describeCounts, cleanSettings, DEFAULT_SETTINGS,
     spawnOptsFromTask, isOpenTask, resolveWorkerModel, CHOOSE,
@@ -909,6 +910,15 @@ async function place(orchId, opts, free, { o, base, title, sessionId, wantTree }
                 { allow: (p) => cfg.withinRoots(p) });
             worktree = { path: wt.path, branch: wt.branch };
             startIn = wt.path;
+            // Its .worktreeinclude files, a port block, and setup if approved —
+            // the worker's first message waits for setup (bridge/worktree-prep.js).
+            // Never `setup: true`: approving a command is a person's act.
+            const prep = await worktreePrep.prepare(wt.path, { sessionId });
+            worktree.prep = {
+                ports: prep.ports,
+                copied: prep.include ? prep.include.copied.length : 0,
+                setup: prep.setup ? prep.setup.state : null,
+            };
         } catch (err) {
             throw refuse(err.code === 'worktree-exists' ? 409 : 400,
                 `could not make a worktree: ${err.message}. Pass worktree: false to start in ${base} instead.`);
@@ -929,6 +939,7 @@ async function place(orchId, opts, free, { o, base, title, sessionId, wantTree }
         });
     } catch (err) {
         store.closeWorker(orchId, sessionId);
+        worktreePrep.abandon(sessionId);
         throw refuse(400, err.message);
     }
     // The runner counts now; the reservation would count it twice.

@@ -31,6 +31,7 @@ const { scanMeta, parseLines, buildEvents, readSubagentIndex,
     readSubagentTranscript, lastActivity, toolResultImage, placeOf } = require('./transcript');
 const codex = require('./runtimes/codex/transcript');
 const hookLog = require('./codex/hook-log');
+const sessionNotes = require('./session-notes');
 const codexItems = require('./codex/items');
 const runtimes = require('./runtimes');
 const { TurnIndex } = require('./turn-index');
@@ -803,7 +804,8 @@ class SessionIndex extends EventEmitter {
         const subagentsByToolUse = readSubagentIndex(sessionDir);
         const { events } = buildEvents(entries, { subagentsByToolUse });
 
-        return { summary: this._summary(rec), events, offset: consumed };
+        // Rows of the bridge's own — a worktree's setup result (bridge/session-notes.js).
+        return { summary: this._summary(rec), events: sessionNotes.merge(events, sessionId, 0, null), offset: consumed };
     }
 
     /**
@@ -826,7 +828,8 @@ class SessionIndex extends EventEmitter {
         // Hook failures, which the rollout does not hold — bridge/codex/hook-log.js.
         // A window that runs to the end takes the ones noted at its end too.
         return { summary: this._summary(rec),
-            events: hookLog.merge(events, rec.meta.sessionId, from, to === null ? null : end),
+            events: sessionNotes.merge(hookLog.merge(events, rec.meta.sessionId, from, to === null ? null : end),
+                rec.meta.sessionId, from, to === null ? null : end),
             offset: from + consumed };
     }
 
@@ -967,7 +970,9 @@ class SessionIndex extends EventEmitter {
         const sessionDir = path.join(rec.dir, sessionId);
         const subagentsByToolUse = readSubagentIndex(sessionDir);
         const { events } = buildEvents(entries, { subagentsByToolUse });
-        return { summary: this._summary(rec), events, offset: from + consumed };
+        return { summary: this._summary(rec),
+            events: sessionNotes.merge(events, sessionId, from, to === null ? null : from + buf.length),
+            offset: from + consumed };
     }
 
     /** Events appended since `offset`. Used by the live tail. */
@@ -982,7 +987,7 @@ class SessionIndex extends EventEmitter {
             const { entries, consumed } = parseLines(buf.subarray(offset));
             const { events } = codex.buildEvents(entries, this._codexCtx());
             return { reset: false, offset: offset + consumed,
-                events: hookLog.merge(events, sessionId, offset) };
+                events: sessionNotes.merge(hookLog.merge(events, sessionId, offset), sessionId, offset) };
         }
 
         let st;
@@ -1005,7 +1010,7 @@ class SessionIndex extends EventEmitter {
         const subagentsByToolUse = readSubagentIndex(sessionDir);
         const { events } = buildEvents(entries, { subagentsByToolUse });
 
-        return { reset: false, offset: offset + consumed, events };
+        return { reset: false, offset: offset + consumed, events: sessionNotes.merge(events, sessionId, offset) };
     }
 
     /**

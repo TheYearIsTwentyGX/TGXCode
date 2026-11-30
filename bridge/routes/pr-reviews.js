@@ -34,6 +34,8 @@ const prReviews = require('../pr-reviews');
 const { NEXT, readJson, send } = require('../http');
 const { worktreeForBranch, checkoutWorktree } = require('../worktree');
 const { broadcast } = require('../events');
+const worktreePrep = require('../worktree-prep');
+const { randomUUID } = require('crypto');
 
 // Handed over by server.js — see the note above ROUTES there.
 let CREATE_LIMIT = null;
@@ -230,8 +232,12 @@ async function handle(req, res, url, pathname, seg, who) {
             pr: { url: open.url, title: open.title, number: pr.number },
             review, findings, branch: open.branch,
         });
+        // A worktree made here is prepared like any other (bridge/worktree-prep.js):
+        // setup only if already approved, and the fix waits for it.
+        const sessionId = randomUUID();
+        if (worktree.created) worktree.prep = await worktreePrep.prepare(worktree.path, { sessionId });
         try {
-            const out = pool.create({ cwd: worktree.path, prompt, permissionMode: mode });
+            const out = pool.create({ sessionId, cwd: worktree.path, prompt, permissionMode: mode });
             flags.set(out.sessionId, {
                 title: sessionTitle(pr.number, findings),
                 ...(body.test ? { test: true } : {}),
@@ -240,6 +246,7 @@ async function handle(req, res, url, pathname, seg, who) {
             broadcast('sessions-changed', { at: Date.now() });
             return send(res, 200, { ...out, test: !!body.test, worktree, findings: findings.length });
         } catch (err) {
+            worktreePrep.abandon(sessionId);
             return send(res, 400, { error: err.message, worktree });
         }
     }

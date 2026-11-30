@@ -24,6 +24,10 @@ process.on('exit', () => {
     try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* going away anyway */ }
 });
 
+// The janitor now reads and releases port blocks (ports.json) and approvals,
+// so state goes somewhere temporary before bridge/config is required.
+process.env.XDG_DATA_HOME = path.join(TMP, 'data');
+process.env.XDG_CACHE_HOME = path.join(TMP, 'cache');
 Object.assign(process.env, {
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
     GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
@@ -223,6 +227,57 @@ const gitIn = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { enco
     await assert.rejects(wt.removeWorktree(repo, W('late'), later), { code: 'not-safe' });
     assert.ok(fs.existsSync(W('late')));
     ok('a session that started after the survey still stops the removal');
+
+    // Archive with worktree: the session being archived is left out of the
+    // "somebody is in it" test, and only that one.
+    const both = { ...later, sessions: [...later.sessions, { sessionId: 's3', cwd: W('late'), live: { running: true } }] };
+    await assert.rejects(wt.removeWorktree(repo, W('late'), { ...both, except: 's2' }), { code: 'not-safe' });
+    const s = await wt.survey(repo, { ...later, except: 's2' });
+    assert.ok(s.worktrees.find(x => x.name === 'late').safe, 'safe once the excepted session is left out');
+    r = await wt.removeWorktree(repo, W('late'), { ...later, except: 's2' });
+    assert.strictEqual(r.removed, true);
+    ok('except leaves out one session, and only that one');
+
+    // --- cleanup and the port block ----------------------------------------
+    const ports = require('../bridge/ports.js');
+    const prep = require('../bridge/worktree-prep.js');
+    const { RunPool } = require('../bridge/runs.js');
+    const runs = new RunPool();
+    prep.init({ runs, pool: null });
+    const declare = (cleanup) => {
+        fs.mkdirSync(path.join(repo, '.tgxcode'), { recursive: true });
+        fs.writeFileSync(path.join(repo, '.tgxcode', 'worktree.json'), JSON.stringify({ version: 1, cleanup }));
+    };
+
+    make('cleanfail', { pr: 'MERGED' });
+    declare({ run: 'echo nope; exit 4' });
+    await assert.rejects(wt.removeWorktree(repo, W('cleanfail'), { ...ctx, approveCleanup: true }), (err) => {
+        assert.strictEqual(err.code, 'cleanup-failed', err.message);
+        assert.strictEqual(err.cleanup.exit, 4);
+        return true;
+    });
+    assert.ok(fs.existsSync(W('cleanfail')), 'a failed cleanup keeps the worktree');
+    ok('a failing cleanup command stops the removal');
+
+    make('cleanok', { pr: 'MERGED' });
+    const block = await ports.allocateBlock(W('cleanok'));
+    assert.ok(block, 'a block to release');
+    declare({ run: 'touch "$TGXCODE_WORKTREE_SOURCE/cleaned-$TGXCODE_WORKTREE_PORT"' });
+    r = await wt.removeWorktree(repo, W('cleanok'), { ...ctx, approveCleanup: true });
+    assert.strictEqual(r.removed, true);
+    assert.strictEqual(r.cleanup.state, 'ok');
+    assert.ok(fs.existsSync(path.join(repo, `cleaned-${block.base}`)), 'cleanup ran in the worktree, with its block');
+    assert.strictEqual(ports.blockFor(W('cleanok')), null, 'the block is released with the worktree');
+    ok('an approved cleanup runs first, with the block, and the block is released');
+
+    make('cleannew', { pr: 'MERGED' });
+    declare({ run: 'touch "$TGXCODE_WORKTREE_SOURCE/never"' });
+    r = await wt.removeWorktree(repo, W('cleannew'), ctx);
+    assert.strictEqual(r.removed, true);
+    assert.strictEqual(r.cleanup.state, 'unapproved');
+    assert.ok(!fs.existsSync(path.join(repo, 'never')), 'an unapproved cleanup is not run');
+    ok('an unapproved cleanup is not run, and says so');
+    runs.shutdown();
 
     console.log(`\n${pass} passed`);
 })().catch((err) => { console.error(err); process.exit(1); });

@@ -14,6 +14,13 @@
 // lists what is about to go, which is the same reason Delete-a-session is its
 // own dialog. A native confirm() box also looks foreign in the Electron shell.
 //
+// **What made each worktree ready, and a way to do it again.** A worktree the
+// bridge made carries its port block, the files `.worktreeinclude` copied in and
+// the last result of the project's setup command (bridge/worktree-prep.js). Run
+// / Rerun setup asks first, with the command on screen, because pressing it is
+// what approves that command to run unattended next time. When the project
+// declares a cleanup command, removal says so and runs it first.
+//
 // Preact, the way web/rail.js settled: rows keyed by path, so a reload after a
 // removal moves rows rather than rebuilding the list under the cursor. The
 // dialog's state is `cur` here rather than in `state`, because, like Publish to
@@ -47,7 +54,10 @@ const WHY = {
 };
 
 export async function openWorktrees(project) {
-    cur = { cwd: project.cwd, name: project.name, data: null, error: null, loading: true, busy: new Set(), confirm: false };
+    cur = { cwd: project.cwd, name: project.name, data: null, error: null, loading: true, busy: new Set(), confirm: false,
+        // The row whose setup is being confirmed, rows whose output is open, the
+        // row whose removal (with a cleanup command) is being confirmed.
+        setupAsk: null, tails: new Set(), removeAsk: null };
     dom.wtTitle.textContent = `Worktrees · ${project.name || project.cwd}`;
     openModal(dom.wtScrim);
     draw();
@@ -83,11 +93,59 @@ async function load(refresh = false) {
     draw();
 }
 
+/**
+ * A `worktree-prep` event: one worktree's prep moved (setup started or ended).
+ * Patched into the open dialog's row rather than reloading the whole survey,
+ * which would ask gh about every pull request again.
+ */
+export function applyWorktreePrep(e) {
+    if (!cur || !cur.data || !e || !e.path) return;
+    const r = cur.data.worktrees.find(w => w.path === e.path);
+    if (!r) return;
+    r.prep = e.prep;
+    draw();
+    // The event carries no output (it reaches phones too); a step that has just
+    // ended gets its last lines from the route, which answers them locally.
+    const s = e.prep && e.prep.setup;
+    if (s && s.state !== 'running' && !s.tail) {
+        get(`/api/worktrees/prep?cwd=${encodeURIComponent(e.path)}`).then((got) => {
+            if (cur && got && got.prep) { r.prep = got.prep; draw(); }
+        }).catch(() => {});
+    }
+}
+
+async function runSetup(r) {
+    const mine = cur;
+    if (!mine) return;
+    mine.setupAsk = null;
+    mine.busy.add(r.path);
+    draw();
+    try {
+        const out = await post('/api/worktrees/setup', { cwd: mine.cwd, path: r.path });
+        r.prep = out.prep;
+        // The config's approval just changed with the press.
+        if (mine.data && mine.data.config && mine.data.config.setup) {
+            mine.data.config.setup.approved = true;
+            mine.data.config.setup.changed = false;
+        }
+        toast(`Setup started in ${r.name}`, 'ok');
+    } catch (err) {
+        toast(`Could not run setup in ${r.name}: ${err.message}`, 'error');
+    } finally {
+        mine.busy.delete(r.path);
+        if (cur === mine) draw();
+    }
+}
+
 async function remove(paths) {
     const mine = cur;
     if (!mine || !paths.length) return;
     for (const p of paths) mine.busy.add(p);
     mine.confirm = false;
+    mine.removeAsk = null;
+    // The confirm that got us here showed the cleanup command, if there is one,
+    // so pressing Remove approves it.
+    const approveCleanup = !!(mine.data && mine.data.config && mine.data.config.cleanup);
     draw();
     // In batches, so a hundred-row "remove all" is not one request that takes a
     // minute and says nothing until it ends. Each batch lets go of its rows.
@@ -95,7 +153,8 @@ async function remove(paths) {
     for (let i = 0; i < paths.length; i += BATCH) {
         const part = paths.slice(i, i + BATCH);
         try {
-            results.push(...(await post('/api/worktrees/remove', { cwd: mine.cwd, paths: part })).results);
+            results.push(...(await post('/api/worktrees/remove',
+                { cwd: mine.cwd, paths: part, ...(approveCleanup ? { approveCleanup: true } : {}) })).results);
         } catch (err) {
             toast(`Could not remove: ${err.message}`, 'error');
             break;
@@ -150,6 +209,7 @@ function body() {
             </li>`)}</ul>
             <p class="wt-small">Each is clean, on a remote, and its pull request is merged or closed. The
                 bridge checks each one again as it goes, and skips any that changed.</p>
+            ${cleanupNote(data)}
         </div>`;
     }
 
@@ -164,6 +224,106 @@ function body() {
         ${state.remote ? html`<div class="wt-note">Worktrees can only be removed at the machine they live on.</div>` : null}
         ${sorted(data.worktrees).map(row)}
     </div>`;
+}
+
+/** What removal will run first, when the project declares a cleanup command. */
+function cleanupNote(data) {
+    const c = data && data.config && data.config.cleanup;
+    if (!c) return null;
+    return html`<p key="cleanup" class="wt-small">Runs <code>${c.run}</code> in each first, and keeps any
+        whose cleanup fails.${c.approved ? '' : ' Removing approves that command.'}</p>`;
+}
+
+const secs = (ms) => (ms >= 60_000 ? `${Math.round(ms / 60_000)}m` : `${Math.max(1, Math.round(ms / 1000))}s`);
+
+/** The setup chip: how the last run ended, or that it is running now. */
+function setupChip(r, config) {
+    const s = r.prep && r.prep.setup;
+    if (!s) return config && config.setup ? html`<span class="wt-chip">setup not run</span>` : null;
+    const title = [s.command, s.reason].filter(Boolean).join('\n');
+    const toggle = s.tail && s.tail.length ? () => {
+        if (cur.tails.has(r.path)) cur.tails.delete(r.path); else cur.tails.add(r.path);
+        draw();
+    } : null;
+    const [cls, text] = {
+        running: ['live', 'setup running…'],
+        ok: ['ok', `setup ok · ${secs(s.durationMs || 0)}`],
+        failed: ['bad', `setup failed (exit ${s.exit})`],
+        timeout: ['bad', `setup timed out · ${s.timeout}s`],
+        stopped: ['warn', 'setup stopped'],
+        unapproved: ['warn', s.changed ? 'setup changed · not approved' : 'setup not approved'],
+        skipped: ['', 'setup skipped'],
+    }[s.state] || ['', `setup ${s.state}`];
+    return toggle
+        ? html`<button type="button" class=${`wt-chip setup ${cls}`} title=${`${title}\nClick for its output`}
+            onClick=${toggle}>${text}</button>`
+        : html`<span class=${`wt-chip setup ${cls}`} title=${title}>${text}</span>`;
+}
+
+function portsChip(r) {
+    const p = r.prep && r.prep.ports;
+    if (!p) return null;
+    return html`<span class="wt-chip ports"
+        title=${`TGXCODE_WORKTREE_PORT=${p.base}, TGXCODE_WORKTREE_PORT_COUNT=${p.count}`}
+        >${`ports ${p.base}–${p.base + p.count - 1}`}</span>`;
+}
+
+function includeChip(r) {
+    const i = r.prep && r.prep.include;
+    if (!i || !i.declared) return null;
+    const n = (i.copied || []).length;
+    const skipped = (i.skipped || []).length;
+    const title = [...(i.copied || []), ...(i.skipped || []).map(x => `${x.path} — not copied: ${x.reason}`)].join('\n');
+    return html`<span class="wt-small" title=${title || 'Nothing in .worktreeinclude matched'}>${
+        n ? `copied ${n} file${n === 1 ? '' : 's'}` : 'nothing to copy'}${skipped ? ` · ${skipped} skipped` : ''}</span>`;
+}
+
+function setupButton(r, config) {
+    if (state.remote || r.main || r.missing || !config || !config.setup) return null;
+    const s = r.prep && r.prep.setup;
+    if (s && s.state === 'running') return null;
+    const busy = cur.busy.has(r.path);
+    const label = s && s.state !== 'unapproved' && s.state !== 'skipped' ? 'Rerun setup' : 'Run setup';
+    return html`<button type="button" class="btn quiet wt-setup" disabled=${busy || cur.loading}
+        title=${config.setup.run}
+        onClick=${() => { cur.setupAsk = r.path; draw(); }}>${label}</button>`;
+}
+
+/** The confirm step for Run setup: the command, and what pressing it means. */
+function setupAsk(r, config) {
+    if (cur.setupAsk !== r.path || !config || !config.setup) return null;
+    return html`<div class="wt-ask">
+        <div class="wt-small">${config.setup.approved
+            ? 'Runs in this worktree:'
+            : config.setup.changed
+                ? 'This command changed since it was approved. Running it approves it for new worktrees too:'
+                : 'Running it approves it to run on its own in new worktrees of this project:'}</div>
+        <code class="wt-cmd">${config.setup.run}</code>
+        <div class="wt-ask-btns">
+            <button type="button" class="btn quiet" onClick=${() => { cur.setupAsk = null; draw(); }}>Cancel</button>
+            <button type="button" class="btn" onClick=${() => runSetup(r)}>Run setup</button>
+        </div>
+    </div>`;
+}
+
+/** The confirm step for removing one row when a cleanup command will run. */
+function removeAsk(r) {
+    if (cur.removeAsk !== r.path) return null;
+    const c = cur.data.config.cleanup;
+    return html`<div class="wt-ask">
+        <div class="wt-small">${c.approved ? 'Runs first:' : 'Runs first, and removing approves it:'}</div>
+        <code class="wt-cmd">${c.run}</code>
+        <div class="wt-ask-btns">
+            <button type="button" class="btn quiet" onClick=${() => { cur.removeAsk = null; draw(); }}>Cancel</button>
+            <button type="button" class="btn destructive" onClick=${() => remove([r.path])}>Remove</button>
+        </div>
+    </div>`;
+}
+
+function tail(r) {
+    const s = r.prep && r.prep.setup;
+    if (!cur.tails.has(r.path) || !s || !s.tail || !s.tail.length) return null;
+    return html`<pre class="wt-tail">${s.tail.join('\n')}</pre>`;
 }
 
 function prChip(r) {
@@ -185,6 +345,8 @@ function sessionChip(r) {
 
 function row(r) {
     const busy = cur.busy.has(r.path);
+    const config = cur.data && cur.data.config;
+    const withCleanup = !!(config && config.cleanup);
     return html`<div key=${r.path} class=${`wt-row${r.safe ? ' safe' : ''}`} title=${r.path}>
         <div class="wt-main">
             <div class="wt-line">
@@ -200,10 +362,19 @@ function row(r) {
                 ${r.locked ? html`<span class="wt-chip">locked</span>` : null}
                 ${sessionChip(r)}
             </div>
+            ${r.prep && (r.prep.ports || r.prep.setup || r.prep.include) || (config && config.setup && !r.main)
+                ? html`<div class="wt-line">${portsChip(r)}${setupChip(r, config)}${includeChip(r)}</div>` : null}
             ${r.safe || r.main ? null : html`<div class="wt-why">${r.reasons.map(c => (WHY[c] ? WHY[c](r) : c)).join(' · ')}</div>`}
+            ${tail(r)}
+            ${setupAsk(r, config)}
+            ${removeAsk(r)}
         </div>
-        ${r.safe && !state.remote ? html`<button type="button" class="btn quiet wt-remove" disabled=${busy || cur.loading}
-            onClick=${() => remove([r.path])}>${busy ? 'Removing…' : 'Remove'}</button>` : null}
+        <div class="wt-actions">
+            ${setupButton(r, config)}
+            ${r.safe && !state.remote ? html`<button type="button" class="btn quiet wt-remove" disabled=${busy || cur.loading}
+                onClick=${() => { if (withCleanup) { cur.removeAsk = r.path; draw(); } else remove([r.path]); }}
+                >${busy ? 'Removing…' : 'Remove'}</button>` : null}
+        </div>
     </div>`;
 }
 

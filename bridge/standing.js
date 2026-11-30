@@ -71,6 +71,7 @@ const cfg = require('./config');
 const { STATE_DIR } = cfg;
 const { writeAtomic, readJson } = require('./jsonfile');
 const { deleteBoth } = require('./legacy-env');
+const { worktreeEnv } = require('./ports');
 
 const STATE_FILE = path.join(STATE_DIR, 'standing.json');
 const VERSION = 1;
@@ -393,6 +394,7 @@ class Standing extends EventEmitter {
             delete env.CLAUDE_CODE_SIMPLE;
             delete env.TGXCODE_SESSION_ID;
             deleteBoth(env, 'PORT');
+            worktreeEnv(env, null);
             try { fs.mkdirSync(STATE_DIR, { recursive: true }); } catch { /* spawn will say */ }
             const proc = spawn(cfg.CLAUDE_BIN, [
                 '-p', '--no-session-persistence', '--model', 'haiku',

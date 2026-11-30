@@ -91,6 +91,7 @@ const path = require('path');
 
 const cfg = require('../../config');
 const { deleteBoth } = require('../../legacy-env');
+const { worktreeEnv } = require('../../ports');
 const sudo = require('../../sudo');
 const { CODEX_BIN } = require('../../codex/client');
 const { KNOWN_NOTIFICATIONS, OPT_OUT } = require('../../codex/protocol');
@@ -227,9 +228,10 @@ function startError(kind, message) {
 // 0.172.0, and it is what the checklist and the boards are built from.
 const THREAD_CONFIG = Object.freeze({ 'tools.update_plan.enabled': true });
 
-function codexEnv({ sudo: sudoAccess = null } = {}) {
+function codexEnv({ sudo: sudoAccess = null, cwd = null } = {}) {
     const env = { ...process.env };
     deleteBoth(env, 'PORT');
+    worktreeEnv(env, cwd);
     delete env.TGXCODE_SESSION_ID;
     // A bridge started from a Claude session's shell carries that session's id,
     // and devservers.js would attribute this thread's servers to it. Codex sets

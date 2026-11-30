@@ -282,6 +282,8 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     wt.offered = !schedMode && !draft;
     // A template keeps both Start-only options, so editing one offers them too.
     wt.named = false;
+    wt.setup = null;
+    wt.setupFor = null;
     dom.newWt.checked = false;
     // Starting as an orchestrator, on the worktree box's terms: Start only, reset
     // on every open so the last session's choice is not carried into this one.
@@ -391,6 +393,7 @@ function paintNewGh() {
         dom.newGh.hidden = !!st.insideOther || st.remotes.some(r => r.name === 'origin');
         wt.root = worktreeRoot(st);
         paintNewWorktree();
+        loadWtSetup(wt.root);
     }, 300);
 }
 
@@ -403,7 +406,7 @@ function paintNewGh() {
  * whether the name box holds something somebody typed, after which the prompt
  * stops writing it.
  */
-const wt = { root: null, offered: false, named: false };
+const wt = { root: null, offered: false, named: false, setup: null, setupFor: null };
 
 // The rule bridge/worktree.js applies. Checked here too so the preview can say a
 // name will be refused before the press rather than after it.
@@ -430,6 +433,22 @@ function worktreeRoot(st) {
     return m ? m[1] : root;
 }
 
+/**
+ * What the repository declares as its worktree setup command, for the "Run
+ * setup" box. Asked once per repository per open; ticked by default only when
+ * that exact command has been approved on this machine.
+ */
+async function loadWtSetup(root) {
+    if (!root || wt.setupFor === root) return;
+    wt.setupFor = root;
+    let got = null;
+    try { got = await get(`/api/worktrees/prep?cwd=${encodeURIComponent(root)}`); } catch { got = null; }
+    if (wt.setupFor !== root) return;
+    wt.setup = got && got.config && got.config.setup ? got.config.setup : null;
+    dom.newWtSetup.checked = !!(wt.setup && wt.setup.approved);
+    paintNewWorktree();
+}
+
 /** A name from the first few words of the prompt: `fix-the-login-redirect`. */
 export function worktreeSlug(text) {
     return String(text || '').toLowerCase()
@@ -453,6 +472,13 @@ export function paintNewWorktree() {
     const on = show && dom.newWt.checked;
     dom.newWtFields.hidden = !on;
     dom.newWtNote.hidden = !on;
+    dom.newWtSetupRow.hidden = !on || !wt.setup || state.remote;
+    if (wt.setup) {
+        dom.newWtSetupLabel.replaceChildren(el('span', {}, 'Run setup'),
+            el('code', { title: wt.setup.run }, wt.setup.run),
+            wt.setup.approved ? '' : el('span', { class: 'why' }, wt.setup.changed
+                ? 'changed — ticking approves it' : 'new here — ticking approves it'));
+    }
     if (!on) return;
 
     const name = dom.newWtName.value.trim();
@@ -530,6 +556,16 @@ export function newDialogWorktree() {
     }
     const base = dom.newWtBase.value.trim();
     return base ? { name, base } : { name };
+}
+
+/**
+ * The `setup` field of `POST /api/sessions`: true to run (and approve) the
+ * project's setup command, false to skip it, undefined when there is none to
+ * ask about. Only alongside a worktree.
+ */
+export function newDialogSetup() {
+    if (dom.newWtSetupRow.hidden || !wt.setup) return undefined;
+    return dom.newWtSetup.checked;
 }
 
 /**

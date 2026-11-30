@@ -82,6 +82,16 @@ export function renderQueue(s) {
     }
 
     const busy = s && (s.state === 'busy' || s.state === 'starting');
+    // Started in a new worktree whose setup step is still running: the first
+    // message waits for it (bridge/worktree-prep.js), and saying "waiting" with
+    // nothing running would read as stuck.
+    if (settingUp()) {
+        dom.queueCount.textContent = `${q.length === 1 ? '1 message' : `${q.length} messages`} waiting for worktree setup`
+            + ` (${clip(state.current.preparing.command || 'setup', 40)})`;
+        dom.queueClear.textContent = q.length === 1 ? 'Drop it' : 'Drop all';
+        drawQueue();
+        return;
+    }
     // Once anything is handed over, the honest thing to say is when it will be
     // read, which is sooner than "when this turn finishes".
     const handed = q.some(x => x.handed);
@@ -94,6 +104,14 @@ export function renderQueue(s) {
     dom.queueClear.textContent = q.length === 1 ? 'Drop it' : 'Drop all';
 
     drawQueue();
+}
+
+/** Is the session on screen waiting for its worktree's setup step? */
+function settingUp() {
+    const p = state.current && state.current.preparing;
+    if (!p) return false;
+    const live = state.wtPrep.get(p.path);
+    return !live || !live.setup || live.setup.state === 'running';
 }
 
 /** Render the chips, animating only when what they show actually changed. */
