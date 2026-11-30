@@ -93,6 +93,14 @@
 // what crosses it and that is yours to weigh. **User-only**: a repository that
 // could switch it on would be choosing where your credentials travel.
 //
+// `push` is what goes to a phone through a push endpoint — how much a push says
+// (`content`, minimal by default, since it leaves the machine), which kinds of
+// thing are pushed, and how long an ask with nobody attached is held for one to
+// bring somebody (`holdMinutes`, `holdWhen`). The endpoints themselves are not
+// here: they are addresses with credentials in them, kept 0600 by bridge/push.js.
+// **User-only**: a repository choosing what of your sessions is sent off the
+// machine, or how long its own asks wait, is not a preference.
+//
 // `brief` is the agent brief — the pre-prompt every session gets and the sections
 // behind `tgxcode_guide` (bridge/brief.js). A master switch, then per text an
 // on/off and an edited copy; a text that is absent or null is the shipped one,
@@ -556,6 +564,23 @@ const DEFAULTS = {
         // it sees the card read-only and may only deny.
         allowRemote: false,
     },
+    push: {
+        // How much a push says: `minimal` (what kind, the session id, a fixed
+        // headline), `titles` (and the session's title and project), or `full`
+        // (and the notification's one-line summary). See bridge/push.js.
+        content: 'minimal',
+        // How long an ask with nobody attached waits for an answer before it is
+        // denied, and when it waits at all: `endpoint` while a push endpoint is
+        // registered, `always`, or `never` (denied at once, as before push).
+        holdMinutes: 10,
+        holdWhen: 'endpoint',
+        // Which kinds are pushed. `other` is anything a later feature pushes.
+        asks: true,
+        failed: true,
+        finished: true,
+        decisions: true,
+        other: true,
+    },
 };
 
 for (const id of brief.SECTION_IDS) {
@@ -605,9 +630,11 @@ for (const id of brief.SECTION_IDS) {
 // `sudo` is root on this machine, which is the machine's owner's.
 //
 // `secrets` is where your credentials may travel, which is yours as well.
+//
+// `push` is what of your sessions leaves the machine, which is the same.
 const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
     'preview', 'devbrowser', 'standing', 'startup', 'agentBrowser', 'orchestrator',
-    'digest', 'power', 'sudo', 'secrets']);
+    'digest', 'power', 'sudo', 'secrets', 'push']);
 
 // What each key is allowed to be. A file is a thing people edit, so a bad value
 // is dropped and the default kept rather than taken at face value — a
@@ -788,6 +815,16 @@ const SHAPE = {
     },
     secrets: {
         allowRemote: (v) => typeof v === 'boolean',
+    },
+    push: {
+        content: (v) => ['minimal', 'titles', 'full'].includes(v),
+        holdMinutes: (v) => Number.isInteger(v) && v >= 1 && v <= 120,
+        holdWhen: (v) => ['endpoint', 'always', 'never'].includes(v),
+        asks: (v) => typeof v === 'boolean',
+        failed: (v) => typeof v === 'boolean',
+        finished: (v) => typeof v === 'boolean',
+        decisions: (v) => typeof v === 'boolean',
+        other: (v) => typeof v === 'boolean',
     },
     brief: briefShape(),
 };
@@ -1350,6 +1387,7 @@ class Prefs {
             power: { ...DEFAULTS.power },
             sudo: { ...DEFAULTS.sudo },
             secrets: { ...DEFAULTS.secrets },
+            push: { ...DEFAULTS.push },
             brief: { ...DEFAULTS.brief },
             reviews: { types: DEFAULTS.reviews.types.map(t => ({ ...t })) },
             sources: [],

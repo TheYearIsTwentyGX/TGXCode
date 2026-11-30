@@ -1071,6 +1071,24 @@ function harness(name) {
     }
 
     {
+        // A decision newly put to you is handed to the push hook once: not again
+        // when the brief is rewritten with it still standing, and not once it is
+        // answered. bridge/push.js de-duplicates as well, but a rewrite on every
+        // report would otherwise be a push on every report.
+        const h = harness('decision-push');
+        const told = [];
+        orchestration.init({ ...h.deps, onNewDecisions: (orchId, ds) => told.push([orchId, ds.map(d => d.text)]) });
+        orchestration.enable('OP', null);
+        orchestration.setSummary('OP', 'brief', { decisions: ['Ship it?'] });
+        orchestration.setSummary('OP', 'brief again', { decisions: ['Ship it?'] });
+        orchestration.setSummary('OP', 'brief, no decisions field');
+        orchestration.setSummary('OP', 'and another', { decisions: ['Ship it?', 'Rename the flag?'] });
+        assert.deepStrictEqual(told, [['OP', ['Ship it?']], ['OP', ['Rename the flag?']]]);
+        orchestration.init(h.deps);   // and back to no hook for the cases after
+        ok('a new decision reaches the push hook once, a standing one never again');
+    }
+
+    {
         // A PR pass re-broadcasts an orchestrator only when one of its workers'
         // PRs reads differently — the first look just learns what is there.
         const h = harness('pr-moves');

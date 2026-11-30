@@ -40,6 +40,7 @@ import { foldLabelV, isOpen, LONG } from './fold.js';
 import { renderClaudeDocs } from './memory.js';
 import { codexInstalled, renderCodexConfig } from './codex-config.js';
 import { notifyCard } from './notifications.js';
+import { pushCard } from './push.js';
 import { renderCmdConfig } from './project-commands.js';
 import { secretsCard } from './secrets.js';
 import { briefCard } from './brief.js';
@@ -623,6 +624,11 @@ export const SETTINGS = [
     },
     {
         title: 'Notifications', section: 'notify', category: 'connect', card: () => notifyCard(),
+    },
+    // Push to a phone: endpoints from bridge/push.js and the `push` section of
+    // the settings file, in one card — see web/settings/push.js.
+    {
+        title: 'Push', section: 'push', category: 'connect', card: () => pushCard(),
     },
     {
         title: 'Connect a phone', section: 'pair', category: 'connect', node: 'setGPair',

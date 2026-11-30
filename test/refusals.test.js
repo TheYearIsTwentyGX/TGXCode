@@ -159,6 +159,23 @@ const HOME = os.homedir();
     check('but reading them is fine', (await call('GET', '/api/prefs', { headers: PHONE })).status, 200);
     check('and so is the shortcut catalogue',
         (await call('GET', '/api/keymap', { headers: PHONE })).status, 200);
+    // Push endpoints are open to the phone, which registers its own — but a
+    // remote registration must be https on a public host, so a token cannot aim
+    // the bridge at this machine or its network (bridge/push.js). Only refusals
+    // here: the live bridge shares the user's push.json, and a registration
+    // would be read by the everyday bridge too.
+    check('reading the push endpoints', (await call('GET', '/api/push', { headers: PHONE })).status, 200);
+    check('registering a plain-http endpoint from the phone', (await call('POST', '/api/push/endpoints', {
+        headers: PHONE, body: { type: 'ntfy', url: 'http://ntfy.sh/tgx-refusal-test' },
+    })).status, 400);
+    check('registering a loopback endpoint from the phone', (await call('POST', '/api/push/endpoints', {
+        headers: PHONE, body: { type: 'unifiedpush', url: 'https://127.0.0.1/up' },
+    })).status, 400);
+    check('registering a LAN endpoint from the phone', (await call('POST', '/api/push/endpoints', {
+        headers: PHONE, body: { type: 'ntfy', url: 'https://nas.local/topic' },
+    })).status, 400);
+    check('removing an endpoint is not refused (404 for one that is not there)',
+        (await call('DELETE', '/api/push/endpoints/no-such-endpoint', { headers: PHONE })).status, 404);
     // Claude Code's own settings are the other way round, and this is the pair
     // of checks that pins the asymmetry so a later tidy-up cannot quietly
     // align them. Those files name hook commands, permission rules and the

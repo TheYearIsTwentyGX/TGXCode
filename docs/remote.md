@@ -569,6 +569,66 @@ the file types Windows would execute — the same refusal `open-file` defers to,
 a different reason: that one is already inside a repository, and the point there is
 that a checkout is exactly where a `.ps1` an agent has just written would be.
 
+## Push to a phone
+
+The bridge can POST to a phone when something wants you (`bridge/push.js`,
+docs/api.md §*Push to a phone*). It changes the local/remote split in three places.
+
+**Registering an endpoint is open to a remote caller**, because the Android app
+registers its own UnifiedPush endpoint, and it has to be able to remove and test what
+it registered. `GET /api/push`, `POST /api/push/endpoints`,
+`DELETE /api/push/endpoints/:id` and `POST /api/push/endpoints/:id/test` are therefore
+not in the table above. A paired phone and a leaked token look the same to the bridge,
+so the routes are narrowed for every remote caller rather than trusted for one:
+
+- **Only `https:` on a public host name.** No IP literal, no `localhost`, no `.local`,
+  `.internal`, `.lan` or `.home.arpa` name. Otherwise registering an endpoint would be
+  a way to make the bridge send POSTs to this machine or its network: a fixed small
+  body, but still a request from inside to a service that trusts its LAN.
+- **Checked again at every connection.** A remotely registered endpoint is connected
+  through a DNS lookup that refuses loopback, private, link-local, CGNAT and multicast
+  answers. A name that resolved publicly when it was registered and points inside now
+  (DNS rebinding) fails rather than connects. A tailnet ntfy (100.64/10) is refused
+  for the same reason; register it at the desk.
+- **The list is masked.** A remote `GET /api/push` sees each URL as the host and the
+  last four characters. An ntfy topic URL is the right to read every push sent to it,
+  so a leaked token should not be a way to subscribe. The access token for a
+  self-hosted ntfy is never returned to anyone.
+
+A local caller may register any http(s) URL, a LAN ntfy included. That is the ordinary
+self-hosted case, and the desk is where that decision belongs.
+
+**What a push says, and how long an ask waits, are desk-only.** Both are the `push`
+section of the settings file (user-only), written through `PUT /api/prefs`, which is
+already refused remotely. The content level defaults to `minimal` (what kind, the
+session id, a fixed headline) because the payload leaves the machine: through the
+ntfy server, or through the UnifiedPush distributor, where it is encrypted to the
+phone's keys (RFC 8291) when the app provided them.
+
+**What a leaked token gains here** is a place to send minimal-content pushes: the
+kind of thing that happened and a session id, which it could already read in full
+from `/api/sessions`. It can also remove the real phone's endpoint, which costs
+notifications and nothing else: an ask with no endpoint left is denied at once, as
+before push existed.
+
+**No Allow or Deny buttons in a push.** ntfy can put buttons on a notification that
+make an HTTP request (`Actions: http, …`). The request would have to carry this
+bridge's URL and a credential, and ntfy stores the action with the message (ntfy.sh
+caches it for twelve hours) and delivers it to every subscriber of the topic, where
+the topic name is the only secret.
+
+- **Allow** cannot be made safe that way. The bearer token never expires and grants
+  everything. Even a capability scoped to one ask would be readable by the push
+  server's operator and anyone with the topic name, and it would approve an arbitrary
+  tool call. Under minimal content, the person tapping it cannot even see what that
+  call is.
+- **Deny** with a capability scoped to one ask and good for one use *would* be safe,
+  since leaking it can only refuse that ask. It is left out for now because it needs
+  the bridge to know its own public URL, and it needs a route that authenticates by
+  capability rather than by token, which is a new class of credential for this
+  document to justify. A push opens the app, and the app answers through
+  `/api/sessions/:id/permission` with the token it already holds.
+
 ## A secret typed on a phone
 
 A paired phone may answer an agent's `request_secret` ask, once you turn it on at the

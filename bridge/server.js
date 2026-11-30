@@ -46,6 +46,7 @@ const { SlashCommandCache } = require('./slash-commands');
 const brief = require('./brief');
 const projectCommands = require('./commands');
 const { NotificationLog, ReadState } = require('./notifications');
+const { Push } = require('./push');
 const { Usage } = require('./usage');
 const { Beacon } = require('./beacon');
 const { KeepAwake } = require('./keepawake');
@@ -213,6 +214,18 @@ const secretAsks = new SecretAsks({ allowRemote: () => secretRoutes.allowRemote(
 const notifications = new NotificationLog({
     describe: (id) => index.summary(id),
     isTest: (id) => flags.get(id).test,
+});
+// Push to a phone: the endpoints, what they are sent and when — bridge/push.js.
+// Settings are read fresh each time (prefs caches on mtime), so a save in
+// Settings lands without a restart, as stallAfter's does.
+const push = new Push({
+    file: path.join(cfg.STATE_DIR, 'push.json'),
+    settings: () => prefs.forCwd().push,
+    isTest: (id) => flags.get(id).test,
+    delegated: (id) => pool.delegateFor(id),
+    describe: (id) => index.summary(id),
+    isDev: cfg.IS_DEV,
+    onDev: process.env.TGXCODE_PUSH_ON_DEV === '1',
 });
 // What of that log you have already seen — a watermark per conversation, so
 // going to a chat and dealing with the thing clears its rows rather than leaving
@@ -812,6 +825,7 @@ const ROUTES = [
     require('./routes/skills'),
     sudoRoutes,
     secretRoutes,
+    require('./routes/push'),
 ];
 
 // Builds the full-text index in the background, a few milliseconds at a time.
@@ -827,7 +841,7 @@ const ROUTE_DEPS = {
     codexVersion, codexQuota, slashCommands, runs, notifications, reads, orchestrators,
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd, shutdown,
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
-    phoneInstalls, briefFor, sudoAsks, secretAsks,
+    phoneInstalls, briefFor, sudoAsks, secretAsks, push,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
 
@@ -975,6 +989,9 @@ function serveStatic(req, res, pathname, who) {
  * that sends `X-TGXCode-Viewer` counts too, for thirty seconds per poll.
  */
 pool.hasViewer = () => clients.size > 0 || viewers.leases.active() > 0;
+// And when there is nobody, whether an ask waits for a push to bring somebody
+// rather than being denied on the spot — bridge/push.js, Runner#_onAsk.
+pool.askHoldMs = (id) => push.holdMs(id);
 // The runtime a session the pool has not run is on, from the index — which
 // knows a Codex rollout from a Claude transcript (docs/plans/23-codex.md, Phase 2).
 pool.runtimeOf = (id) => {
@@ -1150,6 +1167,13 @@ orchestration.init({
     // becomes a draft again — and every window's board has to hear about it.
     drafts,
     draftsChanged: () => broadcast('drafts-changed', require('./routes/drafts').draftsPayload()),
+    // A question an orchestrator's brief now puts to you, to the phone.
+    onNewDecisions: (orchId, decisions) => {
+        for (const d of decisions) {
+            push.notify({ kind: 'decision', event: 'decision', sessionId: orchId,
+                summary: d.text, key: `decision:${orchId}:${d.id}` });
+        }
+    },
 });
 // A worker's ask goes to its orchestrator's inbox as well as to any window; the
 // status listener is how an orchestrator going idle gets told what is waiting.
@@ -1372,6 +1396,11 @@ pool.on('stalled', (p) => {
  */
 function filed(row) {
     if (!row) return;
+    // Whatever was filed loud may be pushed; push.fromRow decides. An ask's
+    // deadline rides along so the phone can say when it will be denied.
+    const r = row.requestId && row.sessionId ? pool.get(row.sessionId) : null;
+    const pending = r && r.pendingPermission;
+    push.fromRow(row, { holdUntil: pending && pending.id === row.requestId ? pending.holdUntil || null : null });
     broadcast('notification', {
         ...row,
         read: reads.isRead(row),

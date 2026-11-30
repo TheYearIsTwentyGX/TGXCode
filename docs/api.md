@@ -296,6 +296,12 @@ so does `POST /api/sessions/:id/restart`, for any session);
 APK download, the status report and `…/retry` stay open — the phone is who they are
 for; see §*Phone installs*).
 
+`/api/push` and `/api/push/endpoints*` are **not** refused — the phone registers its
+own UnifiedPush endpoint — but they are **narrower for a remote caller**: a remote
+registration must be `https:` on a public host name (`400` otherwise), the bridge
+refuses to connect one to a private address however its name resolves, and
+`GET /api/push` masks every endpoint's `url`. See §*Push to a phone*.
+
 The two attachment uploads are **not** refused — a phone has nowhere else to put a
 photo — but a remote caller's cap is **10MB** rather than 25MB; see
 `POST /api/sessions/:id/attachments` below.
@@ -2095,9 +2101,9 @@ rather than taken at face value; the default stands. Without `?cwd=` you get the
 user-level answer, which is also what every page is served in a `tgx-prefs`
 `<meta>` tag (minus `sources` and `problems`).
 
-**Fourteen sections may only be set in the user's own file**: `quota`, `keyboard`,
+**Sixteen sections may only be set in the user's own file**: `quota`, `keyboard`,
 `projects`, `toolbar`, `wispr`, `preview`, `devbrowser`, `standing`, `startup`, `agentBrowser`,
-`orchestrator`, `digest`, `power` and `sudo`. A project file that carries one is ignored and says so in
+`orchestrator`, `digest`, `power`, `sudo`, `secrets` and `push`. A project file that carries one is ignored and says so in
 `problems`. What directory this app starts `claude` in, and which keys your
 hands use, are not a repository's business — and a repository that could rebind
 your keys could make the window unusable with hand-editing the file as the only
@@ -2439,6 +2445,17 @@ file only**, and **applied by the bridge**:
 | Key | Type | |
 |---|---|---|
 | `allowRemote` | **boolean**, default `false` | Let a remote caller answer an ask with a value (`POST /api/secrets/asks/:id/answer`). Off, a remote client may see and deny an ask but not answer it. **Read on every request.** `PUT /api/prefs` is refused remotely, so it can only be changed at the desk. |
+
+`push` is what a push to a phone says, which kinds are pushed, and how long an ask
+with nobody attached is held — §*Push to a phone*. **User file only**, and **applied
+by the bridge**, read on every event (a save needs no restart):
+
+| Key | Type | |
+|---|---|---|
+| `content` | **`"minimal"` \| `"titles"` \| `"full"`**, default `"minimal"` | How much a push carries. |
+| `holdWhen` | **`"endpoint"` \| `"always"` \| `"never"`**, default `"endpoint"` | When an unattended ask is held rather than denied at once. `"never"` is the behaviour before push. |
+| `holdMinutes` | **integer 1–120**, default `10` | The hold; an ask's `holdUntil`. |
+| `asks`, `failed`, `finished`, `decisions`, `other` | **boolean**, default `true` | Which kinds are pushed. `failed` covers a stalled turn too; `other` is any kind a later feature pushes. |
 
 `reviews` is which skills count as code reviews — what `GET /api/sessions/:id/reviews`
 picks out of a transcript. **A project may set it** (a repository that ships its own
@@ -4502,8 +4519,12 @@ relying on the viewer lease below. Twenty seconds is ~1.3MB an hour.
 An ask — a tool approval, a plan, a question — is only held open while somebody is in
 a position to answer it. With nobody, the bridge **denies it at once**
 (`permission_auto_denied` notice) so the turn is not left hanging for a window that is
-not coming. "Somebody" is any open `/api/events` stream, on any session — **or** a
-polling client holding a viewer lease.
+not coming — **unless a push endpoint is registered** (§*Push to a phone*): then the
+ask is held for `push.holdMinutes` (default 10) with `holdUntil` on it, pushed, and
+denied with the same notice only if nobody answers by then. "Somebody" is any open
+`/api/events` stream, on any session — **or** a polling client holding a viewer
+lease. Either one appearing during a hold takes the deadline off (`holdUntil` goes
+back to null) and the card then waits as long as any other.
 
 Dropping the stream for polling therefore drops you from the count, and every ask raised
 afterwards is auto-denied while your client looks perfectly healthy. To stay counted,
@@ -6969,9 +6990,21 @@ The ask shape (`permission-request`, and `runner.pendingPermission`):
   "tool": "Bash", "displayName": "Bash", "input": {…},
   "toolUseId": "…", "description": null, "reason": null,
   "blockedPath": null, "agentId": null,
-  "askedAt": 1786722343125,
+  "askedAt": 1786722343125, "holdUntil": null,
   "followUp": true, "decisions": [{…}] }
 ```
+
+**`holdUntil`** — **number (epoch ms) or null, always present.** Non-null only on an
+ask raised with nobody attached while a push could bring somebody (§*Push to a
+phone*): at that moment the bridge denies it, with the same message and the same
+`permission_auto_denied` notice it would have used at once, unless it has been
+answered. Draw it as "denied at 14:32 if nobody answers". It **goes back to null**
+when a window or a polling client (`X-TGXCode-Viewer`) attaches before then — the card
+is somebody's now and waits as long as they do — and a `runner-status` carries the
+change. It survives a bridge restart unchanged: the next bridge keeps the deadline
+it was given rather than starting a new one, and if it passed while no bridge was up
+the ask is denied as soon as the next one is listening. Never set on a worker's ask
+that its orchestrator answers.
 
 `followUp` and `decisions` are both **absent unless true / non-empty**; each is
 below.
@@ -7027,15 +7060,16 @@ wrapped** (§*Secrets*). `input.command` is then the command that runs, unwrappe
 these are the secrets it runs with in its environment. Say so on the card. An
 `updatedInput.command` sent with an `allow` is wrapped again by the bridge.
 
-**An ask does not expire.** There is no deadline to count down and no
-`expiresAt` — a card waits as long as you do, and a client that attaches later
-finds it on `runner.pendingPermission`. `askedAt` is there so a client can say how
-long something has been blocked, which is the number that matters when the person
-who should answer is not at the desk.
+**An ask that somebody can see does not expire.** A card raised while a client is
+attached has `holdUntil: null` and waits as long as you do, and a client that
+attaches later finds it on `runner.pendingPermission`. `askedAt` is there so a
+client can say how long something has been blocked, which is the number that
+matters when the person who should answer is not at the desk.
 
-The case that made expiry seem necessary is handled earlier and more bluntly: an
-ask arriving with no client connected is denied immediately, because there is
-nobody to ask.
+The case that made expiry seem necessary is handled earlier: an ask arriving with
+no client connected is denied immediately, because there is nobody to ask — or,
+with a push endpoint registered, held until `holdUntil` for the push to bring
+somebody, and denied then.
 
 **An ask survives a bridge restart**, Claude's and Codex's alike: the process lives
 in the session host, and the next bridge redraws the card — same `requestId`, same
@@ -7937,6 +7971,190 @@ rewrite is recorded beside it, as
 command that runs inside the wrapper, and a `secretNames` array (present only then)
 says which secrets it gets. An `updatedInput.command` sent back with the answer is
 re-wrapped by the bridge.
+
+## Push to a phone
+
+The bridge can POST to a phone when something wants you, so a client does not have to
+hold `/api/events` open (or poll) to hear about an ask. Opt-in: nothing is pushed
+until an endpoint is registered. No Firebase. Two kinds of endpoint:
+
+- **`ntfy`** — a topic URL on ntfy.sh or a self-hosted ntfy server. Any device
+  subscribed to the topic shows the push (the ntfy app, on Android or iPhone). Set up
+  at the desk in Settings › Push.
+- **`unifiedpush`** — an endpoint the Android app got from its UnifiedPush
+  distributor. The app registers it itself; see *Registering the Android app* below.
+
+**What is pushed:** a notification row (`GET /api/notifications`) that is `loud` —
+every ask (`permission`, `plan`, `question`), a `failed` or `stalled` turn, a
+`finished` turn only past 30 seconds — and a decision an orchestrator's brief newly
+puts to you. Not: peer messages, handoffs, subagents finishing, an ask from a worker
+its orchestrator answers, or anything about a test session. Each kind can be switched
+off (`push.asks`, `push.failed`, `push.finished`, `push.decisions`, `push.other` in
+`GET /api/prefs`). One push per ask; at most 20 a minute per endpoint.
+
+**The settings** are the `push` section of `GET /api/prefs` (user-only, written with
+`PUT /api/prefs`, which is refused to a remote caller):
+
+| Key | Type | |
+|---|---|---|
+| `content` | `"minimal"` \| `"titles"` \| `"full"`, default `"minimal"` | how much a push says; see the payload below |
+| `holdWhen` | `"endpoint"` \| `"always"` \| `"never"`, default `"endpoint"` | when an ask with nobody attached is held rather than denied at once: while an endpoint is registered (and asks are pushed), always, or never (the behaviour before push) |
+| `holdMinutes` | integer 1–120, default 10 | how long it is held; the ask's `holdUntil` |
+| `asks`, `failed`, `finished`, `decisions`, `other` | bool, default true | which kinds are pushed |
+
+### `GET /api/push`
+
+```
+{ endpoints: [Endpoint],
+  settings: { content, holdMinutes, holdWhen,
+              kinds: { asks, failed, finished, decisions, other } },
+  active: boolean }
+```
+
+`Endpoint`:
+
+| Field | Type |
+|---|---|
+| `id` | string (uuid) — what the routes below take |
+| `type` | `"ntfy"` \| `"unifiedpush"` |
+| `label` | string or null |
+| `url` | string. **Masked for a remote caller** — `https://host/…` and the last four characters — because an ntfy topic URL is the right to read the topic. Whole for a local one |
+| `instance` | string or null — the registering client's own id; see below |
+| `hasToken`, `hasKeys` | bool. The token itself is never returned |
+| `addedAt` | number, epoch ms |
+| `addedBy` | `"local"` \| `"remote"` |
+| `health` | `{lastOkAt: number\|null, lastError: string\|null, lastErrorAt: number\|null, failures: number, retryAt: number\|null, gone: boolean}` — **in memory, per bridge**: empty after a restart. `retryAt` is set while the endpoint backs off after a failure (30 s doubling to 30 min, or the server's `Retry-After` on a 429); pushes that arrive meanwhile are dropped, not queued. `gone` means a UnifiedPush endpoint answered 404 or 410 (unregistered): nothing is sent to it again until it is re-registered or tested |
+
+`active` is false on a development bridge started without `TGXCODE_PUSH_ON_DEV=1`,
+which pushes nothing (and, with it, pushes only test sessions).
+
+### `POST /api/push/endpoints`
+
+```
+{ type?: "ntfy" | "unifiedpush",        // default "ntfy"
+  url: string,                          // ≤ 2048, http(s), no user:password in it
+  label?: string | null,                // ≤ 80, clipped
+  instance?: string | null,             // ≤ 128
+  token?: string | null,                // ntfy access token, sent as Authorization: Bearer
+  keys?: { p256dh: string, auth: string } | null }   // unifiedpush only, base64url
+```
+
+`201 {endpoint: Endpoint, replaced: false}`, or **`200 {endpoint, replaced: true}`**
+when it replaced an existing entry — one with the same `instance`, or the same `url`.
+The replaced entry keeps its `id`. **`400 {error}`** names the field that is wrong;
+**`409`** when 8 endpoints are already registered.
+
+**A remote caller may register only `https:` on a public host name**: not an IP
+address, not `localhost`, not a name ending `.local`, `.localhost`, `.internal`,
+`.lan` or `.home.arpa`, and with a dot in it. And every POST to an endpoint a remote
+caller registered goes through a DNS check that refuses a loopback, private,
+link-local, CGNAT or multicast address — so a name that resolved publicly when it was
+registered and privately now fails (`health.lastError` says so) rather than reaching
+this machine. A local caller may register anything, a LAN ntfy included.
+
+### `DELETE /api/push/endpoints/:id`
+
+`200 {ok: true}`, or `404`. Open to a remote caller.
+
+### `POST /api/push/endpoints/:id/test`
+
+Sends a test push now, whatever the endpoint's backoff or `gone` says, and waits for
+the answer (up to 10 s): `200 {ok: boolean, status: number|null, error: string|null}`.
+`status` is the push server's HTTP status; `error` is `"HTTP 500"`, a socket error
+code (`"ECONNREFUSED"`), `"timed out"`, or the private-address refusal. `429` for a
+second test of the same endpoint within 5 seconds; `404` for no such endpoint. A
+successful test clears `gone`.
+
+### What a push carries
+
+**UnifiedPush** — a `POST` with `TTL: 3600` and `Urgency: high` for asks and decisions
+(`normal` otherwise). The body is this JSON, **encrypted** with RFC 8291 (`aes128gcm`,
+`Content-Encoding: aes128gcm`, one record of `rs` 4096) when the app registered `keys`,
+and plain `application/json` when it did not:
+
+```
+{ v: 1,
+  kind: "ask" | "failed" | "finished" | "decision" | "test" | string,
+  event: "permission" | "plan" | "question" | "failed" | "stalled" | "finished"
+         | "decision" | "test" | string,
+  sessionId: string | null,           // null only for a test
+  requestId: string | null,           // an ask's, for POST /api/sessions/:id/permission
+  title: string,                      // a fixed headline, below
+  body: string | null,                // null at "minimal"
+  session?: { title: string|null, project: string|null },   // "titles" and "full" only
+  at: number,                         // epoch ms, when it was sent
+  holdUntil: number | null }          // an ask's deadline; see the ask shape
+```
+
+`kind` is what to do with it (an `ask` wants an answer; anything else is news);
+`event` is which notification row it came from. **Treat an unknown `kind` as news**:
+other features add their own (a pull request's, for one).
+
+The headline is fixed per `event`, ASCII, and says nothing about the session:
+`Approval waiting`, `A plan to approve`, `A question for you`, `A turn failed`,
+`A turn may be stuck`, `A turn finished`, `A decision is needed`,
+`TGXCode test notification`.
+
+| `content` | adds |
+|---|---|
+| `minimal` | nothing: kind, event, ids, headline, times |
+| `titles` | `session: {title, project}`, and `body` = "title · project" |
+| `full` | and a second line in `body`: the notification row's one-line `summary` (≤ 200 characters — for an ask, the tool and the first line of its command; for a failure, the error). Never transcript text |
+
+**ntfy** — a `POST` to the topic URL with `Title:` (the headline), `Tags: tgxcode,<kind>`,
+`Priority: 4` for asks and decisions and `3` otherwise, and `Authorization: Bearer`
+when a token was given. The body is plain text: `body` above, or at `minimal`
+`Session <first 8 of sessionId>`.
+
+**There are no action buttons**, and a client should not expect any. An ntfy `http`
+action has to carry the bridge's URL and a credential, which the push server stores
+and hands to every subscriber of the topic. Allow is never safe to put there; an
+ask-scoped, single-use *deny* would be, and may come later. See docs/remote.md
+§*Push to a phone*. Answer from the app, with `POST /api/sessions/:id/permission`.
+
+### Registering the Android app
+
+The app is a UnifiedPush application (the `org.unifiedpush.android:connector`
+library; a distributor such as the ntfy app does the delivery). The steps:
+
+1. **Register with the distributor** as usual. The connector calls
+   `onNewEndpoint(endpoint)` with a `PushEndpoint`: its `url`, and its `pubKeySet`
+   (`pubKey` — the P-256 public key, uncompressed, base64url — and `auth`, 16 bytes
+   base64url). Those two keys are the Web Push keys of RFC 8291; the connector holds
+   the private half and decrypts for you.
+2. **Register with the bridge**:
+   ```
+   POST /api/push/endpoints
+   { "type": "unifiedpush",
+     "url": "<endpoint.url>",
+     "instance": "<a stable id for this install>",
+     "label": "<the device's name>",
+     "keys": { "p256dh": "<pubKeySet.pubKey>", "auth": "<pubKeySet.auth>" } }
+   ```
+   with the usual token and `X-TGXCode-Client: 1`. Keep the returned `endpoint.id`.
+   **`instance` is the install's own stable id** — generate a UUID once and store it.
+   It is what makes re-registering idempotent: the same `instance` replaces the entry
+   (same `id`, `200 {replaced: true}`) instead of adding a second one, so call this
+   again on **every** `onNewEndpoint`, including the ones a distributor sends when it
+   rotates the URL, and after re-pairing with a new token.
+   The distributor's URL must be `https:` on a public host (`400` otherwise; see
+   above). A distributor on the LAN has to be registered from the desk instead.
+3. **On `onUnregistered`**, or when the user turns push off in the app:
+   `DELETE /api/push/endpoints/<id>`.
+4. **On `onMessage(message)`** the connector hands you the decrypted bytes: the JSON
+   above. For `kind: "ask"`, fetch `GET /api/sessions/<sessionId>` and draw
+   `runner.pendingPermission` (it may already be answered — then there is none, and
+   the notification should be dropped). Show `holdUntil` if it is set. Anything else
+   is a notification to tap through to the session (`sessionId` null for a test).
+5. **Optionally confirm** with `POST /api/push/endpoints/<id>/test`, which comes back
+   through the same path within seconds.
+
+Once registered, the app no longer needs the foreground service that held
+`/api/events` open to be counted as a viewer: with an endpoint registered, an ask
+raised while nobody is attached is **held** (`holdUntil`, 10 minutes by default) rather
+than denied, and the push is how the phone hears of it. Polling with
+`X-TGXCode-Viewer` while the app is in the foreground still counts as watching, and
+takes the deadline off any held ask.
 
 ## Phone installs
 

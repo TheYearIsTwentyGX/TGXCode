@@ -164,6 +164,16 @@ function settingsWord(r, wants) {
 // is open to answer. Once a card is on screen it waits as long as you do, and
 // a window that closes and comes back finds it again — statuses() hands the
 // pending ask to every viewer that attaches.
+//
+// **The one clock there is: a hold.** "Deny at once when nobody is attached" was
+// right while nothing could fetch anybody. With push (bridge/push.js) something
+// can, so when `askHoldMs()` says so an unattended ask goes up anyway, carrying
+// `holdUntil`, and only gets the denial when that passes with nobody having
+// answered — the same words it would have got at once. It is not a timeout on
+// a card somebody is reading: a window or a polling phone that attaches during
+// the hold drops the deadline (_holdExpired), and from then on the card waits
+// as any other does. Zero, which is what no endpoint and the default setting
+// give, is exactly the old behaviour.
 
 // Requests we make of the CLI, where no answer means the version in front of us
 // does not speak this part of the protocol. Short, because every one of them has
@@ -173,6 +183,18 @@ const CONTROL_TIMEOUT_MS = 8_000;
 // Denying forever is a spin: the model retries, gets denied, retries. Stop the
 // turn instead and say why.
 const MAX_AUTO_DENIES = 2;
+
+/**
+ * Why an ask was denied for want of anybody to answer it. One string for the
+ * denial on the spot and the one at the end of a hold, so a client cannot tell
+ * them apart by text — they mean the same thing.
+ */
+function noWindowReason(kind) {
+    return kind === 'tool'
+        ? 'No TGXCode window was open to approve this, so it was denied.'
+        : `No TGXCode window was open to answer this, so ${
+            kind === 'plan' ? 'the plan was not approved' : 'the question went unanswered'}.`;
+}
 
 /** The label an ask puts on a busy session while it waits. */
 function waitingLabel(ask) {
@@ -238,6 +260,11 @@ class Runner extends EventEmitter {
         // How long a busy turn may be silent before it is reported stalled, in
         // ms; 0 is never. Delegated like the two above. See the header.
         this.stallAfter = opts.stallAfter || (() => 0);
+        // How long an ask nobody is attached to may wait for somebody a push
+        // could bring, in ms; 0 denies it at once, as before there was push.
+        // Supplied by the pool from bridge/push.js. See the header and _onAsk.
+        this.askHoldMs = opts.askHoldMs || (() => 0);
+        this._holdTimer = null;
         // Whether the browser an agent tests with gets a window. Supplied by the
         // pool from `agentBrowser.mode`; see the adapter's `env`.
         this.agentBrowser = opts.agentBrowser || (() => 'visible');
@@ -1156,6 +1183,7 @@ class Runner extends EventEmitter {
         if (this.pendingPermission) {
             const { id } = this.pendingPermission;
             this.pendingPermission = null;
+            this._clearHold();
             this.emit('permission-resolved', {
                 sessionId: this.sessionId, requestId: id, outcome: 'abandoned',
             });
@@ -1232,12 +1260,18 @@ class Runner extends EventEmitter {
 
         // Nothing is attached to answer, so the honest outcome is the one the
         // app produced before any of this existed: denied.
+        //
+        // Unless something may yet bring somebody: a push endpoint is registered,
+        // or the setting says to wait regardless. Then the card goes up with a
+        // deadline, and the same denial comes when it passes — see _holdExpired.
+        let holdUntil = null;
         if (!this.hasViewer() && !this.delegated()) {
-            this._autoDeny(ask, kind === 'tool'
-                ? 'No TGXCode window was open to approve this, so it was denied.'
-                : `No TGXCode window was open to answer this, so ${
-                    kind === 'plan' ? 'the plan was not approved' : 'the question went unanswered'}.`);
-            return;
+            const ms = Number(this.askHoldMs()) || 0;
+            if (!(ms > 0)) {
+                this._autoDeny(ask, noWindowReason(kind));
+                return;
+            }
+            holdUntil = Date.now() + ms;
         }
 
         // Only one ask can be outstanding per process, but be defensive: a
@@ -1251,6 +1285,12 @@ class Runner extends EventEmitter {
         }
 
         this.pendingPermission = ask;
+        // Before the note, so a bridge that goes during the hold hands the
+        // deadline on with the ask, and the next one keeps to it.
+        if (holdUntil) {
+            ask.holdUntil = holdUntil;
+            this._armHold(ask);
+        }
         // So a bridge that goes before this is answered leaves the request — and
         // the runtime's id for it — with the host. See adopt().
         this._saveNote();
@@ -1505,6 +1545,7 @@ class Runner extends EventEmitter {
         const ask = this.pendingPermission;
         if (!ask) return;
         this.pendingPermission = null;
+        this._clearHold();
         this._saveNote();
         this.emit('permission-resolved', {
             sessionId: this.sessionId, requestId: ask.id, outcome,
@@ -1516,6 +1557,47 @@ class Runner extends EventEmitter {
         this._touch();
         // The tool is about to run (or not); either way we are back to working.
         if (this.state === 'busy') this._work();
+    }
+
+    // -- the hold -----------------------------------------------------------
+
+    /**
+     * Arm the deadline of a held ask, from its own `holdUntil` — so an adopted
+     * ask keeps the deadline it was given rather than starting a new one. One
+     * that has already passed fires on a later tick, never inside the caller:
+     * adopt() runs before the pool has wired its listeners.
+     */
+    _armHold(ask) {
+        this._clearHold();
+        const wait = Math.max(0, (Number(ask.holdUntil) || 0) - Date.now());
+        const { id } = ask;
+        this._holdTimer = setTimeout(() => { this._holdTimer = null; this._holdExpired(id); }, wait);
+        // Never a reason to keep the bridge alive, the same as the stall timer.
+        if (this._holdTimer.unref) this._holdTimer.unref();
+    }
+
+    /** Every way out of a pending ask comes through here, so none can be denied late. */
+    _clearHold() {
+        if (this._holdTimer) { clearTimeout(this._holdTimer); this._holdTimer = null; }
+    }
+
+    /**
+     * A hold ran out. Denied with the words it would have had at once — unless
+     * somebody turned up meanwhile: a window, a polling phone's lease, or an
+     * orchestrator taking the session's asks. Then the card is somebody's to
+     * read, and it waits as long as they do (the header at `An outstanding ask
+     * never expires`), with the deadline taken off it so no client shows one.
+     */
+    _holdExpired(id) {
+        const ask = this.pendingPermission;
+        if (!ask || ask.id !== id || !ask.holdUntil) return;
+        if (this.hasViewer() || this.delegated()) {
+            delete ask.holdUntil;
+            this._saveNote();
+            this.emit('status', this.status());
+            return;
+        }
+        this._autoDeny(ask, noWindowReason(ask.kind));
     }
 
     /**
@@ -1597,6 +1679,8 @@ class Runner extends EventEmitter {
     release() {
         if (!this.proc || !this.proc.hosted) return false;
         this._saveNote();
+        // The deadline went into the note with the ask; the next bridge keeps it.
+        this._clearHold();
         const proc = this.proc;
         this.proc = null;
         proc.release();
@@ -1731,6 +1815,11 @@ class Runner extends EventEmitter {
             }
         }
         if (ask && this._answered.includes(ask.id)) ask = null;
+        // The replay rebuilds an ask from its raw line, which knows nothing of a
+        // hold; the note does. Same request, same deadline.
+        if (ask && !ask.holdUntil && note.pending && note.pending.id === ask.id && note.pending.holdUntil) {
+            ask.holdUntil = note.pending.holdUntil;
+        }
         for (const [id, t] of tools) this._pendingTools.set(id, t.name);
 
         this._bind(child);
@@ -1746,6 +1835,10 @@ class Runner extends EventEmitter {
         if (ask && !ask.followUp) {
             this.pendingPermission = ask;
             this._setState('busy', waitingLabel(ask));
+            // A held ask keeps its deadline across the restart: re-armed for
+            // what is left of it, or — when that ran out while no bridge was up
+            // — denied on the next tick, once the pool is listening.
+            if (ask.holdUntil) this._armHold(ask);
         } else if (this.inFlight.length || tools.size || this.queue.some(q => q.handed)) {
             const last = [...tools.values()].pop();
             this._work(last ? last.label : null);
@@ -2398,6 +2491,11 @@ function publicAsk(ask) {
         blockedPath: ask.blockedPath,
         agentId: ask.agentId,
         askedAt: ask.askedAt,
+        // When this ask is denied if nobody answers it, or null for one that
+        // waits as long as it takes. Set only on an ask raised with nobody
+        // attached while push could bring somebody (bridge/push.js), and taken
+        // off again if somebody attaches before then.
+        holdUntil: ask.holdUntil || null,
         // Answered by sending the next turn rather than unblocking this one: a
         // Codex plan, or a question its async tool asked. Nothing is waiting on
         // it, so the session can be idle with this card up. Absent otherwise.
@@ -2489,6 +2587,11 @@ class RunnerPool extends EventEmitter {
         // And how long a silent busy turn waits before it is called stalled, in
         // ms. Zero is off, which is what a pool without a server gets.
         this.stallAfter = () => 0;
+        // And how long an ask with nobody attached waits for a push to bring
+        // somebody, in ms — `(sessionId) => number`. Zero denies it at once,
+        // which is what a pool without a server, and a server with no push
+        // endpoint, does. Replaced by the server with bridge/push.js.
+        this.askHoldMs = () => 0;
         // And whether an agent's test browser draws a window. `visible` is what
         // every session did before there was a setting.
         this.agentBrowser = () => 'visible';
@@ -2642,6 +2745,7 @@ class RunnerPool extends EventEmitter {
         // created with: a fork changes it, and the viewer check has to follow.
         r.hasViewer = () => this.hasViewer(r.sessionId);
         r.delegated = () => this.delegateFor(r.sessionId);
+        r.askHoldMs = () => this.askHoldMs(r.sessionId);
         r.roleOf = (id) => this.roleOf(id);
         r.holdQueue = () => this.holdFor(r.sessionId, r);
         r.on('status', (s) => this.emit('status', s));

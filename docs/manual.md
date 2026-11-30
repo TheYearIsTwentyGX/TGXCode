@@ -1876,6 +1876,48 @@ In a browser, the first tick of *Show a desktop notification* is what asks
 permission — the click is the gesture browsers require, and a prompt nobody
 invited is the one people press Block on. The packaged app grants it already.
 
+### Push to a phone
+
+*Settings* → **Push** sends one HTTP POST to your phone when something wants you,
+so you hear about it without TGXCode open there. Two kinds of endpoint:
+
+- **An ntfy topic**: `https://ntfy.sh/<a long random name>`, or a topic on your own
+  ntfy server with its access token. Subscribe to the same topic in the ntfy app
+  (Android or iPhone) and that is the whole setup.
+- **UnifiedPush**: the Android app registers its own endpoint when it pairs, and it
+  shows up in the list labelled with the phone's name.
+
+**Test** sends one at once and says whether it got through. Each endpoint shows when
+it last delivered, or what is failing and when it will next try. A failing endpoint
+backs off quietly (30 seconds, doubling, up to half an hour). Anything that would
+have been pushed meanwhile is dropped, because an "approval waiting" an hour late is
+worse than none.
+
+**What gets pushed** is what the Notifications rules already count as worth
+interrupting you for: an ask, a failed or stuck turn, a turn that ran past 30
+seconds, and a decision an orchestrator's brief puts to you. Each can be switched
+off. A worker's asks are not pushed: its orchestrator answers them. Test sessions
+are not pushed either.
+
+**What a push says** defaults to **Minimal**: "Approval waiting" and which session,
+by id. Nothing else leaves the machine. **With titles** adds the session's title
+and project, and **With a summary** adds one line, such as the tool and the first
+line of its command. Transcript text is never sent. Keep in mind that anyone who
+knows an ntfy.sh topic's name can read it. A UnifiedPush push to the Android app is
+encrypted to the phone's own keys.
+
+**There are no Allow or Deny buttons in a push.** A button would have to carry a
+credential through the push service, which keeps it and hands it to every
+subscriber. Tapping a push opens the app, and you answer there.
+
+**Asks wait for you.** Without push, an ask raised with no window or phone attached
+is denied at once, since there is nobody to ask. With an endpoint registered, it is
+**held** instead, 10 minutes by default (*Hold it for*), and the push goes out. If
+nobody answers by then it is denied with the same message as before. A window or
+phone that connects during the hold takes the deadline off, and the card then waits
+as long as you do. A bridge restart keeps the deadline it was given. *Hold an ask*
+can also be **Always** (even with no endpoint) or **Never** (the old behaviour).
+
 ### While you were away
 
 Come back to a window after twenty minutes or more — it was hidden, or nobody
@@ -2291,8 +2333,9 @@ reasoning is in `plans/14-bridge-security.md` §C and the table in
 `remote.md`.
 
 **One thing worth knowing.** An ask is denied outright when no client is connected —
-there is nobody to ask. So a connected phone is what makes a session answerable while
-you are away from the desk, and a phone that has dropped its connection is not.
+there is nobody to ask — unless a push endpoint is registered (*Push to a phone*,
+above). Then the ask is held for ten minutes and the push goes out, so the phone no
+longer has to stay connected to be reachable.
 
 ## Two instances
 
