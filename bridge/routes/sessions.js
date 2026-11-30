@@ -29,7 +29,10 @@ const { NEXT, readJson, send } = require('../http');
 const { resolveWorkdir, rowStatus } = require('../runner');
 const { draftsPayload } = require('./drafts');
 const { resolveAttachments } = require('./files');
-const { createWorktree } = require('../worktree');
+const fs = require('fs');
+const git = require('../git');
+const { createWorktree, planWorktree } = require('../worktree');
+const { MIN_ATTEMPTS, MAX_ATTEMPTS, labelFor, nameFor } = require('../attempts');
 const worktreePrep = require('../worktree-prep');
 const { cleanTitle } = require('../flags');
 const fileSearch = require('../file-search');
@@ -38,6 +41,7 @@ const { MINT_WAIT_MS, mintedId } = require('../minted');
 
 // Handed over by server.js — see the note above ROUTES there.
 let CREATE_LIMIT = null;
+let attempts = null;
 let drafts = null;
 let flags = null;
 let index = null;
@@ -50,7 +54,7 @@ let tooManyCreates = null;
 
 function init(deps) {
     ({
-        CREATE_LIMIT, drafts, flags, index, modeRefusal, normalizeMode, pool, sessionCwd, slashCommands, tooManyCreates,
+        CREATE_LIMIT, attempts, drafts, flags, index, modeRefusal, normalizeMode, pool, sessionCwd, slashCommands, tooManyCreates,
     } = deps);
 }
 
@@ -59,6 +63,287 @@ function limitOf(url, fallback, max) {
     const n = Number(url.searchParams.get('limit'));
     if (!Number.isFinite(n) || n <= 0) return fallback;
     return Math.min(Math.floor(n), max);
+}
+
+/**
+ * Start one session: its worktree's preparation, the process, the id a minting
+ * runtime chose, and its labels. The body of `POST /api/sessions` from the
+ * worktree on, moved here so that several attempts at one prompt
+ * (startAttempts) start exactly the way one session does.
+ *
+ * Two halves, because an attempt group wants the second run in parallel: a
+ * Codex attempt waits up to MINT_WAIT_MS for its thread id, and four of them
+ * one after another would be minutes. `startOne` is both halves in order, which
+ * is the single-session path unchanged.
+ *
+ * @returns {Promise<{ok: true, out: {sessionId, status}} | {ok: false, status: number, body: object}>}
+ */
+async function launchOne({ sessionId, startIn, worktree, setup, prompt, files, model, effort, mode, runtime,
+    orchestrator }) {
+    // **Ready to build.** The worktree's local files, its port block, and its
+    // setup step — which runs on while this answers, with the session's first
+    // message held until it ends. See bridge/worktree-prep.js. Before
+    // pool.create, so the session's environment carries the block and the
+    // hold is in place before the queue first flushes. `setup` is only ever
+    // `true` from a local caller: a remote one never reaches this branch.
+    if (worktree) {
+        worktree.prep = await worktreePrep.prepare(worktree.path, { setup, sessionId });
+    }
+    try {
+        if (orchestrator) orchestration.enable(sessionId, null);
+        const out = pool.create({
+            sessionId,
+            cwd: startIn,
+            prompt,
+            model,
+            effort,
+            permissionMode: mode,
+            attachments: files,
+            runtime,
+        });
+        return { ok: true, out };
+    } catch (err) {
+        return failOne(err, { sessionId, worktree, orchestrator });
+    }
+}
+
+/**
+ * A start that threw. A worktree made for it is left where it is: it is on disk
+ * under a name the caller chose, so a retry gets a 409 that names it rather
+ * than a second copy — and removing one is never this route's call. An
+ * orchestrator marked for a session that never started is not.
+ */
+function failOne(err, { sessionId, worktree, orchestrator }) {
+    if (orchestrator) orchestration.disable(sessionId);
+    worktreePrep.abandon(sessionId);
+    return { ok: false, status: 400, body: { error: err.message, ...(worktree ? { worktree } : {}) } };
+}
+
+async function settleOne(launched, { sessionId, worktree, runtime, orchestrator, title, test }) {
+    if (!launched.ok) return launched;
+    const { out } = launched;
+    try {
+        // A runtime that names its own sessions (Codex mints the thread id at
+        // `thread/start`) was started under a placeholder. Answer with the id
+        // it chose, so the caller can navigate to it, label it and send to it;
+        // the placeholder would 404 for ever.
+        if (runtimes.mintsId(runtime)) {
+            const r = pool.get(out.sessionId);
+            const got = await mintedId(r, MINT_WAIT_MS);
+            if (got.error) {
+                return { ok: false, status: 502, body: { error: got.error, kind: got.kind || 'unknown',
+                    unsent: got.unsent || [], ...(worktree ? { worktree } : {}) } };
+            }
+            out.sessionId = got.id;
+            out.status = r.status();
+        }
+        // Label it before it exists on disk, so it is never briefly visible
+        // in the everyday window while the first rescan catches up. The name
+        // is the same flag a rename from the rail writes, so a later rename
+        // replaces it and clearing that hands the session back to its own.
+        if (test || title) {
+            flags.set(out.sessionId, { title: title || undefined, test: test ? true : undefined });
+        }
+        index.note(out.sessionId);
+        return { ok: true, out };
+    } catch (err) {
+        return failOne(err, { sessionId, worktree, orchestrator });
+    }
+}
+
+async function startOne(opts) {
+    return settleOne(await launchOne(opts), opts);
+}
+
+/** Consume the draft a start came from, if it names one. See the route. */
+function consumeDraft(body) {
+    const from = typeof body.fromDraft === 'string' ? body.fromDraft : null;
+    if (from && drafts.remove(from)) broadcast('drafts-changed', draftsPayload());
+}
+
+/** `{runtime, model, effort}` for one requested attempt, or a string saying what is wrong. */
+function attemptSpec(a, i) {
+    if (!a || typeof a !== 'object' || Array.isArray(a)) return `attempts[${i}] must be an object {runtime?, model?, effort?}`;
+    const runtime = a.runtime == null || a.runtime === '' ? runtimes.DEFAULT : String(a.runtime);
+    if (!runtimes.known(runtime)) return `unknown runtime: ${runtime}`;
+    for (const k of ['model', 'effort']) {
+        if (a[k] != null && typeof a[k] !== 'string') return `attempts[${i}].${k} must be a string`;
+    }
+    return { runtime, model: a.model || null, effort: a.effort || null };
+}
+
+/** Does `refs/heads/<branch>` exist in `top`? */
+async function branchExists(top, branch) {
+    const r = await git.run('git', ['-C', top, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`]);
+    return r.ok;
+}
+
+/**
+ * `POST /api/sessions` with `attempts`: one prompt run two to four ways, each in
+ * a worktree of its own, all branched from one commit, recorded as one group.
+ *
+ * All-or-nothing up to the first spawn: every runtime is checked, every
+ * worktree name planned and checked for a clash, and the base resolved to a
+ * commit, before anything is made — so a 409 or a 400 leaves no directory and
+ * no branch. After that, an attempt that fails to start is reported in
+ * `failed` beside the ones that did; it is not a reason to stop the others,
+ * which are already running.
+ */
+async function startAttempts(req, res, body, { cwd, prompt, files, title, mode, who }) {
+    // A worktree per attempt, which a remote caller may not make. Asked first so
+    // that what it is told is the real reason, not a missing field.
+    if (who.remote) {
+        return send(res, 403, {
+            error: 'attempts each need a worktree, which cannot be created remotely — start them at the machine itself',
+            remote: true,
+        });
+    }
+    const list = body.attempts;
+    if (!Array.isArray(list) || list.length < MIN_ATTEMPTS || list.length > MAX_ATTEMPTS) {
+        return send(res, 400, {
+            error: `attempts must be a list of ${MIN_ATTEMPTS} to ${MAX_ATTEMPTS} {runtime?, model?, effort?}`,
+        });
+    }
+    const specs = [];
+    for (let i = 0; i < list.length; i++) {
+        const spec = attemptSpec(list[i], i);
+        if (typeof spec === 'string') return send(res, 400, { error: spec });
+        specs.push(spec);
+    }
+    if (body.orchestrator === true) {
+        return send(res, 400, { error: 'attempts cannot start as orchestrators' });
+    }
+    const wt = body.worktree;
+    if (!wt || typeof wt !== 'object' || Array.isArray(wt) || typeof wt.name !== 'string') {
+        return send(res, 400, {
+            error: 'attempts need worktree {name, base?}: each one runs in a worktree of its own, <name>-1, <name>-2, …',
+        });
+    }
+    const baseRef = wt.base == null || wt.base === '' ? 'HEAD' : String(wt.base);
+    if (baseRef.startsWith('-') || /\s/.test(baseRef)) {
+        return send(res, 400, { error: 'worktree base must be a branch, tag or commit', code: 'bad-base' });
+    }
+
+    // Every attempt costs a create. Asked without spending first, so a group the
+    // budget cannot hold whole is refused whole rather than started in part.
+    const n = specs.length;
+    if (tooManyCreates({ peek: true, reserve: n - 1 })) {
+        return send(res, 429, {
+            error: `starting ${n} attempts would pass ${CREATE_LIMIT.max} sessions in a minute — wait a moment`,
+        });
+    }
+
+    let repo;
+    try {
+        repo = resolveWorkdir(cwd);
+    } catch (err) {
+        return send(res, 400, { error: err.message });
+    }
+    // Plan every worktree before making any.
+    const plans = [];
+    try {
+        for (let i = 0; i < n; i++) plans.push(await planWorktree(repo, `${wt.name}-${i + 1}`));
+    } catch (err) {
+        return send(res, 400, { error: err.message, code: err.code || 'git-failed' });
+    }
+    for (const plan of plans) {
+        if (fs.existsSync(plan.path) || await branchExists(plan.top, plan.branch)) {
+            return send(res, 409, {
+                error: 'worktree-exists', message: `${plan.path} or its branch ${plan.branch} already exists`,
+                path: plan.path, branch: plan.branch,
+            });
+        }
+        if (!cfg.withinRoots(plan.path)) {
+            return send(res, 400, { error: `${plan.path} is outside the allowed roots`, code: 'outside-roots' });
+        }
+    }
+    // One commit for all of them, so they start level and their diffs have one
+    // reference. A branch name would do for the first and drift for the rest if
+    // somebody committed to it in between.
+    const top = plans[0].top;
+    const rev = await git.run('git', ['-C', top, 'rev-parse', '--verify', '-q', `${baseRef}^{commit}`]);
+    if (!rev.ok || !rev.stdout.trim()) {
+        return send(res, 400, { error: `${baseRef} is not a commit in ${top}`, code: 'bad-base' });
+    }
+    const base = rev.stdout.trim();
+
+    for (let i = 0; i < n; i++) tooManyCreates();
+
+    // Made one at a time: git takes a lock on the repository's worktree list.
+    const made = [];
+    for (let i = 0; i < n; i++) {
+        try {
+            const w = await createWorktree(repo, `${wt.name}-${i + 1}`, base, { allow: (p) => cfg.withinRoots(p) });
+            made.push({ ...w, base });
+        } catch (err) {
+            // Checked a moment ago, so this is a race or git itself failing. The
+            // ones already made stay, as a single start's does; nothing has
+            // started in them, and they are named in the answer.
+            return send(res, err.code === 'worktree-exists' ? 409 : 400, {
+                error: err.code === 'worktree-exists' ? 'worktree-exists' : err.message,
+                message: err.message, code: err.code || 'git-failed', path: err.path, branch: err.branch,
+                worktrees: made,
+            });
+        }
+    }
+
+    const name = nameFor(title, prompt);
+    const rows = specs.map((spec, i) => ({
+        ...spec, index: i + 1, sessionId: randomUUID(), label: labelFor(spec.runtime, spec.model),
+        worktree: { path: made[i].path, branch: made[i].branch, base },
+    }));
+    // Recorded before any process starts, under the ids minted here, so a
+    // Claude attempt is grouped in the rail from its first appearance. A Codex
+    // one is moved to the id it chose below.
+    const group = attempts.create({
+        name, cwd, prompt: prompt || '', base, test: !!body.test,
+        attempts: rows.map(({ sessionId, index: at, runtime, model, effort, label, worktree }) =>
+            ({ sessionId, index: at, runtime, model, effort, label, worktree })),
+    });
+
+    // Launched one at a time (each worktree's preparation allocates ports),
+    // then settled together.
+    const launched = [];
+    for (const [i, row] of rows.entries()) {
+        const opts = {
+            sessionId: row.sessionId, startIn: made[i].path, worktree: made[i], setup: body.setup, prompt, files,
+            model: row.model, effort: row.effort, mode, runtime: row.runtime, orchestrator: false,
+            title: `${name} · ${row.label}`, test: !!body.test,
+        };
+        launched.push([opts, await launchOne(opts)]);
+    }
+    const settled = await Promise.all(launched.map(([opts, l]) => settleOne(l, opts)));
+
+    const sessions = [];
+    const failed = [];
+    for (const [i, got] of settled.entries()) {
+        const row = rows[i];
+        if (got.ok) {
+            attempts.setSessionId(row.sessionId, got.out.sessionId);
+            sessions.push({
+                sessionId: got.out.sessionId, status: got.out.status, index: row.index,
+                runtime: row.runtime, model: row.model, label: row.label, worktree: made[i],
+            });
+        } else {
+            attempts.dropAttempt(group.id, row.sessionId);
+            failed.push({
+                index: row.index, runtime: row.runtime, model: row.model, label: row.label,
+                status: got.status, error: got.body.error, ...(got.body.kind ? { kind: got.body.kind } : {}),
+                worktree: made[i],
+            });
+        }
+    }
+    if (!sessions.length) {
+        return send(res, failed[0].status || 400, {
+            error: `no attempt started: ${failed[0].error}`, groupId: null, failed,
+        });
+    }
+    consumeDraft(body);
+    broadcast('attempts-changed', { at: Date.now(), groupId: group.id });
+    return send(res, 200, {
+        groupId: group.id, name, base,
+        sessionId: sessions[0].sessionId, sessions, failed, test: !!body.test,
+    });
 }
 
 async function handle(req, res, url, pathname, seg, who) {
@@ -208,6 +493,14 @@ async function handle(req, res, url, pathname, seg, who) {
             });
         }
 
+        // Several ways at once: its own path from here, because it makes several
+        // worktrees and several sessions and answers with a group. Everything
+        // above — the prompt, attachments, the name, the mode — is checked once
+        // and shared. See startAttempts below and bridge/attempts.js.
+        if (body.attempts != null) {
+            return startAttempts(req, res, body, { cwd, prompt, files, title, mode, who });
+        }
+
         if (tooManyCreates()) {
             return send(res, 429, {
                 error: `more than ${CREATE_LIMIT.max} sessions started in a minute — `
@@ -253,98 +546,52 @@ async function handle(req, res, url, pathname, seg, who) {
         // decides the argv — its tools and its brief. See bridge/orchestration.js.
         const sessionId = randomUUID();
 
-        // **Ready to build.** The worktree's local files, its port block, and its
-        // setup step — which runs on while this answers, with the session's first
-        // message held until it ends. See bridge/worktree-prep.js. Before
-        // pool.create, so the session's environment carries the block and the
-        // hold is in place before the queue first flushes. `setup` is only ever
-        // `true` from a local caller: a remote one never reaches this branch.
-        if (worktree) {
-            worktree.prep = await worktreePrep.prepare(worktree.path, { setup: body.setup, sessionId });
-        }
-        try {
-            if (body.orchestrator === true) orchestration.enable(sessionId, null);
-            const out = pool.create({
-                sessionId,
-                cwd: startIn,
-                prompt,
-                model: body.model || null,
-                effort: body.effort || null,
-                permissionMode: mode,
-                attachments: files,
-                runtime,
-            });
-            // A runtime that names its own sessions (Codex mints the thread id at
-            // `thread/start`) was started under a placeholder. Answer with the id
-            // it chose, so the caller can navigate to it, label it and send to it;
-            // the placeholder would 404 for ever.
-            if (runtimes.mintsId(runtime)) {
-                const r = pool.get(out.sessionId);
-                const got = await mintedId(r, MINT_WAIT_MS);
-                if (got.error) {
-                    return send(res, 502, { error: got.error, kind: got.kind || 'unknown',
-                        unsent: got.unsent || [], ...(worktree ? { worktree } : {}) });
-                }
-                out.sessionId = got.id;
-                out.status = r.status();
-            }
-            // Label it before it exists on disk, so it is never briefly visible
-            // in the everyday window while the first rescan catches up. The name
-            // is the same flag a rename from the rail writes, so a later rename
-            // replaces it and clearing that hands the session back to its own.
-            if (body.test || title) {
-                flags.set(out.sessionId, { title: title || undefined, test: body.test ? true : undefined });
-            }
-            index.note(out.sessionId);
+        const got = await startOne({
+            sessionId, startIn, worktree, setup: body.setup, prompt, files,
+            model: body.model || null, effort: body.effort || null, mode, runtime,
+            orchestrator: body.orchestrator === true, title, test: !!body.test,
+        });
+        if (!got.ok) return send(res, got.status, got.body);
+        const out = got.out;
 
-            // **The draft this was started from, consumed here rather than by
-            // the caller.**
-            //
-            // Pressing Start in the dialog you opened a draft in is the same act
-            // as pressing Start on its card, so it has to leave the board the
-            // same way. It did not: the card's button is
-            // `POST /api/drafts/:id/start` and this route had never heard of
-            // drafts, so editing a draft and starting it from the dialog spawned
-            // the session and left the card sitting there to be started again.
-            //
-            // A field on this call rather than a `DELETE /api/drafts/:id` the
-            // caller sends afterwards — the argument `POST /api/schedules` makes
-            // about the same field. As two calls, each client has to decide for
-            // itself what a failed second one means once the first has already
-            // started a process, and there are three of them to decide it three
-            // ways. Here the order *is* the answer.
-            //
-            // After `pool.create` and only if it returned: until then the draft
-            // is the only copy of what was typed, so a directory moved since you
-            // saved it costs you the press and nothing else. The rule
-            // `/api/drafts/:id/start` states, for the reason it gives.
-            //
-            // Nothing is re-validated on the way through, unlike that route,
-            // because nothing off the draft is used to spawn — `cwd`, `prompt`
-            // and the mode all came off this request and are already past
-            // `resolveWorkdir`, `normalizeMode` and `modeRefusal`. Consuming one
-            // is a delete, which a remote caller may already do.
-            //
-            // An id naming no draft is not an error. The session started, which
-            // is what was asked for, and an id goes missing for two innocent
-            // reasons: it was already deleted, or it belongs to a bridge with
-            // another state directory.
-            const from = typeof body.fromDraft === 'string' ? body.fromDraft : null;
-            if (from && drafts.remove(from)) broadcast('drafts-changed', draftsPayload());
+        // **The draft this was started from, consumed here rather than by
+        // the caller.**
+        //
+        // Pressing Start in the dialog you opened a draft in is the same act
+        // as pressing Start on its card, so it has to leave the board the
+        // same way. It did not: the card's button is
+        // `POST /api/drafts/:id/start` and this route had never heard of
+        // drafts, so editing a draft and starting it from the dialog spawned
+        // the session and left the card sitting there to be started again.
+        //
+        // A field on this call rather than a `DELETE /api/drafts/:id` the
+        // caller sends afterwards — the argument `POST /api/schedules` makes
+        // about the same field. As two calls, each client has to decide for
+        // itself what a failed second one means once the first has already
+        // started a process, and there are three of them to decide it three
+        // ways. Here the order *is* the answer.
+        //
+        // After `pool.create` and only if it returned: until then the draft
+        // is the only copy of what was typed, so a directory moved since you
+        // saved it costs you the press and nothing else. The rule
+        // `/api/drafts/:id/start` states, for the reason it gives.
+        //
+        // Nothing is re-validated on the way through, unlike that route,
+        // because nothing off the draft is used to spawn — `cwd`, `prompt`
+        // and the mode all came off this request and are already past
+        // `resolveWorkdir`, `normalizeMode` and `modeRefusal`. Consuming one
+        // is a delete, which a remote caller may already do.
+        //
+        // An id naming no draft is not an error. The session started, which
+        // is what was asked for, and an id goes missing for two innocent
+        // reasons: it was already deleted, or it belongs to a bridge with
+        // another state directory.
+        consumeDraft(body);
 
-            return send(res, 200, {
-                ...out, test: !!body.test, orchestrator: body.orchestrator === true,
-                ...(worktree ? { worktree } : {}),
-            });
-        } catch (err) {
-            // A worktree made above is left where it is. It is on disk under a
-            // name the caller chose, so a retry gets a 409 that names it rather
-            // than a second copy — and removing one is never this route's call.
-            // An orchestrator marked for a session that never started is not.
-            if (body.orchestrator === true) orchestration.disable(sessionId);
-            worktreePrep.abandon(sessionId);
-            return send(res, 400, { error: err.message, ...(worktree ? { worktree } : {}) });
-        }
+        return send(res, 200, {
+            ...out, test: !!body.test, orchestrator: body.orchestrator === true,
+            ...(worktree ? { worktree } : {}),
+        });
     }
 
     // --- slash commands (composer completion) ------------------------------

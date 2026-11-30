@@ -55,6 +55,7 @@ import { openSession } from './transcript/conversation.js';
 import { stalledBadge, StopButton } from './boards/parts.js';
 import { flipAll } from './motion.js';
 import { allShut } from './rail-nav.js';
+import { openAttempts } from './attempts.js';
 
 /**
  * Draw the rail into #rail. Called only by renderRail() in app.js, which paints
@@ -247,7 +248,16 @@ function railTree() {
         // `all` below is there to avoid.
         if (!shown.length) continue;
         const sched = shown.filter(s => s.schedule);
-        const plain = shown.filter(s => !s.schedule);
+        // One prompt run several ways folds into a subsection of its own,
+        // between the Scheduled one and the rest: they are one piece of work
+        // being decided, and a single heading that says so beats four rows
+        // that look alike. See foldAttempts.
+        const tried = foldAttempts(shown.filter(s => !s.schedule), after);
+        const plain = tried.rest;
+        const leads = [
+            sched.length ? groupCard(`sched:${key}`, 'Scheduled', sched, { nested: true, after }) : null,
+            ...tried.cards,
+        ].filter(Boolean);
         cards.push(groupCard(key, label, plain, {
             // What makes this card a *project* rather than Pinned or Archived:
             // the ⋮ menu and the colour both hang off it, and neither belongs on
@@ -261,13 +271,15 @@ function railTree() {
             // the button in the rail head is where the hiding is accounted for.
             all: list,
             after,
-            lead: sched.length
-                ? groupCard(`sched:${key}`, 'Scheduled', sched, { nested: true, after })
-                : null,
+            lead: leads.length ? leads : null,
         }));
     }
 
-    if (test.length) cards.push(groupCard('test', 'Test sessions', test, { after }));
+    if (test.length) {
+        const tried = foldAttempts(test, after);
+        cards.push(groupCard('test', 'Test sessions', tried.rest,
+            { after, all: test, lead: tried.cards.length ? tried.cards : null }));
+    }
     if (archived.length) cards.push(groupCard('archived', 'Archived', archived, { after }));
 
     // Said out loud rather than left to look like a rail that has lost its
@@ -281,6 +293,37 @@ function railTree() {
     }
 
     return { tree: cards, finished: finished.length };
+}
+
+/**
+ * Fold the attempts of one prompt run several ways into a nested card per group.
+ *
+ * Only while two or more of a group are in `list`: once one is kept the others
+ * are archived and leave the card, and a subsection holding one row is a
+ * heading for nothing. The kept one then sits among the project's rows with its
+ * `kept` tag. Rows in the card are in attempt order, not activity order, so #1
+ * is always first.
+ *
+ * @returns {{rest: Array, cards: Array}} the rows left over, and the cards
+ */
+function foldAttempts(list, after) {
+    const by = new Map();
+    for (const s of list) {
+        if (!s.attempt) continue;
+        if (!by.has(s.attempt.groupId)) by.set(s.attempt.groupId, []);
+        by.get(s.attempt.groupId).push(s);
+    }
+    const folded = new Set();
+    const cards = [];
+    for (const [gid, rows] of by) {
+        if (rows.length < 2) continue;
+        for (const s of rows) folded.add(s.sessionId);
+        const a = rows[0].attempt;
+        cards.push(groupCard(`try:${gid}`, `Tried ${a.of} ways · ${a.name}`,
+            rows.slice().sort((x, y) => x.attempt.index - y.attempt.index),
+            { nested: true, after, compare: gid }));
+    }
+    return { rest: list.filter(s => !folded.has(s.sessionId)), cards };
 }
 
 /**
@@ -392,7 +435,8 @@ function groupCard(key, label, list, opts = {}) {
 
     return html`
         <section key=${key}
-            class=${'rail-group' + (opts.nested ? ' nested' : '') + (carried ? ' dragging' : '')}
+            class=${'rail-group' + (opts.nested ? ' nested' : '') + (opts.compare ? ' try-group' : '')
+                + (carried ? ' dragging' : '')}
             data-key=${key}
             data-cwd=${opts.project ? opts.project.cwd : null}
             data-tinted=${accent ? '1' : null}
@@ -427,6 +471,9 @@ function groupCard(key, label, list, opts = {}) {
                         if (menuOpen) closeProjMenu();
                         else showProjMenu(opts.project, e.currentTarget);
                     }}>${icon('dots', 15)}</button>` : null}
+            ${opts.compare ? html`
+                <button class="try-compare" type="button" title="Compare these attempts side by side"
+                    onClick=${(e) => { e.stopPropagation(); openAttempts(opts.compare); }}>Compare</button>` : null}
             ${open ? html`
                 <div class="group-body" id=${bodyId}>
                     ${opts.lead || null}
@@ -475,6 +522,9 @@ function strip(s) {
                     ${can('send', s) ? null : html`<span class="tag-runtime"
                         title=${`Read-only here: written by ${s.runtime || 'another program'}`}>${s.runtime || 'read-only'}</span>`}
                     ${orchestratorBadge(s)}
+                    ${s.attempt ? html`<span class=${`try-tag${s.attempt.kept ? ' kept' : ''}`}
+                        title=${`Attempt ${s.attempt.index} of ${s.attempt.of} (${s.attempt.label}): ${s.attempt.name}`}
+                        >${s.attempt.kept ? 'kept' : `#${s.attempt.index}`}</span>` : null}
                     ${(s.live && s.live.kind === 'bg')
                         ? html`<span class="tag-bg" title="A background agent">bg</span>` : null}
                     ${stalled ? stalledBadge() : null}

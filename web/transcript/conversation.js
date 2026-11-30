@@ -68,6 +68,7 @@ import { fillTool } from './tools.js';
 import { hideTurnPop, renderTurns, REVIEWABLE } from './turn-rail.js';
 import { mountEarlier, OPEN_TURNS } from './earlier.js';
 import { resetWindow, scheduleSeal } from './window.js';
+import { openAttempts } from '../attempts.js';
 
 // ── conversation ─────────────────────────────────────────────────────────
 
@@ -486,6 +487,15 @@ export function renderHeader() {
             >${s.worktree ? s.worktree.name : branch}</span>`);
     }
     if (s.model) bits.push(sep('model'), html`<span key="model">${shortModel(s.model)}</span>`);
+    // One of several attempts at the same prompt: which one, and the way back to
+    // comparing them — the rail's Compare button goes once the group is decided.
+    if (s.attempt) {
+        const a = s.attempt;
+        bits.push(sep('attempt'), html`<button key="attempt" type="button" class="try-sub"
+            title=${`${a.name}: attempt ${a.index} of ${a.of} (${a.label}). Compare them side by side.`}
+            onClick=${() => openAttempts(a.groupId)}
+            >${a.kept ? `kept of ${a.of}` : `attempt ${a.index} of ${a.of}`}</button>`);
+    }
     // Only when this session's process predates the installed binary, which is
     // the case where a feature somebody just read about is not here yet.
     // Named by the agent's product, from the bridge, never by a runtime check.

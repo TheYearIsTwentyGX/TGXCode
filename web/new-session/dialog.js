@@ -41,6 +41,7 @@ import {
 import { openPublish } from '../github/publish.js';
 import { openClone } from '../github/clone.js';
 import { prepareTemplates } from './templates.js';
+import { resetWays, syncWays, waysCount, wireWays } from './ways.js';
 
 // ── new session ──────────────────────────────────────────────────────────
 
@@ -291,6 +292,7 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     wt.setup = null;
     wt.setupFor = null;
     dom.newWt.checked = false;
+    resetWays();
     // Starting as an orchestrator, on the worktree box's terms: Start only, reset
     // on every open so the last session's choice is not carried into this one.
     // The two share a line (see index.html), so the line goes with them.
@@ -475,6 +477,8 @@ function fillWtName() {
 export function paintNewWorktree() {
     const show = wt.offered && !!wt.root;
     dom.newWtRow.hidden = !show;
+    // Run N ways holds the box ticked while more than one is chosen.
+    syncWays(show);
     const on = show && dom.newWt.checked;
     dom.newWtFields.hidden = !on;
     dom.newWtNote.hidden = !on;
@@ -509,6 +513,14 @@ export function paintNewWorktree() {
         return;
     }
     dom.newWtNote.classList.remove('warn');
+    const n = waysCount();
+    if (n > 1) {
+        // One worktree per attempt, every one from the same commit.
+        dom.newWtNote.replaceChildren(
+            `${n} worktrees, `, el('code', {}, `${name}-1`), ' to ', el('code', {}, `${name}-${n}`),
+            ', each on its own branch, all from ', el('code', {}, base), '.');
+        return;
+    }
     dom.newWtNote.replaceChildren(
         'Starts in ', el('code', {}, homely(`${wt.root}/.claude/worktrees/${name}`)),
         ' on a new branch ', el('code', {}, `worktree-${name}`),
@@ -868,6 +880,7 @@ export function wireNewDialog() {
         paintNewWorktree();
     });
     dom.newWtBase.addEventListener('input', paintNewWorktree);
+    wireWays(paintNewWorktree, fillWtName);
     dom.newPrompt.addEventListener('input', () => {
         if (wt.named) return;
         fillWtName();

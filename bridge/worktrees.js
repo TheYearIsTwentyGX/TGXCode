@@ -37,6 +37,17 @@
 // branch: the worktree had nothing uncommitted, but the branch may be the only
 // local name for an idea somebody dropped on purpose.
 //
+// **One exception: a superseded attempt.** A prompt run several ways
+// (bridge/attempts.js) leaves a worktree per attempt, and once one is kept the
+// others are done with. They were never pushed and never had a pull request, so
+// the rules above would refuse them for ever as `unpushed` and `pr-none`. For a
+// worktree `ctx.waive(path)` names as a not-kept attempt of a decided group, the
+// row says `superseded: true` and `unpushed`, `pr-none`, `pr-unknown` and
+// `pr-closed` do not count. Nothing else is waived: `dirty` still refuses, so
+// uncommitted work is never removed, and an open PR still refuses, because
+// somebody is evidently still using it. Its branch is **never** deleted, merged
+// PR or not, so every commit the attempt made is still there under its name.
+//
 // Everything that reads the outside world is passed in as `ctx`: the session list,
 // the pool's statuses, and a function returning a repo's PRs. That keeps
 // `classify` pure and lets test/worktrees.test.js drive the whole module against
@@ -161,10 +172,14 @@ function classify(row) {
     if (row.locked) reasons.push('locked');
     if (row.dirty) reasons.push('dirty');
     if (row.unreadable) reasons.push('unreadable');
-    if (!row.pushed) reasons.push('unpushed');
+    // A superseded attempt's branch is kept whatever happens, so nothing
+    // committed can be lost: whether it is on a remote, or has a PR to show for
+    // it, stops mattering. An open PR still does. See the header.
+    const waived = !!row.superseded;
+    if (!row.pushed && !waived) reasons.push('unpushed');
     if (row.prState === 'open') reasons.push('pr-open');
-    else if (row.prState === 'none') reasons.push('pr-none');
-    else if (row.prState !== 'merged' && row.prState !== 'closed') reasons.push('pr-unknown');
+    else if (row.prState === 'none') { if (!waived) reasons.push('pr-none'); }
+    else if (row.prState !== 'merged' && row.prState !== 'closed' && !waived) reasons.push('pr-unknown');
     if (row.sessions && row.sessions.live) reasons.push('live-session');
     return { safe: reasons.length === 0, reasons };
 }
@@ -178,7 +193,8 @@ async function onRemote(top, sha) {
 }
 
 /** Everything the panel shows about one worktree, with its verdict. */
-async function inspect(wt, { top, prList, prOk, sessions, runners, selfRoot = cfg.ROOT, all = [], except = null }) {
+async function inspect(wt, { top, prList, prOk, sessions, runners, selfRoot = cfg.ROOT, all = [], except = null,
+    waive = null }) {
     const row = {
         path: wt.path,
         name: path.basename(wt.path),
@@ -197,6 +213,9 @@ async function inspect(wt, { top, prList, prOk, sessions, runners, selfRoot = cf
         prState: 'unknown',
         sessions: sessionUse(wt.path, sessions, runners, Date.now(),
             all.filter(p => p !== wt.path && inside(p, wt.path)), except),
+        // A losing attempt of a decided group: see the header. Never the main
+        // checkout, whatever the predicate says.
+        superseded: !wt.main && typeof waive === 'function' && !!waive(wt.path),
         // Its port block, include copy and setup result (bridge/worktree-prep.js).
         // The main checkout is never prepared.
         prep: null,
@@ -239,6 +258,7 @@ async function context(top, ctx) {
         runners: ctx.runners || {},
         selfRoot: ctx.selfRoot || cfg.ROOT,
         except: ctx.except || null,
+        waive: typeof ctx.waive === 'function' ? ctx.waive : null,
     };
 }
 
@@ -310,7 +330,7 @@ async function removeWorktree(cwd, target, ctx = {}) {
     }
 
     let branchDeleted = false;
-    if (wt.branch && row.pr && row.pr.state === 'merged' && row.pr.head && row.pr.head === wt.head) {
+    if (wt.branch && !row.superseded && row.pr && row.pr.state === 'merged' && row.pr.head && row.pr.head === wt.head) {
         // Re-read the tip: a commit made between inspect and now would move it,
         // and -D must only ever delete the exact commit the PR merged.
         const tip = await git.run('git', ['-C', top, 'rev-parse', '--verify', '-q', `refs/heads/${wt.branch}`]);

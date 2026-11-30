@@ -233,6 +233,44 @@ async function numstat(dir) {
     return out;
 }
 
+/**
+ * What a checkout changed since `base`: committed and uncommitted together,
+ * the way an attempt at a prompt is compared with its siblings (bridge/attempts.js).
+ *
+ * `git diff --numstat <base>` compares the working tree with the commit every
+ * attempt branched from, so a commit the agent made and an edit it left
+ * uncommitted both count, once. Untracked files are not in a diff; they are
+ * counted beside it, as `untracked`, and their lines are not. `commits` is how
+ * many commits the checkout has made on top of `base`.
+ *
+ * @returns {Promise<{ok: true, files, added, deleted, untracked, commits, dirty, uncommitted}
+ *   | {ok: false, reason, error?}>}
+ */
+async function diffstatSince(dir, base) {
+    if (!base || /^-|\s/.test(base)) return { ok: false, reason: 'no-base' };
+    // Read fresh, not through statusOf's cache: the diff beside it is never
+    // cached, and a status a few seconds older than it disagrees with it about
+    // the file an attempt has just written. The caller is debounced.
+    const st = await workingState(dir);
+    if (!st || !st.ok) return { ok: false, reason: (st && st.reason) || 'status-failed', error: st && st.error };
+    const d = await run('git', ['-C', dir, 'diff', '--numstat', '--no-renames', base]);
+    if (!d.ok) return { ok: false, reason: 'diff-failed', error: firstLine(d.stderr) };
+    let files = 0, added = 0, deleted = 0;
+    for (const line of d.stdout.split('\n')) {
+        if (!line) continue;
+        const [a, del] = line.split('\t');
+        files++;
+        if (a !== '-') added += Number(a) || 0;
+        if (del !== '-') deleted += Number(del) || 0;
+    }
+    const c = await run('git', ['-C', dir, 'rev-list', '--count', `${base}..HEAD`]);
+    return {
+        ok: true, files: files + st.untracked, added, deleted, untracked: st.untracked,
+        commits: c.ok ? Number(c.stdout.trim()) || 0 : 0,
+        dirty: !!st.dirty, uncommitted: st.files,
+    };
+}
+
 // ---------------------------------------------------------------------------
 // One file's diff
 // ---------------------------------------------------------------------------
@@ -553,6 +591,6 @@ function clearCache(dir) {
 
 module.exports = {
     run, firstLine, samePath, afterFields,
-    parseStatus, workingState, numstat, statusOf, diffText, commitRange, ignored, clearCache,
+    parseStatus, workingState, numstat, statusOf, diffstatSince, diffText, commitRange, ignored, clearCache,
     DIFF_BYTE_CAP,
 };

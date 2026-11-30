@@ -721,6 +721,39 @@ a failing cleanup keeps the worktree.
 clean, and the toast offers *Remove worktree*: the janitor's removal, with this
 session no longer counted as being in it, cleanup first.
 
+### Run it several ways, keep the best
+
+When you are not sure which agent will do a job best, run it on several. In Start a
+session, where *Create a worktree* is offered, set **Run** to 2, 3 or 4 ways. Each
+attempt gets a row of its own with an agent and a model, for example Claude Opus,
+Claude Sonnet and Codex. The worktree box ticks itself and stays ticked, because
+every attempt needs its own: the name you give becomes `<name>-1` … `<name>-4`, each
+on its own branch, all from the **same commit**. Start as an orchestrator is not
+offered, and the footer's single Agent / Model / Effort pickers step aside.
+
+Start opens **Compare**. Each attempt has a card showing its state, what it changed
+since that shared commit (lines added and removed, files, commits, anything still
+uncommitted), what it has cost, and its turns. **Changes** opens that session with
+the changes drawer showing, so each diff is one click away, *Since your last
+message* included. In the rail the attempts fold into one group, *Tried 3 ways ·
+<name>*, with a **Compare** button on its heading. A session's header also says
+*attempt 2 of 3*, and clicking that opens Compare.
+
+**Keep this one** asks before it acts. It stops any other attempt still working and
+archives them all; nothing is deleted. Tick *Also remove their worktrees* to send
+each one through the worktree janitor. For a losing attempt the janitor drops two of
+its usual demands: it need not be pushed or have a merged pull request. It also
+**never deletes its branch**, so every commit it made is still there. Everything else
+holds. An attempt with uncommitted changes, or one still running, keeps its worktree,
+and Compare says which ones and why. Commit or discard that work, then remove it from
+the worktree panel, which shows it as a *superseded attempt*. You can keep a
+different attempt later. The one you now keep comes back out of the archive, and the
+one you kept before goes in.
+
+If one attempt fails to start, for example Codex is signed out, the others still run.
+The toast names the failure, and its empty worktree is left on disk, as a failed
+single start's is.
+
 ### Folded tool calls
 
 Between one message and the next an agent may make thirty tool calls, and a

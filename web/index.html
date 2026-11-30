@@ -31,6 +31,7 @@
 <link rel="stylesheet" href="./css/dashboard.css">
 <link rel="stylesheet" href="./css/dialogs.css">
 <link rel="stylesheet" href="./css/worktrees.css">
+<link rel="stylesheet" href="./css/attempts.css">
 <link rel="stylesheet" href="./css/boards.css">
 <link rel="stylesheet" href="./css/analytics.css">
 <link rel="stylesheet" href="./css/settings.css">
@@ -1693,7 +1694,20 @@
             <input id="new-orch" type="checkbox">
             <span>Start as an orchestrator</span>
           </label>
+          <!-- Run the same prompt 2–4 ways, each attempt on its own runtime and
+               model in its own worktree (`attempts` on the create call). Offered
+               where a worktree is; web/new-session/ways.js. -->
+          <label class="ways-pick" id="new-ways-row" hidden>
+            <span>Run</span>
+            <select id="new-ways" aria-label="How many ways to run it">
+              <option value="1" selected>1 way</option>
+              <option value="2">2 ways</option>
+              <option value="3">3 ways</option>
+              <option value="4">4 ways</option>
+            </select>
+          </label>
         </div>
+        <div id="new-ways-list" class="ways-list" hidden></div>
         <div id="new-wt-fields" class="wt-fields" hidden>
           <input id="new-wt-name" type="text" spellcheck="false" autocomplete="off"
                  placeholder="name" aria-label="Worktree name" maxlength="60">
@@ -2507,6 +2521,19 @@
     </div>
     <div id="wt-body" class="modal-body"></div>
     <div id="wt-foot" class="modal-foot"></div>
+  </div>
+</div>
+
+<!-- Compare the attempts of one prompt run several ways, and keep one —
+     web/attempts.js draws into it. -->
+<div id="try-scrim" class="scrim" hidden>
+  <div class="modal try" role="dialog" aria-modal="true" aria-labelledby="try-title">
+    <div class="modal-head">
+      <span id="try-title">Compare attempts</span>
+      <button class="modal-close" data-close-try type="button" aria-label="Close">✕</button>
+    </div>
+    <div id="try-body" class="modal-body"></div>
+    <div id="try-foot" class="modal-foot"></div>
   </div>
 </div>
 

@@ -70,11 +70,12 @@ let suggestions = null;
 let terminals = null;
 let standing = null;
 let runs = null;
+let attempts = null;
 
 function init(deps) {
     ({
         flags, index, later, modeRefusal, normalizeMode, pool, prefs, sessionCwd, suggestions, terminals,
-        standing, runs,
+        standing, runs, attempts,
     } = deps);
 }
 
@@ -196,6 +197,9 @@ async function removeArchivedWorktree(summary) {
             allow: (p) => cfg.withinRoots(p),
             stopRuns: (p) => runs.stopWorkspace(p),
             except: summary.sessionId,
+            // A losing attempt's worktree, once its group has kept another:
+            // the janitor's one exception (bridge/attempts.js).
+            waive: (p) => !!attempts && attempts.waives(p),
         });
     } catch (err) {
         return { path: wt, removed: false, code: err.code || 'failed', error: err.message,
@@ -992,4 +996,4 @@ async function handle(req, res, url, pathname, seg, who) {
     return NEXT;
 }
 
-module.exports = { init, handle };
+module.exports = { init, handle, removeArchivedWorktree };

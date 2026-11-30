@@ -207,7 +207,8 @@ function body() {
                     ? html`<span class="wt-small">branch deleted</span>`
                     : html`<span class="wt-small">branch kept</span>`}
             </li>`)}</ul>
-            <p class="wt-small">Each is clean, on a remote, and its pull request is merged or closed. The
+            <p class="wt-small">Each is clean, and on a remote with its pull request merged or closed, or an
+                attempt another one was kept over (its branch stays). The
                 bridge checks each one again as it goes, and skips any that changed.</p>
             ${cleanupNote(data)}
         </div>`;
@@ -358,7 +359,8 @@ function row(r) {
                 ${prChip(r)}
                 ${r.missing ? html`<span class="wt-chip warn">directory gone</span>` : null}
                 ${r.dirty ? html`<span class="wt-chip warn">${`${r.files} dirty`}</span>` : null}
-                ${!r.pushed ? html`<span class="wt-chip warn">unpushed</span>` : null}
+                ${!r.pushed && !r.superseded ? html`<span class="wt-chip warn">unpushed</span>` : null}
+                ${r.superseded ? html`<span class="wt-chip" title="Another attempt at the same prompt was kept. Its branch is kept when this is removed.">superseded attempt</span>` : null}
                 ${r.locked ? html`<span class="wt-chip">locked</span>` : null}
                 ${sessionChip(r)}
             </div>
