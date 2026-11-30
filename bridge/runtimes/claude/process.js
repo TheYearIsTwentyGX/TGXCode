@@ -60,7 +60,7 @@
 //                               branch, role, preview, systemPrompt, caps}`;
 //                               `systemPrompt` is ours (the agent brief and a
 //                               role's), to be appended to the CLI's own
-//   env({browser, sudo})        its environment
+//   env({browser, sudo, cwd})   its environment
 //   label                       "Starting <label>…", and the process's name in
 //                               the messages the runner writes about it
 //   product                     the CLI's name, for "this <product> version…"
@@ -217,6 +217,7 @@ const path = require('path');
 
 const cfg = require('../../config');
 const { deleteBoth } = require('../../legacy-env');
+const { worktreeEnv } = require('../../ports');
 const { toolDisplayName } = require('../../tool-name');
 const { ATTACHMENT_NOTE_HEAD, attachmentNoteLine } = require('../../attachments');
 const sudo = require('../../sudo');
@@ -254,9 +255,12 @@ const { CLAUDE_BIN } = cfg;
  * there (bridge/secrets.js), and deliberately not `TGXCODE_PORT`: nothing reads
  * this one as the port to bind.
  */
-function sessionEnv({ browser = 'visible', sudo: sudoAccess = null } = {}) {
+function sessionEnv({ browser = 'visible', sudo: sudoAccess = null, cwd = null } = {}) {
     const env = { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'tgxcode' };
     deleteBoth(env, 'PORT');
+    // A worktree's port block, from the session's own directory and never from
+    // this bridge's environment — see worktreeEnv in bridge/ports.js.
+    worktreeEnv(env, cwd);
     // terminal.js sets this on a session's own terminal pane, and devservers.js
     // reads it ahead of CLAUDE_CODE_SESSION_ID. A bridge started from that pane
     // would pass it to every agent it runs, and each server those agents started

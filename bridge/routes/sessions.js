@@ -30,6 +30,7 @@ const { resolveWorkdir, rowStatus } = require('../runner');
 const { draftsPayload } = require('./drafts');
 const { resolveAttachments } = require('./files');
 const { createWorktree } = require('../worktree');
+const worktreePrep = require('../worktree-prep');
 const { cleanTitle } = require('../flags');
 const fileSearch = require('../file-search');
 const runtimes = require('../runtimes');
@@ -197,6 +198,9 @@ async function handle(req, res, url, pathname, seg, who) {
         // same kind of reason: stricter than starting a session is. A worktree is
         // a directory and a branch, which is `POST /api/fs/mkdir`'s reason for
         // being refused remotely — see docs/remote.md.
+        if (body.setup !== undefined && typeof body.setup !== 'boolean') {
+            return send(res, 400, { error: 'setup must be true or false' });
+        }
         if (body.worktree != null && who.remote) {
             return send(res, 403, {
                 error: 'a worktree cannot be created remotely — start it at the machine itself',
@@ -248,6 +252,16 @@ async function handle(req, res, url, pathname, seg, who) {
         // An orchestrator is marked before its process starts, because the role
         // decides the argv — its tools and its brief. See bridge/orchestration.js.
         const sessionId = randomUUID();
+
+        // **Ready to build.** The worktree's local files, its port block, and its
+        // setup step — which runs on while this answers, with the session's first
+        // message held until it ends. See bridge/worktree-prep.js. Before
+        // pool.create, so the session's environment carries the block and the
+        // hold is in place before the queue first flushes. `setup` is only ever
+        // `true` from a local caller: a remote one never reaches this branch.
+        if (worktree) {
+            worktree.prep = await worktreePrep.prepare(worktree.path, { setup: body.setup, sessionId });
+        }
         try {
             if (body.orchestrator === true) orchestration.enable(sessionId, null);
             const out = pool.create({
@@ -328,6 +342,7 @@ async function handle(req, res, url, pathname, seg, who) {
             // than a second copy — and removing one is never this route's call.
             // An orchestrator marked for a session that never started is not.
             if (body.orchestrator === true) orchestration.disable(sessionId);
+            worktreePrep.abandon(sessionId);
             return send(res, 400, { error: err.message, ...(worktree ? { worktree } : {}) });
         }
     }

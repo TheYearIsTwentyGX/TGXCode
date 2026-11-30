@@ -83,6 +83,41 @@ button.wt-chip { cursor: pointer; }
 .wt-chip.session.live { color: var(--blue); }
 
 .wt-remove { flex: none; }
+.wt-actions { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); align-items: stretch; }
+.wt-chip.ports { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.wt-chip.setup.ok { color: var(--green); }
+.wt-chip.setup.bad { color: var(--red); }
+.wt-chip.setup.warn { color: var(--yellow); }
+.wt-chip.setup.live { color: var(--blue); }
+/* A setup or cleanup confirm, and a setup's last lines, inside the row. */
+.wt-ask {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    margin-top: var(--sp-2);
+    padding: var(--sp-4) var(--sp-5);
+    border-radius: var(--r-sm);
+    background: var(--s4);
+}
+.wt-cmd {
+    font: 400 var(--fs-xs)/var(--lh-snug) var(--mono);
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.wt-ask-btns { display: flex; gap: var(--sp-3); justify-content: flex-end; }
+.wt-tail {
+    margin: var(--sp-2) 0 0;
+    padding: var(--sp-4) var(--sp-5);
+    max-height: 220px;
+    overflow: auto;
+    border-radius: var(--r-sm);
+    background: var(--s1);
+    font: 400 var(--fs-xs)/var(--lh-snug) var(--mono);
+    color: var(--text-2);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
 
 .wt-confirm-lead { margin: var(--sp-2) 0 var(--sp-5); font: 500 var(--fs-lg)/var(--lh-snug) var(--sans); color: var(--text); }
 .wt-confirm-list {

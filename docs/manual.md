@@ -642,6 +642,52 @@ transcripts that no longer exist are pruned automatically. Settings — how you
 want the app itself to behave — are a separate file you are meant to open; see
 *Folded tool calls*.
 
+### Worktrees that arrive ready
+
+A worktree the app makes — *Create a worktree* in the new-session dialog, an
+orchestrator's worker, *Fix this* on a review — is prepared before the session in it
+gets to work:
+
+- **Local files.** What the repository's `.worktreeinclude` names is copied in from
+  the main checkout: the same file, and the same rules, Claude Code uses for the
+  worktrees it makes. `.gitignore` syntax, and only files that are both matched and
+  gitignored — so `.env` and `config/local.json`, never a tracked file. Nothing is
+  overwritten and no symlink is followed out of the repository. It is capped at
+  20,000 files and 512 MiB: **`node_modules` belongs in setup** (`npm ci`), not here.
+- **Ports.** Ten of its own, starting at a multiple of ten in 21000–22999, as
+  `TGXCODE_WORKTREE_PORT` and `TGXCODE_WORKTREE_PORT_COUNT` in the setup step,
+  project commands, terminals and the session. Point dev servers at them
+  (`"run": "npm run dev -- --port=$TGXCODE_WORKTREE_PORT"`) and two worktrees stop
+  fighting over 3000. Never `TGXCODE_PORT` — that is the bridge's.
+- **Setup.** `.tgxcode/worktree.json` declares it:
+
+  ```json
+  { "version": 1,
+    "setup":   { "run": "npm ci", "timeout": 600 },
+    "cleanup": { "run": "docker compose down" } }
+  ```
+
+  It runs in the worktree as a *Setup* tab in its terminal pane. **The session starts
+  straight away, but its first message waits in the queue until setup ends** —
+  succeeded, failed or timed out — and a row at the top of the conversation says
+  which. A failure never blocks the session.
+
+**A setup command runs by itself only after you approve its exact text**, the way
+direnv works. Tick *Run setup* in the new-session dialog, or press *Run setup* in the
+worktree panel, and that text is approved for this project on this machine. Change
+the command (or pull a change to it) and it is unapproved again until somebody runs
+it. Orchestrator workers only ever run an approved command. Nothing from a phone can
+run or approve one.
+
+The worktree panel (project ⋮ → Worktrees) shows each worktree's port block, how its
+last setup went — click a failed one for its last lines — and **Rerun setup**.
+`cleanup` runs before the janitor removes a worktree; removing confirms it first, and
+a failing cleanup keeps the worktree.
+
+**Archive with worktree.** Archive a session whose worktree is merged, pushed and
+clean, and the toast offers *Remove worktree*: the janitor's removal, with this
+session no longer counted as being in it, cleanup first.
+
 ### Folded tool calls
 
 Between one message and the next an agent may make thirty tool calls, and a

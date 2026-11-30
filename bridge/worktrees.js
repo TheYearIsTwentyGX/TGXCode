@@ -50,6 +50,8 @@ const git = require('./git');
 const pulls = require('./pulls');
 const { cached, mapLimit } = require('./memo');
 const { mainTop } = require('./worktree');
+const ports = require('./ports');
+const worktreePrep = require('./worktree-prep');
 
 // One `gh pr list --state all` per repository per minute. The panel asks on open
 // and again after every removal, and a bulk removal re-asks per path.
@@ -117,14 +119,19 @@ const inside = (p, dir) => !!p && (p === dir || p.startsWith(dir + path.sep));
  * other worktrees under `dir` — the main checkout contains every
  * `.claude/worktrees/*`, and a session in one of those is not in the main one.
  */
-function sessionUse(dir, sessions = [], runners = {}, now = Date.now(), nested = []) {
+function sessionUse(dir, sessions = [], runners = {}, now = Date.now(), nested = [], except = null) {
     const own = (p) => inside(p, dir) && !nested.some(n => inside(p, n));
+    // `except` is a session being archived in the same action that removes its
+    // worktree (Archive with worktree): it is on its way out, so it does not
+    // count as somebody being in the directory. It is still listed.
     const here = sessions.filter(s => own(s.cwd) || own(s.worktree && s.worktree.path));
     const liveIds = new Set();
     for (const s of here) {
+        if (except && s.sessionId === except) continue;
         if ((s.live && s.live.running) || (s.mtimeMs && now - s.mtimeMs < ACTIVE_MS)) liveIds.add(s.sessionId);
     }
     for (const [id, st] of Object.entries(runners || {})) {
+        if (except && id === except) continue;
         if (st && st.state !== 'stopped' && own(st.cwd)) liveIds.add(id);
     }
     const recent = here
@@ -171,7 +178,7 @@ async function onRemote(top, sha) {
 }
 
 /** Everything the panel shows about one worktree, with its verdict. */
-async function inspect(wt, { top, prList, prOk, sessions, runners, selfRoot = cfg.ROOT, all = [] }) {
+async function inspect(wt, { top, prList, prOk, sessions, runners, selfRoot = cfg.ROOT, all = [], except = null }) {
     const row = {
         path: wt.path,
         name: path.basename(wt.path),
@@ -189,8 +196,14 @@ async function inspect(wt, { top, prList, prOk, sessions, runners, selfRoot = cf
         pr: null,
         prState: 'unknown',
         sessions: sessionUse(wt.path, sessions, runners, Date.now(),
-            all.filter(p => p !== wt.path && inside(p, wt.path))),
+            all.filter(p => p !== wt.path && inside(p, wt.path)), except),
+        // Its port block, include copy and setup result (bridge/worktree-prep.js).
+        // The main checkout is never prepared.
+        prep: null,
     };
+    if (!wt.main && !wt.missing) {
+        try { row.prep = worktreePrep.prepPayload(wt.path); } catch { row.prep = null; }
+    }
 
     if (!row.missing) {
         const st = await git.workingState(wt.path);
@@ -225,6 +238,7 @@ async function context(top, ctx) {
         sessions: ctx.sessions || [],
         runners: ctx.runners || {},
         selfRoot: ctx.selfRoot || cfg.ROOT,
+        except: ctx.except || null,
     };
 }
 
@@ -238,7 +252,11 @@ async function survey(cwd, ctx = {}) {
     const list = await listWorktrees(top);
     c.all = list.map(w => w.path);
     const worktrees = await mapLimit(list, 6, wt => inspect(wt, c));
-    return { top, repo: c.repo, prError: c.prError, worktrees };
+    // What the project declares for its worktrees' setup and cleanup, with
+    // whether each is approved here — the panel's Rerun setup button reads it.
+    let config = null;
+    try { config = worktreePrep.configPayload(top, top); } catch { config = null; }
+    return { top, repo: c.repo, prError: c.prError, config, worktrees };
 }
 
 const refusal = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
@@ -264,6 +282,25 @@ async function removeWorktree(cwd, target, ctx = {}) {
         throw refusal('not-safe', `${row.name} is not safe to remove: ${row.reasons.join(', ')}`, { reasons: row.reasons });
     }
 
+    // What is still running there goes first, then the project's cleanup command
+    // if it declares one and it is approved (bridge/worktree-prep.js). A cleanup
+    // that fails or times out stops the removal: it is the step that releases
+    // whatever the worktree was holding, and the worktree is where it runs from.
+    if (ctx.stopRuns && !row.missing) ctx.stopRuns(wt.path);
+    let cleanup = null;
+    if (!row.missing && ctx.cleanup !== false) {
+        if (ctx.approveCleanup) {
+            const decl = worktreePrep.readConfig(wt.path, top);
+            if (decl.cleanup) worktreePrep.approve(top, 'cleanup', decl.cleanup);
+        }
+        cleanup = await worktreePrep.runCleanup(wt.path, { top });
+        if (cleanup && (cleanup.state === 'failed' || cleanup.state === 'timeout' || cleanup.state === 'stopped')) {
+            throw refusal('cleanup-failed', `${row.name}: the cleanup command ${cleanup.state === 'timeout'
+                ? 'timed out' : cleanup.state === 'stopped' ? 'was stopped' : `failed (exit ${cleanup.exit})`}`,
+            { cleanup });
+        }
+    }
+
     const gone = row.missing
         ? await git.run('git', ['-C', top, 'worktree', 'prune'])
         : await git.run('git', ['-C', top, 'worktree', 'remove', wt.path], { timeout: 60_000 });
@@ -283,7 +320,11 @@ async function removeWorktree(cwd, target, ctx = {}) {
         }
     }
     git.clearCache(top);
-    return { path: wt.path, branch: wt.branch, removed: true, branchDeleted, branchKept: !!wt.branch && !branchDeleted };
+    // Its port block goes with it. prune() would notice the directory is gone
+    // eventually; this makes the ports available now.
+    ports.releaseBlock(wt.path);
+    return { path: wt.path, branch: wt.branch, removed: true, branchDeleted, branchKept: !!wt.branch && !branchDeleted,
+        ...(cleanup ? { cleanup } : {}) };
 }
 
 module.exports = {

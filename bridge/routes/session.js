@@ -43,6 +43,10 @@ const { laterFields, laterOut, laterPayload } = require('./later');
 const { armNext } = require('../later-delivery');
 const wakeUps = require('../wakes');
 const { archiveStoppedRuns } = require('./session-workspace');
+const worktrees = require('../worktrees');
+const sessionNotes = require('../session-notes');
+const worktreePrep = require('../worktree-prep');
+const cfg = require('../config');
 
 // What a transcript entry's id looks like. `fromUuid` is spliced into an argv as
 // `--resume-session-at=…`'s neighbour, so nothing else gets that far.
@@ -65,11 +69,12 @@ let sessionCwd = null;
 let suggestions = null;
 let terminals = null;
 let standing = null;
+let runs = null;
 
 function init(deps) {
     ({
         flags, index, later, modeRefusal, normalizeMode, pool, prefs, sessionCwd, suggestions, terminals,
-        standing,
+        standing, runs,
     } = deps);
 }
 
@@ -116,9 +121,36 @@ function readOnly(res, sessionId, flag) {
     return true;
 }
 
+/**
+ * A session started in a new worktree and waiting for its setup step, so with
+ * nothing written yet (bridge/worktree-prep.js). Answered with what is known
+ * rather than a 404, so the window that started it can show the queued message
+ * and why it waits. `offset: 0`: the live tail picks the transcript up from its
+ * first line. Null for any session that is not held.
+ */
+function heldPayload(sessionId) {
+    const pre = worktreePrep.heldSummary(sessionId);
+    if (!pre) return null;
+    const held = pool.statuses()[sessionId] || null;
+    const rt = runtimeFields(held, null);
+    const f = flags.get(sessionId);
+    const first = held && held.queue && held.queue[0] && held.queue[0].text;
+    return {
+        summary: { ...pre, ...rt, ...f,
+            title: f.title || (first ? first.split('\n')[0].slice(0, 80) : 'New session'),
+            titleSource: f.title ? 'user' : 'none' },
+        events: [], offset: 0, ...rt,
+        turns: [], window: { start: 0, startTurn: 0 },
+        runner: held, suggestions: suggestions.forSession(sessionId), prefs: prefs.forCwd(pre.cwd),
+    };
+}
+
 function sendWindowed(res, url, sessionId) {
     const idx = index.turns(sessionId);
-    if (!idx) return send(res, 404, { error: 'session not found' });
+    if (!idx) {
+        const pre = heldPayload(sessionId);
+        return pre ? send(res, 200, pre) : send(res, 404, { error: 'session not found' });
+    }
     const k = Math.max(1, Math.floor(Number(url.searchParams.get('turns'))) || 1);
     const turns = idx.marks.filter(m => m.kind === 'turn');
     const startTurn = Math.max(0, turns.length - k);
@@ -137,6 +169,40 @@ function sendWindowed(res, url, sessionId) {
     });
 }
 
+/**
+ * The second half of Archive with worktree: remove the worktree the session was
+ * in, if the janitor judges it safe with this session left out of the "somebody
+ * is in it" test (bridge/worktrees.js). Its cleanup command runs first. A
+ * session still mid-turn, waiting on an answer or running background work is
+ * not on its way out, so that refuses as `live-session`.
+ *
+ * @returns {Promise<{path, removed, branchDeleted?, cleanup?, code?, reasons?, error?}>}
+ */
+async function removeArchivedWorktree(summary) {
+    const wt = summary.worktree && summary.worktree.path;
+    if (!wt) return { path: null, removed: false, code: 'not-a-worktree', error: 'this session is not in a worktree' };
+    const r = pool.get(summary.sessionId);
+    if (r && (r.state === 'busy' || r.state === 'starting' || r.hasBackground || r.pendingPermission
+        || r.queue.length)) {
+        return { path: wt, removed: false, code: 'not-safe', reasons: ['live-session'],
+            error: 'the session is still working' };
+    }
+    // An idle process has nothing to lose, and its directory is about to go.
+    if (r) pool._evict(summary.sessionId, r, 'archived');
+    try {
+        return await worktrees.removeWorktree(summary.projectCwd || wt, wt, {
+            sessions: index.list({ includeTest: true, limit: 100_000 }),
+            runners: pool.statuses(),
+            allow: (p) => cfg.withinRoots(p),
+            stopRuns: (p) => runs.stopWorkspace(p),
+            except: summary.sessionId,
+        });
+    } catch (err) {
+        return { path: wt, removed: false, code: err.code || 'failed', error: err.message,
+            reasons: err.reasons || [], ...(err.cleanup ? { cleanup: err.cleanup } : {}) };
+    }
+}
+
 async function handle(req, res, url, pathname, seg, who) {
     // /api/sessions/:id[/...]
     if (seg[1] === 'sessions' && seg[2]) {
@@ -149,7 +215,10 @@ async function handle(req, res, url, pathname, seg, who) {
 
         if (!tail && req.method === 'GET') {
             const data = index.read(sessionId);
-            if (!data) return send(res, 404, { error: 'session not found' });
+            if (!data) {
+                const pre = heldPayload(sessionId);
+                return pre ? send(res, 200, pre) : send(res, 404, { error: 'session not found' });
+            }
             const st = pool.statuses()[sessionId];
 
             // `?tail=N` sends only the last N events, and says how many it left
@@ -242,6 +311,7 @@ async function handle(req, res, url, pathname, seg, who) {
             if (later.forget(sessionId)) broadcast('later-changed', laterPayload());
             if (standing) standing.forget(sessionId);
             orchestration.forget(sessionId);
+            sessionNotes.forget(sessionId);
 
             // Two events: one for windows showing this conversation, which have
             // to leave it, and the ordinary list refresh for everybody else.
@@ -819,9 +889,20 @@ async function handle(req, res, url, pathname, seg, who) {
         }
 
         if (tail === 'flags' && req.method === 'POST') {
+            const body = await readJson(req);
+            // **Archive with worktree.** Removing a directory is the janitor's
+            // decision and never a remote caller's (`POST /api/worktrees/remove`),
+            // so asking for it here is refused remotely before anything is
+            // archived. Only alongside `archived: true`.
+            const wantRemove = body.removeWorktree === true;
+            if (wantRemove && who.remote) {
+                return send(res, 403, { error: 'worktrees can only be removed at the machine they live on', remote: true });
+            }
+            if (wantRemove && body.archived !== true) {
+                return send(res, 400, { error: 'removeWorktree goes with archived: true' });
+            }
             const summary = index.summary(sessionId);
             if (!summary) return send(res, 404, { error: 'session not found' });
-            const body = await readJson(req);
             const next = flags.set(sessionId, {
                 pinned: typeof body.pinned === 'boolean' ? body.pinned : undefined,
                 archived: typeof body.archived === 'boolean' ? body.archived : undefined,
@@ -830,6 +911,7 @@ async function handle(req, res, url, pathname, seg, who) {
                 title: (typeof body.title === 'string' || body.title === null) ? body.title : undefined,
             });
             const stopped = next.archived ? archiveStoppedRuns(summary) : 0;
+            const removed = wantRemove ? await removeArchivedWorktree(summary) : undefined;
             broadcast('sessions-changed', { at: Date.now() });
             // `title` is the name the session now shows, not the flag: with the
             // name cleared, that is whatever the transcript or schedule calls it,
@@ -842,6 +924,7 @@ async function handle(req, res, url, pathname, seg, who) {
                 archived: after.archived,
                 title: after.title, titleSource: after.titleSource,
                 runsStopped: stopped,
+                ...(removed !== undefined ? { worktree: removed } : {}),
             });
         }
 

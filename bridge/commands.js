@@ -949,5 +949,5 @@ module.exports = {
     load, prepare, expand, resolve, devbrowserTitle,
     raw, fileFor, saveDoc, saveText, clearCaches,
     validate, checkPlaceholders,
-    SCOPES, MAX_COMMANDS, MAX_FILE_BYTES, MAX_RUN_CHARS, MAX_ENV_KEYS, MAX_LABEL_CHARS,
+    SCOPES, ENV_KEY_RE, MAX_COMMANDS, MAX_FILE_BYTES, MAX_RUN_CHARS, MAX_ENV_KEYS, MAX_LABEL_CHARS,
 };

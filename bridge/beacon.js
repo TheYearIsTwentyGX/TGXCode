@@ -57,6 +57,7 @@ const { spawn, spawnSync } = require('child_process');
 
 const cfg = require('./config');
 const { deleteBoth } = require('./legacy-env');
+const { worktreeEnv } = require('./ports');
 
 // The harvester. Passed by absolute path because `--settings` is read by a
 // process whose cwd is the beacon directory, not ours.
@@ -197,6 +198,7 @@ class Beacon {
         delete env.CLAUDE_CODE_ENTRYPOINT;
         // Same reasoning as bridge/terminal.js — never hand a child the port.
         deleteBoth(env, 'PORT');
+        worktreeEnv(env, null);
 
         const proc = spawn('script', ['-qfec', boot, '/dev/null'], {
             cwd,

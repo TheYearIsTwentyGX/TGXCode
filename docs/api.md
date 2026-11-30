@@ -4622,7 +4622,8 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `send-failed` | `{sessionId, kind, message, unsent: [text]}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
 | `session-forked` | `{from, to}` — follow the new id |
 | `slash-commands` | `{cwd, at}` — that directory's slash commands changed; drop what you cached |
-| `run-changed` | `{runId, workspace, commandId, label, state, port, http, exit, stopped, at}` — a project command moved; state only, never output. `http` (bool) as in the run record; it can turn `true` in an event of its own, any time after the one that said `listening`, seconds or minutes later. `web` (bool) as in the run record |
+| `worktree-prep` | `{path: string, top: string\|null, prep: Prep}` — a worktree's prep moved: setup or cleanup started or ended, or a step was found unapproved (§*Worktrees that arrive ready*). Ungated, so **without `tail`** on either step (a terminal's output is local-only); read `GET /api/worktrees/prep` for it |
+| `run-changed` | `{runId, workspace, commandId, label, state, port, http, exit, stopped, timedOut, at}` — a project command (or a worktree's `.setup`/`.cleanup` step, `timedOut` true when its timeout stopped it) moved; state only, never output. `http` (bool) as in the run record; it can turn `true` in an event of its own, any time after the one that said `listening`, seconds or minutes later. `web` (bool) as in the run record |
 | `phone_install` | **the whole record** of one phone install (§*Phone installs*), so there is nothing to refetch — `{id, fileName, size, sha256, label, sessionId, createdAt, state, message, packageName, versionName, updatedAt, progress {bytes, total} or null, stalled boolean, attempts number}`. Sent on create and on every change: a status post (progress heartbeats at most once a second per record), a cancel, a retry, the stall release, and the 24h expiry — and once more, with `updatedAt` unchanged, when a claimed record turns `stalled` — so it can fire without anybody having done anything. Ungated, like `drafts-changed`: every open stream gets it, a phone's included, with no `POST /api/subscribe` flag. **The name is snake_case**, unlike every other event here; it is spelled exactly `phone_install`. There is no replay — a phone that connects later reads `GET /api/phone-installs` for anything still `pending` |
 | `commands-config` | `{at, scope, project, file}` — a project's `.tgxcode/` command file was written through `PUT /api/commands-config`. The fact of a change, never its content: these files carry `env` values the route classifies as local-only, and this channel reaches a paired phone. Re-read the file, and re-read `GET /api/commands` for any directory inside `project` — a renamed command's button does not change on its own. It does **not** fire for a hand edit; nothing watches these files, and the `409` on save is what catches that |
 
@@ -4731,9 +4732,9 @@ causes auto-denials.
 ### `POST /api/sessions`
 
 `{cwd, prompt, title?: string, model?, effort?, permissionMode?, test?, attachments?,
-fromDraft?, worktree?: {name: string, base?: string}, orchestrator?: boolean,
+fromDraft?, worktree?: {name: string, base?: string}, setup?: boolean, orchestrator?: boolean,
 runtime?: "claude" | "codex"}` →
-`{sessionId, status, test, orchestrator: boolean, worktree?: {path: string, branch: string}}`.
+`{sessionId, status, test, orchestrator: boolean, worktree?: {path: string, branch: string, prep: Prep}}`.
 
 **`runtime`** (string, default `"claude"`) is the CLI to run it on (§*`runtime` and
 `capabilities`*). An unknown one is `400 {error: "unknown runtime: …"}`. With
@@ -4834,6 +4835,14 @@ field in the request there is no `worktree` key in the response.
 - Once indexed, the session's summary in `GET /api/sessions` carries the usual
   `worktree {name, branch, path, originalCwd}` object for it, with `cwd` equal to
   `worktree.path` — the same shape an `EnterWorktree` session has.
+- **The worktree is prepared before the process starts** (§*Worktrees that arrive
+  ready*): `.worktreeinclude` files copied, a port block given, and the project's
+  setup step started. `worktree.prep` says what happened. **`setup`** (boolean,
+  optional) is `true` to run the declared setup command and approve it, `false` to
+  skip it (`prep.setup.state: "skipped"`); absent, it runs only if already approved.
+  Any other type is `400`. **While setup runs the first message is held** — the
+  answer still comes at once, `status.queue` holds the prompt, and
+  `GET /api/sessions/:id` answers with a `preparing` summary until it is sent.
 
 **`status` is a whole runner status object** — the `runner-status` payload, for the
 process that was just started — not a word describing the outcome. Same on
@@ -4892,7 +4901,9 @@ Otherwise the bridge fetches the branch from `origin` and checks it out at
 `<repo>/.claude/worktrees/pr-<N>` (then `pr-<N>-2`, …), on the branch's own name —
 never a `worktree-` branch of its own.
 
-`200`: `{sessionId, status, test, findings, worktree: {path, branch, created}}` —
+`200`: `{sessionId, status, test, findings, worktree: {path, branch, created, prep?}}` —
+`prep` (§*Worktrees that arrive ready*) only when `created`; setup runs only if already
+approved, and the fix's prompt waits for it —
 `findings` the number the prompt covers, `created` whether a worktree was made. The
 session is named `Fix #N: <finding title>` (or `Fix #N: 3 review findings`) through the
 same flag a rename uses, and carries `test` when asked. The same eventual consistency
@@ -7630,7 +7641,9 @@ such as `"Codex 30-day"`, and `runtimes`, which says whose they are — as in th
 
 All `POST`, all refused remotely, all with the orchestrator's id in the path:
 `spawn` `{prompt, title?, cwd?, worktree?: boolean|string, permissionMode?, model?,
-effort?, task?, runtime?: "claude"|"codex"}` → `{queued: false, sessionId, title, cwd, worktree}` or `{queued: true, id,
+effort?, task?, runtime?: "claude"|"codex"}` → `{queued: false, sessionId, title, cwd, worktree}` (`worktree` is
+`{path, branch, prep: {ports: {base, count}|null, copied: number, setup: string|null}}` or null — `setup` the
+step's `state`, run only if approved, the worker's first message waiting for it) or `{queued: true, id,
 position, running, maxRunning}`, either with **`runtime`** when the worker runs on Codex
 (left out, `runtime` is the orchestrator's own; a task's is the user's and wins; an
 unknown one is `400`), and either with **`model`, `effort`** (string or null — what
@@ -7684,7 +7697,7 @@ mode but `ask` only reads.
 | `POST /api/sessions/:id/restart` | `{force?}` | `{ok, restarted, status}` — replace the live process with a fresh `--resume`; see below |
 | `GET/DELETE /api/sessions/:id/queue[/:qid]` | | inspect, drop one, clear. Dropping one answers `{ok, removed, status}`, or `409` if the message has already been sent — including a `handed` one the running turn read first. Clearing answers `{ok, dropped[]}` with only what was actually dropped, so a handed message that lost that race stays out of the list |
 | `POST /api/sessions/:id/queue/reorder` | `{ids}` | |
-| `POST /api/sessions/:id/flags` | `{pinned?, archived?, test?, title?}` | `title` is a string to name the session or `null`/`""` to clear the name; it is trimmed, whitespace runs become one space, and it is cut to 200 characters. The name is the bridge's own and is never written to the transcript, so Claude Code's `/resume` does not see it. Answers `{ok, sessionId, pinned, archived, test, title, titleSource, runsStopped}` — `archived` is what the row now shows, which for a Codex thread archived by Codex can be `true` with no `archived` flag set (§*Codex archived threads*) — **`title` is the name the session now shows**, not the flag: after a clear it is the transcript's or schedule's title again. The name is set when `titleSource` is `"user"` |
+| `POST /api/sessions/:id/flags` | `{pinned?, archived?, test?, title?, removeWorktree?}` | `title` is a string to name the session or `null`/`""` to clear the name; it is trimmed, whitespace runs become one space, and it is cut to 200 characters. The name is the bridge's own and is never written to the transcript, so Claude Code's `/resume` does not see it. Answers `{ok, sessionId, pinned, archived, test, title, titleSource, runsStopped}` — `archived` is what the row now shows, which for a Codex thread archived by Codex can be `true` with no `archived` flag set (§*Codex archived threads*) — **`title` is the name the session now shows**, not the flag: after a clear it is the transcript's or schedule's title again. The name is set when `titleSource` is `"user"`. **`removeWorktree: true`** (only with `archived: true`; `400` otherwise) is *Archive with worktree*: after archiving, the worktree the session is in is removed if the janitor judges it safe with **this session left out** of the live-session test — an idle process of its own is shut down first, a busy one refuses as `live-session` — after the project's approved cleanup command. The answer then carries **`worktree`** `{path: string\|null, removed: boolean, branch?, branchDeleted?, branchKept?, cleanup?: Step, code?: string, reasons?: string[], error?: string}`, the shape and codes of a `POST /api/worktrees/remove` result (`not-a-worktree` for a session in none). The archive stands whatever the removal answer. **Refused to remote callers** with `403 {error, remote: true}` before anything is archived, even for an unknown id |
 | `GET /api/sessions/:id/suggestions` | | `{sessionId, suggestions}` — the decisions alone. `GET /api/suggestions?session=` is the offers *and* the decisions |
 | `POST /api/sessions/:id/suggestions/:toolUseId` | `{status, startedId?, via?, note?, ifOpen?}` | `status` of `started`, `completed`, `dismissed`, or absent to undo. `completed` keeps the earlier `startedId`/`via` when none is sent. `note` is a string capped at 500 characters. `ifOpen: true` turns the write into a claim: it gets `409 {error, status, startedId}` when a decision is already recorded |
 | `POST /api/suggestions/:sessionId/:toolUseId/start` | `{permissionMode?, cwd?, extra?, …}` | start a task as its own session and mark it started, in one call — see above |
@@ -8712,6 +8725,137 @@ Otherwise **200**, whatever git said:
   straight away.
 
 
+## Worktrees that arrive ready
+
+A worktree the bridge creates — `worktree` on `POST /api/sessions`, an orchestrator's
+`spawn`, a `POST /api/pr-review/fix` that has to check the branch out — is prepared
+before the session in it starts work, in three steps (`bridge/worktree-prep.js`).
+A worktree an agent made itself (`EnterWorktree`) is not: Claude Code applies
+`.worktreeinclude` to those, and their session's environment is fixed already.
+
+**1. `.worktreeinclude`.** The file at the repository root names gitignored local
+files to copy from the main checkout into the new worktree — Claude Code's file, with
+Claude Code's semantics: `.gitignore` syntax, and **only a path that both matches a
+pattern and is gitignored is copied**, so a tracked file never is. git does the
+matching (`ls-files --others --ignored --exclude-from` then `check-ignore`), so
+negation, `**` and directory patterns are exactly gitignore's. Nothing is
+overwritten (a destination that exists is skipped as `exists`); a symlink is copied as
+a link, never followed, and only when its target resolves inside the repository
+(`symlink-outside` otherwise); a copy that would land through a symlink in the new
+worktree is refused (`dest-escapes`); and an entry that would take the total past
+**20,000 files or 512 MiB** is skipped whole (`too-large`) — `node_modules` belongs in
+the setup step, not here.
+
+**2. A port block.** Ten consecutive ports, `base` a multiple of ten in
+**21000–22999**, free when given and never containing 45888, 45899–45918 or a port on
+the bridge's denylist whatever range is asked. Stable once given (a block is not
+re-probed — the worktree's own servers hold it), shared between bridges through
+`ports.json` (key `wtblock:<path>`), and released when the janitor removes the
+worktree or the directory is gone. Exported as
+**`TGXCODE_WORKTREE_PORT`** (string, the first port) and
+**`TGXCODE_WORKTREE_PORT_COUNT`** (string, `"10"`) to the setup and cleanup steps,
+to every project command run in the worktree, to its terminal panes and to its
+session's process — set from the block of the child's own directory only, and
+stripped when inherited from the bridge's environment. Never `TGXCODE_PORT`, which is
+the bridge's own and is stripped from every child as before.
+
+**3. The setup step.** Declared in **`.tgxcode/worktree.json`** — read from the new
+worktree, falling back to the main checkout's copy:
+
+```json
+{ "version": 1,
+  "setup":   { "run": "npm ci", "timeout": 600, "env": { "CI": "1" } },
+  "cleanup": { "run": "docker compose down", "timeout": 120 } }
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `version` | number | `1`; anything else is a problem and nothing runs |
+| `setup`, `cleanup` | object or absent | each optional |
+| `.run` | string | a bash command line, 1–2000 characters, no NUL; runs in the worktree root |
+| `.timeout` | integer seconds | setup 1–1800, default 300; cleanup 1–600, default 120 |
+| `.env` | object of string → string | at most 32 keys, names `^[A-Z_][A-Z0-9_]*$` |
+
+Setup also gets `TGXCODE_WORKTREE_SOURCE`, the main checkout's path. A step runs as a
+**run** (§*Project commands*) with `commandId` `".setup"` or `".cleanup"` (never a
+declared command's id) and label `Setup`/`Cleanup`, so its output is a run stream and
+a terminal tab in the worktree like any command's; past its `timeout` it is stopped
+(SIGHUP, then SIGKILL) and its run record says `timedOut: true`.
+
+**A step runs on its own only once approved here.** Approval is a SHA-256 of `{run,
+env, timeout}` per main checkout, kept in `STATE_DIR/worktree-approvals.json` (up to
+twenty texts per project and kind). A person approves by pressing **Run setup** (the
+`POST /api/worktrees/setup` route), by sending `setup: true` on `POST /api/sessions`,
+or, for cleanup, by removing with `approveCleanup: true` — all local-only. An entry
+never approved, or changed since (a `git pull` that edits the command), is
+`unapproved` and does not run. Orchestrator and PR-fix worktrees run setup only when
+it is already approved.
+
+**The session starts at once; its first message waits for setup.** The request that
+made the worktree answers as before, with `worktree.prep` (below). When setup is
+running, the session's first message sits in its runner's queue — visible in
+`runner-status.queue` and cancellable like any queued message — and is sent when
+setup ends, **whether it succeeded, failed or timed out**. A failure never blocks the
+session. While held:
+
+- `GET /api/sessions/:id` (and `?turns=`) answers `200` rather than `404`, with a
+  minimal `summary` — `{sessionId, title, titleSource, cwd, projectCwd, projectName,
+  gitBranch, worktree {name, branch, path, originalCwd}, pinned, archived, test,
+  userMessages: 0, runtime, capabilities, agent, preparing}` — and `events: []`,
+  `offset: 0`, `turns: []`, `runner`. **`preparing`** is `{path: string, command:
+  string, runId: string, startedAt: number}`; it is present only while held. Subscribe
+  from offset 0 and the real transcript arrives on the tail once the message is sent.
+  Between the release and `claude`'s first line there is the usual ~2 s 404 window.
+- When setup ends, a **`system` row** is added at the top of the conversation:
+  `{id: "worktree-setup:<runId>", kind: "system", subtype: "worktree_setup", isError:
+  boolean, ts, text}` — `text` is markdown saying how setup ended, with its last lines
+  on a failure. It is the bridge's own (a sidecar under `STATE_DIR/session-notes`),
+  laid into every read from offset 0 and never into a tail past it. A worktree that
+  declares setup nobody approved gets the same row (`isError: false`) saying it was
+  not run.
+
+**`prep`** — on `worktree` in the `POST /api/sessions` answer, on each
+`GET /api/worktrees` row, from `GET /api/worktrees/prep` and in the `worktree-prep`
+event — is:
+
+```
+{ ports:   {base: number, count: number} | null,
+  include: {declared: true, files, bytes, ms, at, copied: string[], skipped: [{path, reason, error?}]} | null,
+  setup:   Step | null,
+  cleanup: Step | null }
+Step = { state: "running" | "ok" | "failed" | "timeout" | "stopped" | "unapproved" | "skipped",
+         command: string, timeout?: number, exit?: number|null, signal?: string|null,
+         timedOut?: boolean, startedAt?: number, endedAt?: number, durationMs?: number,
+         runId?: string, tail?: string[], changed?: boolean, reason?: string, at?: number }
+```
+
+`copied` and `skipped` are capped at 200 entries; `reason` is one of `exists`,
+`symlink-outside`, `dest-escapes`, `too-large`, `not-a-file`, `error`. `tail` is the
+step's last 40 lines, escapes stripped, **left out for a remote caller** (it is a
+terminal's output). On the `POST /api/sessions` answer `include` and `setup` are as
+above and `ports` is `{base, count}`. The record lives in the worktree's git admin
+directory (`.git/worktrees/<name>/tgxcode-prep.json`), so it goes with the worktree.
+
+### `GET /api/worktrees/prep?cwd=<dir>`
+
+`{top: string, path: string|null, prep: Prep|null, config: Config}` for the worktree
+`cwd` is in — `path` and `prep` null for the main checkout. Cheap (no `gh`), for the
+new-session dialog and a held session. **`config`** is what the project declares:
+`{file: string|null, setup: {run, timeout, env: string[], approved: boolean, changed:
+boolean}|null, cleanup: (same)|null, problem: string|null}` — `env` is the variable
+**names** only; `changed` means other text was approved here but not this one. Readable
+remotely, without `tail`. `400` for a bad `cwd`.
+
+### `POST /api/worktrees/setup`
+
+`{cwd: string, path: string}` — run (and approve) setup in the worktree `path` of the
+repository `cwd` is in, allocating a port block if it has none. `200 {run: RunRecord,
+prep}`; `400 {error, code: "not-a-worktree"}` for the main checkout or a path that is
+not one of its worktrees; `404 {error, state: "none"}` when nothing is declared;
+`409 {error, state: "running"}` while setup is already running there (or too many runs
+are live). **Refused to remote callers:** `403 {error, remote: true}`.
+
+
 ## The worktree janitor
 
 Every git worktree of one project, what is in each, and removal of the ones nothing
@@ -8725,10 +8869,14 @@ header. In brief, a worktree is **safe** when all of these hold:
 - its PR is merged or closed
 - no session is in it
 
-### `GET /api/worktrees?cwd=<dir>[&refresh=1]`
+### `GET /api/worktrees?cwd=<dir>[&refresh=1][&except=<sessionId>]`
 
 `cwd` can be any directory in the repository, including a worktree. The answer is
-always about the **main** checkout's worktrees.
+always about the **main** checkout's worktrees. Each row also has **`prep`** (`Prep`,
+§*Worktrees that arrive ready*; `null` for the main checkout and a missing directory),
+and the answer a top-level **`config`** (the `GET /api/worktrees/prep` shape, for the
+main checkout's `.tgxcode/worktree.json`). **`except`** leaves that one session out of
+the `live-session` test — what Archive with worktree asks before offering removal.
 
 ```json
 { "top": "/home/me/proj", "repo": "owner/name", "prError": null,
@@ -8781,8 +8929,14 @@ always about the **main** checkout's worktrees.
 
 ### `POST /api/worktrees/remove`
 
-Body `{cwd: string, paths: string[]}`. Both a single removal and "remove all safe" go
-through this route. `paths` holds 1–100 worktree paths of the repository `cwd`
+Body `{cwd: string, paths: string[], approveCleanup?: boolean}`. Both a single removal
+and "remove all safe" go through this route. A safe worktree's live runs are stopped,
+then the project's **cleanup** command runs in it if one is declared and approved
+(`approveCleanup: true` approves it first — send it only after showing the command);
+a cleanup that fails, times out or is stopped keeps the worktree (`code:
+"cleanup-failed"`, with `cleanup`). An unapproved one is not run and does not stop the
+removal (`cleanup.state: "unapproved"`). A removed worktree's **port block is
+released**. `paths` holds 1–100 worktree paths of the repository `cwd`
 belongs to.
 
 **Each path is judged again when the request arrives,** against a fresh survey. A
@@ -8795,7 +8949,8 @@ worktree that passes is then:
   and that PR's head is still the branch tip. Otherwise the branch is kept.
 
 `200 { results: [ {path, removed: bool, branch?: string|null, branchDeleted: bool,
-branchKept: bool, error?: string, code?: string, reasons?: string[]} ] }`, with one
+branchKept: bool, cleanup?: Step, error?: string, code?: string, reasons?: string[]} ] }`,
+`cleanup` present when a cleanup command was declared, with one
 result per path, in order. A path that was not removed has a `code`:
 
 | `code` | Meaning |
@@ -8804,6 +8959,7 @@ result per path, in order. A path that was not removed has a `code`:
 | `not-a-worktree` | The path is not a worktree of this repository. |
 | `outside-roots` | The path is outside the allowed roots. |
 | `git-failed` | git refused. `error` is git's line. |
+| `cleanup-failed` | The cleanup command failed, timed out or was stopped; `cleanup` says how. The worktree is kept. |
 
 Other answers:
 - `400 {error}` when `cwd` is bad, or `paths` is empty, over 100, or not all
@@ -8842,7 +8998,10 @@ than the file asks for is how a typo goes unnoticed for a week.
 
 A run record is `{id, workspace, commandId, label, command, cwd, port, http,
 web, devbrowser, state, pid, startedAt, listeningAt, exitedAt, exit, stopped,
-terminalId}` with `state ∈ starting | listening | running | stopping | exited`.
+timedOut, terminalId}` with `state ∈ starting | listening | running | stopping | exited`.
+`timedOut` (bool) is only ever true for a worktree's setup or cleanup step, whose
+`commandId` is `".setup"`/`".cleanup"` — a run `GET /api/commands` never lists, so a
+client drawing buttons by command id should leave it out of them.
 `http` (**bool**) is whether the port answers HTTP, so whether a browser preview
 can show it. It is probed from the moment the run reaches `listening` until the
 first answer, each try waiting up to 10 s. Tries come every second for the first 30 s,

@@ -139,7 +139,7 @@ import { digestOnResolved, digestOnRunner, wireDigest } from './digest.js';
 import { adoptAttachments, dragHasFiles, wireAttachments } from './composer/attachments.js';
 import { applyLater, closeLater, loadLater, wireLater } from './composer/later.js';
 import { updateMentionMenu } from './composer/mentions.js';
-import { applyQueue, wireQueue } from './composer/queue.js';
+import { applyQueue, renderQueue, wireQueue } from './composer/queue.js';
 import { cancelBranch } from './composer/branch.js';
 import {
     autoGrow, clearPendingSend, enableSend, enterSends, grow, handleSendFailure,
@@ -155,7 +155,7 @@ import {
 import { showNewMenu, wireNewMenu } from './new-session/recent.js';
 import { openPublish, wirePublish } from './github/publish.js';
 import { wireClone } from './github/clone.js';
-import { openWorktrees, wireWorktrees } from './worktrees.js';
+import { applyWorktreePrep, openWorktrees, wireWorktrees } from './worktrees.js';
 import {
     drSave, drToOrchestrator, drToSchedule, paintGateFields, schedSave, startNew, whenBuild,
 } from './new-session/trigger.js';
@@ -746,9 +746,43 @@ export async function setFlags(summary, change) {
             renderHeaderActions();
         }
         renderRail();
+        if (change.archived === true) offerWorktreeRemoval(summary);
     } catch (err) {
         toast(`Could not update the session: ${err.message}`, 'error');
     }
+}
+
+/**
+ * Archive with worktree. A session just archived in a worktree that the janitor
+ * would remove once this session is left out of its "somebody is in it" test —
+ * clean, pushed, PR merged or closed, nobody else in it — is offered the removal
+ * as one more click. Nothing is removed by archiving alone, and the bridge
+ * decides again when the button is pressed (bridge/routes/session.js), running
+ * the project's cleanup command first. Never offered remotely: the route refuses.
+ */
+async function offerWorktreeRemoval(summary) {
+    const wt = summary.worktree && summary.worktree.path;
+    if (!wt || state.remote) return;
+    let row = null;
+    try {
+        const data = await get(`/api/worktrees?cwd=${encodeURIComponent(wt)}`
+            + `&except=${encodeURIComponent(summary.sessionId)}`);
+        row = (data.worktrees || []).find(w => w.path === wt) || null;
+    } catch { return; }
+    if (!row || !row.safe) return;
+    toast(`Archived. Its worktree ${row.name} is merged and clean.`, 'ok', { action: {
+        label: 'Remove worktree',
+        onClick: async () => {
+            try {
+                const r = await post(`/api/sessions/${summary.sessionId}/flags`, { archived: true, removeWorktree: true });
+                const w = r.worktree || {};
+                if (w.removed) toast(`Removed ${row.name}${w.branchDeleted ? ' and its branch' : ''}.`, 'ok');
+                else toast(`${row.name} was not removed: ${w.error || 'not safe any more'}`, 'warn');
+            } catch (err) {
+                toast(`Could not remove ${row.name}: ${err.message}`, 'error');
+            }
+        },
+    } });
 }
 
 // ── rename ───────────────────────────────────────────────────────────────
@@ -3286,6 +3320,15 @@ function connect() {
     // A declared command started, took its port, or ended — possibly in another
     // window. State only; the output has its own stream.
     es.addEventListener('run-changed', (e) => applyRunChange(JSON.parse(e.data)));
+
+    // A worktree's setup started or ended. The janitor's open row moves, and a
+    // session whose first message is waiting for it says so in its queue.
+    es.addEventListener('worktree-prep', (e) => {
+        const p = JSON.parse(e.data);
+        state.wtPrep.set(p.path, p.prep);
+        applyWorktreePrep(p);
+        renderQueue(state.runner);
+    });
 
     // The bridge filed a row. Kept up to date rather than re-fetched, so a
     // history left open in a second window stays live.

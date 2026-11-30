@@ -198,6 +198,7 @@ export const state = {
     pendingDelete: null,    // the session the confirm dialog is asking about
     busyTimer: null,        // ticks the elapsed-time readout while a turn runs
     queue: [],              // the current session's waiting messages, from the bridge
+    wtPrep: new Map(),      // worktree path -> its prep, from `worktree-prep` events (bridge/worktree-prep.js)
     queueDrag: null,        // {id, order} while a chip is dragged — order is where the pointer has it
     queueOpen: new Set(),   // ids of chips expanded to their full text
     // Messages waiting on a clock — every session's, not just this one's, because

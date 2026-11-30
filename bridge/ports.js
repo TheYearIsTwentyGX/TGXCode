@@ -51,6 +51,7 @@ const path = require('path');
 
 const { PORT_DENYLIST, STATE_DIR } = require('./config');
 const { isListening, heldPorts } = require('./devservers');
+const { deleteBoth } = require('./legacy-env');
 
 // Long enough for `bash -i` to read a slow .bashrc and for npm to get as far as
 // binding, short enough that a run which died on the way up does not sit on a
@@ -281,23 +282,27 @@ function saveMemory() {
     if (saveTimer) return;
     saveTimer = setTimeout(() => {
         saveTimer = null;
-        try {
-            const merged = readMemoryFile();
-            for (const [key, port] of loadMemory()) merged.set(key, port);
-            for (const key of forgotten) merged.delete(key);
-            forgotten.clear();
-            fs.mkdirSync(STATE_DIR, { recursive: true });
-            const tmp = MEMORY_FILE + '.tmp';
-            fs.writeFileSync(tmp, JSON.stringify({
-                version: MEMORY_VERSION,
-                ports: Object.fromEntries(merged),
-            }, null, 2));
-            fs.renameSync(tmp, MEMORY_FILE);
-        } catch (err) {
-            console.error(`[tgxcode] could not save ports: ${err.message}`);
-        }
+        writeMemory();
     }, 400);
     saveTimer.unref();
+}
+
+function writeMemory() {
+    try {
+        const merged = readMemoryFile();
+        for (const [key, port] of loadMemory()) merged.set(key, port);
+        for (const key of forgotten) merged.delete(key);
+        forgotten.clear();
+        fs.mkdirSync(STATE_DIR, { recursive: true });
+        const tmp = MEMORY_FILE + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify({
+            version: MEMORY_VERSION,
+            ports: Object.fromEntries(merged),
+        }, null, 2));
+        fs.renameSync(tmp, MEMORY_FILE);
+    } catch (err) {
+        console.error(`[tgxcode] could not save ports: ${err.message}`);
+    }
 }
 
 /** The port this key had last time, or null. */
@@ -337,7 +342,157 @@ function claims() {
     return disk;
 }
 
+// ---------------------------------------------------------------------------
+// A block of ports for a worktree
+// ---------------------------------------------------------------------------
+//
+// A worktree made by this app gets ten consecutive ports of its own, handed to
+// its setup command, its project commands, its terminals and its session as
+// TGXCODE_WORKTREE_PORT (the first) and TGXCODE_WORKTREE_PORT_COUNT. Two
+// worktrees of one project can then each run the dev server, a database and a
+// test server without either finding the other's ports taken — the thing
+// Conductor's CONDUCTOR_PORT block is for.
+//
+// What it decided:
+//
+//   * **21000–22999, ten at a time, aligned.** Below Linux's ephemeral range
+//     (32768+), where an outgoing connection can take a port for a few seconds
+//     and make a block look free when it is not, and well clear of the ports
+//     dev servers default to. Aligned so a block reads as one number in a chip.
+//   * **Never this app's own ports, whatever range is asked for.** 45888 is the
+//     everyday bridge and 45899–45918 the development ones. RESERVED is checked
+//     in allocateBlock() itself, not left to the default range, because the
+//     lesson of TGXCODE_PORT is that "nobody would pass that" is how the user's
+//     port got bound. The denylist (databases, the bridge's own port) too.
+//   * **Remembered in ports.json as an ordinary key,** `wtblock:<path>` -> the
+//     first port. The file is shared with the other bridge and an older one
+//     keeps every key it does not understand, and directoryOf() already reads
+//     the path out of it — so prune() releases a block whose worktree is gone,
+//     in this bridge or an old one, without knowing what a block is.
+//   * **Stable once given.** A block is not re-probed when it is looked up: the
+//     worktree's own dev server is exactly what will be holding it.
+//   * **Never TGXCODE_PORT.** That name is the bridge's own, and a child that
+//     inherited it once bound the user's port. workTreeEnv() strips any
+//     TGXCODE_WORKTREE_PORT a child would inherit from this process for the same
+//     reason, and sets it only from the block of the child's own directory.
+
+const BLOCK_KEY = 'wtblock:';
+const BLOCK_SIZE = 10;
+const BLOCK_RANGE = [21000, 22999];
+/** This app's own ports. No block may contain one, whatever range is asked. */
+const RESERVED = new Set([45888]);
+for (let p = 45899; p <= 45918; p++) RESERVED.add(p);
+
+const blockKeyOf = (dir) => `${BLOCK_KEY}${path.resolve(dir)}`;
+
+/** Every block on record, from both bridges: `[{dir, base, count}]`. */
+function blocks() {
+    const out = [];
+    for (const [key, base] of claims()) {
+        if (!key.startsWith(BLOCK_KEY)) continue;
+        out.push({ dir: key.slice(BLOCK_KEY.length), base, count: BLOCK_SIZE });
+    }
+    return out;
+}
+
+/** Every port inside a block, for a caller building an avoid set. */
+function blockPorts() {
+    const out = new Set();
+    for (const b of blocks()) for (let i = 0; i < b.count; i++) out.add(b.base + i);
+    return out;
+}
+
+/**
+ * The block of the worktree `dir` is in, or null. Never allocates. Longest
+ * match wins, so a worktree nested under the main checkout's directory is its
+ * own and not the checkout's.
+ */
+function blockFor(dir) {
+    if (!dir) return null;
+    const want = path.resolve(String(dir));
+    let best = null;
+    for (const b of blocks()) {
+        if (want !== b.dir && !want.startsWith(b.dir + path.sep)) continue;
+        if (!best || b.dir.length > best.dir.length) best = b;
+    }
+    return best;
+}
+
+/**
+ * Give the worktree at `dir` a block, or return the one it has.
+ *
+ * `lo`/`hi`/`size` are for tests. A block is taken only when every port in it
+ * is allowed, unclaimed — not in somebody's remembered port, not in another
+ * block — and free by isFree() right now.
+ *
+ * @returns {Promise<{dir, base, count}|null>} null if the range is exhausted
+ */
+async function allocateBlock(dir, { lo = BLOCK_RANGE[0], hi = BLOCK_RANGE[1], size = BLOCK_SIZE,
+    denylist = PORT_DENYLIST } = {}) {
+    const key = blockKeyOf(dir);
+    const had = rememberedPort(key);
+    if (had != null) return { dir: path.resolve(dir), base: had, count: BLOCK_SIZE };
+
+    const claimed = new Set(blockPorts());
+    for (const [k, port] of claims()) if (!k.startsWith(BLOCK_KEY)) claimed.add(port);
+    const held = await heldPorts();
+    const start = Math.ceil(lo / size) * size;
+    for (let base = start; base + size - 1 <= hi; base += size) {
+        let ok = true;
+        for (let p = base; p < base + size && ok; p++) {
+            if (RESERVED.has(p) || (denylist && denylist.has(p)) || claimed.has(p)) ok = false;
+        }
+        if (!ok) continue;
+        for (let p = base; p < base + size && ok; p++) {
+            if (reservedNow(p, Date.now()) || !(await isFree(p, held))) ok = false;
+        }
+        if (!ok) continue;
+        remember(key, base);
+        flushMemory();
+        return { dir: path.resolve(dir), base, count: size };
+    }
+    return null;
+}
+
+/** Give a worktree's block back — its worktree has been removed. */
+function releaseBlock(dir) {
+    if (!dir) return;
+    forgetKey(blockKeyOf(dir));
+    flushMemory();
+}
+
+/**
+ * Put the worktree port variables on a child's environment, from the block of
+ * the directory it runs in — and take away any it inherited from this process.
+ * Called wherever TGXCODE_PORT is stripped, after that.
+ */
+function worktreeEnv(env, cwd = null) {
+    deleteBoth(env, 'WORKTREE_PORT');
+    deleteBoth(env, 'WORKTREE_PORT_COUNT');
+    let b = null;
+    try { b = cwd ? blockFor(cwd) : null; } catch { b = null; }
+    if (b) {
+        env.TGXCODE_WORKTREE_PORT = String(b.base);
+        env.TGXCODE_WORKTREE_PORT_COUNT = String(b.count);
+    }
+    return env;
+}
+
+/**
+ * Write the memory now rather than in 400 ms. A block is the one claim another
+ * bridge must see at once: two worktrees made a second apart, one from each
+ * instance, would otherwise be handed the same block.
+ */
+function flushMemory() {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    writeMemory();
+}
+
 module.exports = {
     isFree, bindable, allocate, observe, release, reserved, RESERVE_MS,
     rememberedPort, remember, forgetKey, claims, MEMORY_FILE,
+    allocateBlock, releaseBlock, blockFor, blocks, blockPorts, worktreeEnv,
+    BLOCK_SIZE, BLOCK_RANGE, RESERVED,
 };

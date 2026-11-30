@@ -444,7 +444,7 @@ class Runner extends EventEmitter {
                 cwd: this.cwd,
                 stdio: ['pipe', 'pipe', 'pipe'],
                 env: this.adapter.env({ browser: this.agentBrowser(this.cwd),
-                    sudo: this.sudoAccess(this.sessionId) }),
+                    sudo: this.sudoAccess(this.sessionId), cwd: this.cwd }),
                 // Its own process group, so a Ctrl-C aimed at the bridge is not
                 // also delivered to a turn in flight; it gets to shut down on
                 // stdin EOF instead of being interrupted mid-write.
