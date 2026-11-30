@@ -72,7 +72,10 @@ fold of the rail rather than burying the conversation you wanted.
 
 **A phone, when you are not at the desk.** A native Android client speaks the
 same API. It can watch, send, and answer permissions and plans; it deliberately
-cannot open a terminal, stop the bridge, or run anything unsandboxed.
+cannot open a terminal, stop the bridge, or run anything unsandboxed. **Push**, over
+an ntfy topic or UnifiedPush with no Firebase, tells it (or any phone running ntfy)
+when something is waiting, and an ask then waits ten minutes for you rather than
+being denied because no window was open.
 
 The full tour — every pane, every setting, and the reasoning behind the ones that
 are not obvious — is in **[`docs/manual.md`](docs/manual.md)**.
@@ -425,6 +428,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/bridge.js` | The process itself: health, shutdown, restart, the installed Claude Code and updating it, `/api/pairing` |
 | `bridge/routes/settings.js` | `/api/prefs`, `/api/keymap`, `/api/spinner/groups`, Claude Code's own settings, both CLIs' memory files, and Codex's settings and hooks |
 | `bridge/routes/notifications.js` | The notification history, marking it read, clearing it |
+| `bridge/routes/push.js` | `/api/push*`: the push endpoints (list, register, remove, test); narrower for a remote caller |
 | `bridge/routes/digest.js` | `GET /api/digest` — gathers the inputs for bridge/digest.js |
 | `bridge/routes/sessions.js` | Sessions as a collection: listing, `addressable`, starting one, `/api/slash-commands`, `/api/file-search`. Asked before `session.js`, which is load-bearing |
 | `bridge/routes/suggestions.js` | Suggested follow-ups across every session, and taking one up |
@@ -516,6 +520,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/wispr.js` | Presses a Wispr Flow transform's chord on the Windows desktop through PowerShell's SendInput, and the chord grammar `wispr.transforms` is written in |
 | `bridge/platform.js` | Whether there is a Windows on the other side of this bridge, and the env var that lets a test pretend otherwise |
 | `bridge/notifications.js` | The notification log, what is worth raising, and what you have already read |
+| `bridge/push.js` | Push to a phone: ntfy and UnifiedPush endpoints, what a push says at each content level, RFC 8291 encryption, quiet backoff, the private-address guard, and how long an unattended ask is held (`holdMs`) |
 | `bridge/digest.js` | "While you were away": what happened since a time the client names, assembled from stores the bridge already keeps (pure) |
 | `bridge/flags.js` | Pinned, archived and test state |
 | `bridge/brief.js` | The agent brief: the short pre-prompt every session is given, the sections `tgxcode_guide` reads, the `{{#if}}` syntax, and gating both on the session's settings, project and role |
@@ -649,6 +654,7 @@ Two rules worth knowing before you send a patch:
 | `web/settings/toolbar.js` | The top bar's layout and More menu, and the Toolbar group that edits them (a component that holds a drag's order until its save is over). `fitBar()` fits the bar to the window: labels go first, then buttons move into More from the end, and back when there is room |
 | `web/settings/shortcuts.js` | The Shortcuts group, and the key hints in every title that names a binding |
 | `web/settings/notifications.js` | The Notifications group — this browser's switches for `web/notifications.js`, as a component (no longer markup in index.html) |
+| `web/settings/push.js` | The Push group — endpoints with their health, Test and Remove, an Add row, and the `push` settings (content level, kinds, the hold) |
 | `web/settings/fold.js` | Folding the long rows — permission lists, hooks, plugins, verb groups, shortcuts. Shut once a list is long, open while short; an explicit choice is kept per browser in localStorage |
 | `web/transcript/` | The open conversation, kept imperative on purpose: rows are append-only, streamed from SSE, with scroll, width and find marks managed by hand. Like `settings/`, every module here evaluates before app.js's body, so none may read an imported binding at top level |
 | `web/transcript/conversation.js` | Opening a session, its header, and appending events to the log through a view — `SESSION_VIEW` or `AGENT_VIEW` — so the main log and the subagent pane share one renderer; folding runs of tool calls |

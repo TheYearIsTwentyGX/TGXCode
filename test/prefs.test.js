@@ -464,7 +464,7 @@ ok('an order saves resolved, refuses a bad entry, and is user-only');
 // each key cannot rely on that.
 assert.deepStrictEqual([...USER_ONLY].sort(),
     ['agentBrowser', 'devbrowser', 'digest', 'keyboard', 'orchestrator', 'power', 'preview', 'projects',
-        'quota', 'secrets', 'standing', 'startup', 'sudo', 'toolbar', 'wispr']);
+        'push', 'quota', 'secrets', 'standing', 'startup', 'sudo', 'toolbar', 'wispr']);
 
 clear();
 write(userFile, { version: VERSION });

@@ -87,6 +87,10 @@ let tooManyCreates = null;
 // task going back to being a draft. Optional so the tests can leave them out.
 let drafts = null;
 let draftsChanged = () => {};
+// Told of each decision a brief asks for that it did not ask for before —
+// `(orchId, decisions)`. The server points it at bridge/push.js, so a question
+// put to you reaches the phone; nothing else listens.
+let onNewDecisions = () => {};
 
 const NUDGE_DEBOUNCE_MS = 2000;
 const nudgeTimers = new Map();
@@ -102,6 +106,7 @@ function init(deps) {
     ({ store, pool, index, flags, prefs, usage, normalizeMode, sessionCwd, tooManyCreates } = deps);
     drafts = deps.drafts || null;
     draftsChanged = deps.draftsChanged || (() => {});
+    onNewDecisions = deps.onNewDecisions || (() => {});
     codexQuota = deps.codexQuota || null;
     if (Number.isFinite(deps.resumeGraceMs)) resumeGraceMs = deps.resumeGraceMs;
     pool.roleOf = roleOf;
@@ -1734,9 +1739,18 @@ function list({ includeTest = cfg.IS_DEV } = {}) {
 }
 
 function setSummary(orchId, text, fields) {
+    const had = store.get(orchId);
+    const before = new Set(((had && had.summary && had.summary.decisions) || []).map(d => d.id));
     if (!store.setSummary(orchId, text, fields)) throw refuse(404, 'that session is not an orchestrator');
     emit(orchId);
-    return store.get(orchId).summary;
+    const summary = store.get(orchId).summary;
+    // Only the new ones: a brief is rewritten on every report, and a question
+    // that was already standing was already announced.
+    const fresh = ((summary && summary.decisions) || []).filter(d => !before.has(d.id) && !d.answer);
+    if (fresh.length) {
+        try { onNewDecisions(orchId, fresh); } catch { /* a listener's problem, not the brief's */ }
+    }
+    return summary;
 }
 
 /** The user answered one of the brief's decisions — recorded, not delivered. */

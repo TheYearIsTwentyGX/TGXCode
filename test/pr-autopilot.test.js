@@ -91,6 +91,7 @@ const index = {
 };
 const pool = { statuses: () => ({}), get: () => null };
 const notes = [];
+const woken = [];   // what the push hook (onWake) was told
 let later;
 
 function world({ isDev = false, onDev = false } = {}) {
@@ -99,8 +100,10 @@ function world({ isDev = false, onDev = false } = {}) {
     later = new Later();
     wakes.init({ later, pool, index, prefs: null, usage: null, orchestrators: null, sessionCwd: s => s.cwd });
     ap.reset();
-    ap.init({ index, pool, later, isDev, onDev, notify: n => notes.push(n), store: new ap.AutopilotStore() });
+    ap.init({ index, pool, later, isDev, onDev, notify: n => notes.push(n), onWake: w => woken.push(w),
+        store: new ap.AutopilotStore() });
     notes.length = 0;
+    woken.length = 0;
     clearLog();
 }
 
@@ -180,6 +183,9 @@ async function main() {
     assert.strictEqual(rows[0].permissionMode, 'acceptEdits', 'the session’s own mode');
     assert.strictEqual(entry().attempts, 1);
     assert.deepStrictEqual(entry().lastWake.reasons, ['checks-failed']);
+    assert.strictEqual(woken.length, 1, 'the push hook hears of the wake once');
+    assert.deepStrictEqual([woken[0].sessionId, woken[0].laterId, woken[0].reasons],
+        ['s1', rows[0].id, ['checks-failed']], 'with the autopilot-wake payload');
     ok('checks failing wakes the owner with names, a capped log tail and the frame');
 
     // ── dedupe ────────────────────────────────────────────────────────────────
