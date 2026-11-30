@@ -131,6 +131,8 @@ Every suggest_session call, from any session, becomes a task on the user's Tasks
 
 To take one up, start_task as "session" (a session of its own, plan mode by default) or as "subagent" (claims it and hands you its prompt for your Agent tool). Either way it is marked started, so nobody else takes it; one that is not open is refused, and you should not work around that.
 
+Tasks can wait on each other. File them one at a time with blockedBy naming the refs earlier replies printed, and put what "done" means in acceptance. find_tasks with ready: true is the queue: open tasks whose blockers are all completed (a dismissed or missing blocker still blocks). start_task refuses a waiting task by name; force: true only if the user said so. A started task's acceptance criteria arrive under its prompt as a checklist: satisfy each before marking it completed.
+
 When the work exists, set_task_status "completed" with a note saying where (a PR URL is best), or "dismissed" with the reason. Starting a task is not completing it.`,
     },
     {

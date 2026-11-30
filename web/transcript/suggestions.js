@@ -27,6 +27,7 @@ import { state } from '../state.js';
 import { openNew } from '../new-session/dialog.js';
 import { openSession, openSessionSoon } from './conversation.js';
 import { slidePane, syncPaneInsets } from './layout.js';
+import { orchPageTick } from '../orchestrator-page.js';
 
 // ── suggested follow-ups ─────────────────────────────────────────────────
 //
@@ -54,6 +55,8 @@ import { slidePane, syncPaneInsets } from './layout.js';
 
 /** The whole aside, rebuilt from state.tasks. Cheap: there are never many. */
 export function renderTasks() {
+    // The orchestrator page draws the same list as its Task queue.
+    orchPageTick();
     // In the order they were raised, oldest first, which is how the aside has
     // always read. Sorted rather than left to insertion order: the panel's rows
     // now come from /api/suggestions, which answers newest-first because that is
@@ -117,18 +120,21 @@ function taskCard(ev) {
     // — but a task pointed at a *different* checkout is worth knowing about
     // before you start it.
     const elsewhere = ev.cwd && ev.cwd !== (state.current && state.current.cwd);
+    const waiting = acted ? [] : waitingOn(ev);
     return html`<details key=${ev.id} class="task"
         data-status=${acted ? acted.status : 'open'} data-task=${ev.id} open=${open}
+        data-blocked=${waiting.length ? 'true' : null}
         onToggle=${(e) => state.taskOpen.set(ev.id, e.currentTarget.open)}>
         <summary><span class="caret">▶</span><span class="task-name">${
             ev.title || firstLine(ev.prompt)}</span><button class="task-open" type="button"
             title="Read this at full width" aria-label="Read this at full width"
             onClick=${(e) => { e.preventDefault(); e.stopPropagation(); openTaskDialog(ev); }}
-            >⤢</button></summary>
+            >⤢</button>${waiting.length ? waitingLine(ev, waiting, 'task-wait') : null}</summary>
         <div class="task-body">
             ${ev.why ? html`<div class="task-why">${ev.why}</div>` : null}
             <div class="task-prompt prose"
                 dangerouslySetInnerHTML=${{ __html: renderMarkdown(ev.prompt) }}></div>
+            ${acceptanceList(ev)}
             ${elsewhere ? html`<div class="task-cwd">${ev.cwd}</div>` : null}
             ${taskActions(ev)}
         </div>
@@ -179,11 +185,17 @@ function taskActions(ev) {
         </div>`;
     }
     const starting = state.taskStarting.has(ev.id);
+    // Waiting on unfinished work: still startable, because you are the one who
+    // can decide the order does not matter, but the button says what it is
+    // doing and stops being the bright one.
+    const blocked = waitingOn(ev).length > 0;
     return html`<div class="task-btns">
-        <button class="more-btn primary" type="button" disabled=${starting}
-            onClick=${() => startSuggestion(ev)}>${starting ? 'Starting…' : 'Start'}</button>
+        <button class=${blocked ? 'more-btn' : 'more-btn primary'} type="button" disabled=${starting}
+            title=${blocked ? 'Start it before what it waits on is done' : null}
+            onClick=${() => startSuggestion(ev, { force: blocked })}>${
+            starting ? 'Starting…' : (blocked ? 'Start anyway' : 'Start')}</button>
         <button class="more-btn" type="button"
-            onClick=${() => { closeTaskDialog(); openNew({ cwd: ev.cwd || '', prompt: ev.prompt }); }}
+            onClick=${() => { closeTaskDialog(); openNew({ cwd: ev.cwd || '', prompt: withAcceptance(ev) }); }}
             >Edit first</button>
         <button class="more-btn" type="button"
             onClick=${() => actOnSuggestion(ev, 'dismissed')}>Dismiss</button>
@@ -225,6 +237,10 @@ export function openTaskDialog(ev) {
 /** Rebuild just the buttons, for a decision taken while the dialog is open. */
 function paintTaskDialogActions(ev) {
     render(taskActions(ev), dom.taskDlgActs);
+    const acted = state.suggestions.get(ev.id) || null;
+    const waiting = acted ? [] : waitingOn(ev);
+    render(html`${waiting.length ? waitingLine(ev, waiting, 'task-dlg-wait') : null}${
+        acceptanceList(ev)}`, dom.taskDlgDeps);
 }
 
 export function closeTaskDialog() {
@@ -246,7 +262,7 @@ export function closeTaskDialog() {
  * thing the new session should do is say what it intends. It is also what the
  * Start dialog defaults to.
  */
-export async function startSuggestion(ev) {
+export async function startSuggestion(ev, { force = false } = {}) {
     const sessionId = taskSessionId(ev);
     if (!sessionId || state.taskStarting.has(ev.id)) return;
     // Held in state rather than written to the button, which Preact owns: the
@@ -262,6 +278,10 @@ export async function startSuggestion(ev) {
             // Only used when the bridge has not indexed the task yet.
             prompt: ev.prompt,
             permissionMode: 'plan',
+            acceptance: ev.acceptance || [],
+            // Only from Start anyway: the bridge refuses a task that waits on
+            // unfinished work otherwise, naming it.
+            force,
             // A task raised inside a test session is scratch work too. The
             // bridge knows that from the source session's flag; this covers a
             // suggestion event read off a tail before the index has the flag.
@@ -331,6 +351,77 @@ export async function actOnSuggestion(ev, status, startedId = null) {
         if (state.taskDialog === ev.id) paintTaskDialogActions(ev);
         toast(`Could not save that: ${err.message}`, 'error');
     }
+}
+
+// ── what a task waits on, and what done means ─────────────────────────────
+//
+// Both are arguments of the agent's call, like the prompt. Which blockers are
+// still unfinished is worked out by the bridge over every task
+// (bridge/task-deps.js) and arrives as `blockers` on each row. Shared by the
+// aside, the dialog, the task board and the orchestrator page, so the four say
+// the same thing about the same task.
+
+/**
+ * The blockers of `ev` that are not completed, as `{task, title, status}`.
+ *
+ * A blocker filed in the open conversation is read against this window's own
+ * decisions first: marking it done here should un-grey its dependent now, not
+ * after the next refetch. Everything else is the bridge's word.
+ */
+export function waitingOn(ev) {
+    const blockers = ev.blockers || [];
+    const sid = taskSessionId(ev);
+    return blockers.map((b) => {
+        const i = b.task.indexOf(':');
+        const local = sid && b.task.slice(0, i) === sid && state.tasks.has(b.task.slice(i + 1));
+        if (!local) return b;
+        const acted = state.suggestions.get(b.task.slice(i + 1));
+        return { ...b, status: acted ? acted.status : 'open' };
+    }).filter(b => b.status !== 'completed');
+}
+
+/** "Waiting on X" — or the cycle, which never clears on its own. */
+export function waitingLine(ev, waiting, cls) {
+    if (ev.cycle) {
+        return html`<span class=${cls} data-kind="cycle"
+            title=${`Each of these waits on the next: ${ev.cycle.join(' → ')}`}>Broken: dependency cycle</span>`;
+    }
+    const words = waiting.map(b => (b.status === 'missing'
+        ? 'a task that no longer exists'
+        : `${b.title || 'an untitled task'}${b.status === 'open' ? '' : ` (${b.status})`}`));
+    const all = waiting.map(b => `${b.title || b.task} — ${b.status}`).join('\n');
+    return html`<span class=${cls} title=${all}>Waiting on ${words[0]}${
+        words.length > 1 ? ` and ${words.length - 1} more` : ''}</span>`;
+}
+
+/** The acceptance criteria as a checklist, or nothing. */
+export function acceptanceList(ev, cls = 'task-accept') {
+    const list = ev.acceptance || [];
+    if (!list.length) return null;
+    return html`<div class=${cls}>
+        <div class="task-accept-h">Done when</div>
+        <ul>${list.map((a, i) => html`<li key=${i}>${a}</li>`)}</ul>
+    </div>`;
+}
+
+/**
+ * The prompt with its checklist under it, for Edit first. A mirror of
+ * `acceptanceSection` in bridge/task-deps.js, so a task started through the
+ * dialog is told the same thing as one started with Start.
+ */
+function withAcceptance(ev) {
+    const list = ev.acceptance || [];
+    if (!list.length) return ev.prompt;
+    return [
+        ev.prompt,
+        '',
+        '## Acceptance criteria',
+        '',
+        'The task is done when every item below holds. Check each one before you finish, '
+            + 'and say in your final message how each is met.',
+        '',
+        ...list.map(a => `- [ ] ${a}`),
+    ].join('\n');
 }
 
 /** The first line of a block of text, for a row with room for one. */

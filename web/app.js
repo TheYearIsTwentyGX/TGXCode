@@ -119,7 +119,7 @@ import {
     agentRows, closeAgent, leaveAgent, loadAgents, openAgent,
 } from './transcript/subagents.js';
 import {
-    actOnSuggestion, closeTaskDialog, openTaskDialog, renderTasks, showTasks,
+    actOnSuggestion, closeTaskDialog, loadTasksSoon, openTaskDialog, renderTasks, showTasks,
     startSuggestion,
 } from './transcript/suggestions.js';
 import { toolSummary } from './transcript/tools.js';
@@ -3443,6 +3443,11 @@ function connect() {
     // this is the only thing that would tell a second window about it.
     es.addEventListener('suggestion-changed', async (e) => {
         const d = JSON.parse(e.data);
+        // A task here that waits on the one that moved — in this conversation
+        // or another — has a different answer to "blocked" now, and that is
+        // worked out by the bridge, so the rows are fetched again.
+        if (state.current && [...state.tasks.values()].some(t => (t.blockers || [])
+            .some(b => b.task === `${d.sessionId}:${d.toolUseId}`))) loadTasksSoon();
         if (!state.current || state.current.sessionId !== d.sessionId) return;
         try {
             const r = await get(`/api/sessions/${d.sessionId}/suggestions`);

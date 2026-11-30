@@ -23,6 +23,10 @@
 //     never re-sorted by state, so a status tick does not move rows under the
 //     pointer — with a track as far as it has got and, at the stage it is on,
 //     what it is doing in words.
+//   - **Task queue**: the follow-ups this orchestrator filed with
+//     `suggest_session`, in filing order, each saying whether it is ready, what
+//     it is waiting on, or who has it — the order the merge order implies, made
+//     something the tools enforce (bridge/task-deps.js).
 //   - **Merge order**: the PRs, numbered, as the brief orders them.
 //   - **Activity**: the raw inbox, folded, so nothing the old dock showed is gone.
 //
@@ -52,6 +56,7 @@ import { inline, renderMarkdown } from './markdown.js';
 import { ICON } from './icons.js';
 import { enter, isUp, present, settle } from './motion.js';
 import { answerAskFor } from './transcript/approvals.js';
+import { acceptanceList, firstLine as taskLine, openTaskDialog, waitingLine, waitingOn } from './transcript/suggestions.js';
 import { holdPaneInsets, releasePaneInsets } from './transcript/layout.js';
 import { toolSummary } from './transcript/tools.js';
 import { toolDisplayName } from './tool-name.js';
@@ -256,6 +261,7 @@ function pageTree(p) {
                 <div class="op-needs">${needs.map(n => needCard(p, n, now))}</div>
             </section>` : null}
             ${tasks(p, now)}
+            ${queue()}
             ${brief(p)}
             ${matrix(p, now)}
             ${order(p)}
@@ -601,6 +607,48 @@ const PR_WORD = {
     'checks-pending': 'checks running', conflicting: 'conflicts', draft: 'draft', merged: 'merged',
     closed: 'closed', unknown: '',
 };
+
+// ── task queue ─────────────────────────────────────────────────────────────
+//
+// `state.tasks` is the aside's list for the open conversation, which on this
+// page is the orchestrator: already fetched, already refreshed on every
+// decision, so this draws it and fetches nothing. Filing order, never re-sorted —
+// a task becoming ready changes its words, not its place.
+
+/** One word for where a task stands, with what decides it. */
+function queueState(t) {
+    const acted = state.suggestions.get(t.id) || null;
+    if (acted) return { key: acted.status, word: { started: 'started', completed: 'done', dismissed: 'dismissed' }[acted.status] || acted.status, waiting: [] };
+    const waiting = waitingOn(t);
+    if (t.cycle) return { key: 'broken', word: 'broken', waiting };
+    if (waiting.length) return { key: 'waiting', word: 'waiting', waiting };
+    return { key: 'ready', word: 'ready', waiting };
+}
+
+function queue() {
+    const list = [...state.tasks.values()]
+        .sort((a, b) => (Date.parse(a.ts) || 0) - (Date.parse(b.ts) || 0));
+    if (!list.length) return null;
+    const rows = list.map(t => ({ t, st: queueState(t) }));
+    const ready = rows.filter(r => r.st.key === 'ready').length;
+    const waiting = rows.filter(r => r.st.key === 'waiting' || r.st.key === 'broken').length;
+    return html`<section class="op-sec" aria-label="Task queue">
+        <h2 class="op-h">Task queue <span>${[
+            ready ? `${ready} ready` : null, waiting ? `${waiting} waiting` : null,
+        ].filter(Boolean).join(' · ') || 'nothing open'}</span></h2>
+        <ol class="op-order op-queue">${rows.map(({ t, st }, i) => html`<li key=${t.id} data-state=${st.key}>
+            <span class="op-num">${i + 1}</span>
+            <span class="op-q-state" data-state=${st.key}>${st.word}</span>
+            <span class="op-q-main">
+                <button class="op-order-t" type="button" title=${t.title || taskLine(t.prompt)}
+                    onClick=${() => openTaskDialog(t)}>${t.title || taskLine(t.prompt)}</button>
+                ${st.waiting.length ? waitingLine(t, st.waiting, 'op-q-wait') : null}
+                ${(t.acceptance || []).length && st.key !== 'completed' && st.key !== 'dismissed'
+                    ? html`<details class="op-q-accept"><summary>${`${t.acceptance.length} acceptance ${t.acceptance.length === 1 ? 'check' : 'checks'}`}</summary>${acceptanceList(t)}</details>` : null}
+            </span>
+        </li>`)}</ol>
+    </section>`;
+}
 
 // ── merge order ────────────────────────────────────────────────────────────
 

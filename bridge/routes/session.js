@@ -31,6 +31,7 @@ const { MAX_PER_SESSION: MAX_LATER_PER_SESSION } = require('../later');
 const { PERMISSION_MODES } = require('../runner');
 const runtimes = require('../runtimes');
 const { STATUSES: SUGGESTION_STATUSES } = require('../suggestions');
+const { blockedBody } = require('./suggestions');
 const tasks = require('../tasks');
 // Written here, read back by transcript.js. One format, and the two halves of it
 // live in one file so they cannot drift apart.
@@ -1003,6 +1004,15 @@ async function handle(req, res, url, pathname, seg, who) {
                     status: prior.status,
                     startedId: prior.startedId,
                 });
+            }
+            // A claim on a task that waits on unfinished work is refused too,
+            // naming it, unless `force` — the start route's guard, here for
+            // `start_task` as a subagent. Only on a claim: a person setting a
+            // status from the card is not taking the task up.
+            if (body.ifOpen && status === 'started' && !body.force) {
+                const task = index.listSuggestions({ session: sessionId, includeTest: true })
+                    .find(t => t.id === toolUseId);
+                if (task && task.blocked) return send(res, 409, blockedBody(task));
             }
             const next = suggestions.set(sessionId, toolUseId, {
                 status,

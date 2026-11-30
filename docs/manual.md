@@ -270,6 +270,18 @@ reachable by an agent.
   or open again; and `schedule_session` starts a session later, once or on a cron,
   where it appears in the Schedules panel marked as made by that session. A
   completed task reads *Done* with its note, the pull request made a link.
+- **Tasks can wait on each other.** `suggest_session` takes `blockedBy` (the refs
+  of earlier tasks; each call's reply prints its own) and `acceptance` (what must
+  be true for it to be done). `find_tasks` with `ready: true` is the queue: open
+  tasks whose blockers are all *completed*. A dismissed or missing blocker still
+  blocks, because ready promises the work underneath exists. `start_task` refuses
+  a waiting task by name unless `force: true`. The started session gets the
+  acceptance criteria under its prompt as a checklist, with each blocker's note
+  (usually its PR) above them. On the task board, in the aside and in an
+  orchestrator's **Task queue**, a waiting task is greyed in place with what it
+  waits on, and its Start becomes *Start anyway*. A dependency cycle cannot come
+  from ordinary filing, but one from a forged ref is drawn as broken rather than
+  refused, since the call is in the transcript either way.
 - **`install_on_phone` puts an APK on your phone without adb.** An agent that has
   built an Android app hands the `.apk` to the bridge, and the TGXCode app on the
   phone downloads and installs it itself — no USB, no wireless debugging to keep

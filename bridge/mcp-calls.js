@@ -19,6 +19,8 @@
 // on `tgxcode` — or on the pre-rename `claude-sessions`, which no Codex session
 // was ever started with but costs nothing to accept.
 
+const { cleanAcceptance, cleanBlockedBy } = require('./task-deps');
+
 const OUR_SERVERS = new Set(['tgxcode', 'claude-sessions']);
 
 /**
@@ -80,6 +82,11 @@ function parseSuggestion(block, entry = {}) {
         why: str(input.why),
         title: str(input.title),
         cwd: str(input.cwd) || (typeof entry.cwd === 'string' ? entry.cwd : null),
+        // Always arrays, so a client never tests before mapping. `blockedBy` is
+        // as filed — a bare id still means "this session's" — and is resolved
+        // against the other tasks when the list is read (bridge/task-deps.js).
+        acceptance: cleanAcceptance(input.acceptance),
+        blockedBy: cleanBlockedBy(input.blockedBy),
     };
 }
 

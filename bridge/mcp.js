@@ -216,6 +216,14 @@ const SUGGEST = {
         '',
         'For work that belongs to a session that already exists, use',
         'message_session instead — that reaches the agent that owns the code.',
+        '',
+        'Filing several tasks that must happen in order? Put each one\'s',
+        'prerequisites in `blockedBy`: the reply to each call prints its ref',
+        '(`task: <sessionId>:<toolUseId>`), so file them one at a time, first',
+        'things first. A task waits until every task it names is completed —',
+        'not merely started, and not dismissed — and start_task refuses it until',
+        'then. Put the checks that say it is done in `acceptance`; the session',
+        'that takes it up gets them as a checklist under its prompt.',
     ].join('\n'),
     inputSchema: {
         type: 'object',
@@ -238,6 +246,20 @@ const SUGGEST = {
                     "Absolute path to run in. Defaults to this session's working directory, "
                     + 'which is almost always right — pass one only for work that belongs in '
                     + 'a different checkout.',
+            },
+            blockedBy: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Tasks this one waits on, as the refs earlier suggest_session '
+                    + 'replies and find_tasks print (<sessionId>:<toolUseId>). A bare '
+                    + 'toolUseId means a task this session filed. Up to 20.',
+            },
+            acceptance: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'What must be true for this to be done, one checkable statement '
+                    + 'each ("npm test passes", "docs/api.md documents the new field"). '
+                    + 'Up to 20, 300 characters each.',
             },
         },
         required: ['prompt'],
@@ -348,6 +370,8 @@ const AGENT_MODES = ['plan', 'auto', 'acceptEdits', 'dontAsk'];
 // nothing it does not need.
 const models = require('./models');
 const { EFFORTS } = models;
+// Another leaf: dependencies between tasks, and the prompt a started one gets.
+const taskDeps = require('./task-deps');
 
 const FIND_TASKS = {
     name: 'find_tasks',
@@ -364,6 +388,12 @@ const FIND_TASKS = {
         '',
         'Results are oldest first, so a set of tasks filed in build order reads in',
         'that order. Use `session: "self"` for the ones this session filed.',
+        '',
+        '`ready: true` is the queue: open tasks whose blockers are all completed.',
+        'A task waiting on others shows `waiting on:` with each one and its status;',
+        'only completed clears a blocker, so one waiting on a dismissed or missing',
+        'task stays waiting until somebody decides. `broken:` means a dependency',
+        'cycle, which never clears on its own.',
     ].join('\n'),
     inputSchema: {
         type: 'object',
@@ -385,6 +415,11 @@ const FIND_TASKS = {
                 type: 'array',
                 items: { type: 'string', enum: ['open', 'started', 'completed', 'dismissed'] },
                 description: 'Only these statuses. Omit for all of them.',
+            },
+            ready: {
+                type: 'boolean',
+                description: 'Only open tasks with nothing left to wait on — what can be '
+                    + 'started now. Overrides `status`.',
             },
             limit: { type: 'integer', description: 'How many to return. Defaults to 50.' },
             full: {
@@ -410,6 +445,10 @@ const START_TASK = {
         '',
         'Either way the task is marked started, so nobody else takes it up. A task',
         'that is not open is refused, with who has it — do not work around that.',
+        'A task waiting on unfinished tasks is refused too, naming them. Do those',
+        'first; pass `force: true` only when the user said to start it regardless.',
+        'A task\'s acceptance criteria come back under its prompt as a checklist —',
+        'the work is not done until each holds.',
         'When the work is done, call set_task_status with status "completed" and a',
         'note saying where the result is (a pull request URL is ideal).',
         '',
@@ -436,6 +475,11 @@ const START_TASK = {
                 type: 'string',
                 description: 'For as: "session" only. Where to run; defaults to where the '
                     + 'task was filed.',
+            },
+            force: {
+                type: 'boolean',
+                description: 'Start it even though tasks it waits on are not completed. '
+                    + 'Only when the user asked for that.',
             },
         },
         required: ['task', 'as'],
@@ -481,10 +525,11 @@ const SCHEDULE = {
         'something is unclear.',
         '',
         'The usual pattern for working through suggested tasks later: file them with',
-        'suggest_session, then schedule a session whose prompt tells it to call',
-        'find_tasks with this session\'s id and status "open", take each one up with',
-        'start_task in order, and set_task_status "completed" with the PR URL as each',
-        'is finished. Put this session\'s id in that prompt — it is printed below.',
+        'suggest_session (with blockedBy for the order), then schedule a session whose',
+        'prompt tells it to call find_tasks with this session\'s id and ready: true,',
+        'take each one up with start_task, set_task_status "completed" with the PR URL',
+        'as each is finished, and ask find_tasks again — finishing one readies the next.',
+        'Put this session\'s id in that prompt — it is printed below.',
     ].join('\n'),
     inputSchema: {
         type: 'object',
@@ -1128,13 +1173,68 @@ function msgOf(r) {
 // Calls
 // ---------------------------------------------------------------------------
 
-function callSuggest(id, args) {
+// Tasks this process filed, by ref. A task filed a few seconds ago is not in the
+// index yet — the rescan is debounced — so checking a blocker against the bridge
+// alone would warn about the one this session filed on its previous call.
+const filedHere = new Set();
+
+/**
+ * Filing never refuses over `blockedBy`. The call is in the transcript whatever
+ * this answers, and the board is built from the call, so a refusal would only
+ * lie about the card not existing. It warns instead, while the agent can still
+ * file a corrected one. See bridge/task-deps.js.
+ */
+async function callSuggest(id, args, meta) {
     const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
     if (!prompt) {
         return toolError(id,
             'prompt is required — write the first message the new session should get.');
     }
-    return say(id, ACCEPTED);
+    // Claude Code names the call it is making in `_meta`; Codex does not.
+    const toolUseId = meta && typeof meta['claudecode/toolUseId'] === 'string'
+        ? meta['claudecode/toolUseId'] : null;
+    const ref = SESSION_ID && toolUseId ? `${SESSION_ID}:${toolUseId}` : null;
+    if (ref) filedHere.add(ref);
+
+    const lines = [ACCEPTED];
+    lines.push(ref
+        ? `task: ${ref} — name it in a later task's blockedBy to make that one wait for this.`
+        : 'To name this task in a later task\'s blockedBy, find its ref with find_tasks '
+            + 'session: "self".');
+
+    const refs = taskDeps.cleanBlockedBy(args.blockedBy)
+        .map(r => taskDeps.resolveRef(r, SESSION_ID));
+    const unknown = await unknownTasks(refs.filter(r => r && !filedHere.has(r)));
+    if (unknown.length) {
+        lines.push(`Warning: no task answers to ${unknown.join(', ')}, so this one will wait `
+            + 'until somebody starts it anyway. If that was a mistake, dismiss this task with '
+            + 'set_task_status and file it again with the right refs from find_tasks.');
+    }
+    if (refs.includes(ref)) {
+        lines.push('Warning: this task names itself in blockedBy, so it can never become ready.');
+    }
+    return say(id, lines.join('\n'));
+}
+
+/** The refs, of those given, that no task the bridge knows answers to. */
+async function unknownTasks(refs) {
+    if (!refs.length) return [];
+    const out = [];
+    const bySession = new Map();
+    for (const r of refs) {
+        const t = parseTaskRef(r);
+        if (!t) { out.push(r); continue; }
+        if (!bySession.has(t.sessionId)) bySession.set(t.sessionId, []);
+        bySession.get(t.sessionId).push(t);
+    }
+    for (const [sessionId, wanted] of bySession) {
+        const r = await api('GET', `/api/suggestions?session=${encodeURIComponent(sessionId)}`);
+        // Cannot tell — say nothing rather than warn about what may be fine.
+        if (!r.ok) continue;
+        const ids = new Set(((r.body && r.body.suggestions) || []).map(t => t.id));
+        for (const t of wanted) if (!ids.has(t.toolUseId)) out.push(`${t.sessionId}:${t.toolUseId}`);
+    }
+    return out;
 }
 
 async function callList(id, args) {
@@ -1226,6 +1326,18 @@ function renderTask(t, { full }) {
     if (t.note) lines.push(`    note: ${t.note}`);
     if (t.cwd) lines.push(`    cwd: ${t.cwd}`);
     if (t.why) lines.push(`    why: ${t.why}`);
+    if (t.cycle) lines.push(`    broken: dependency cycle ${t.cycle.join(' → ')} → ${t.cycle[0]}`);
+    const waiting = (t.blockers || []).filter(b => b.status !== 'completed');
+    if (waiting.length) {
+        lines.push('    waiting on:', ...waiting.map(b => (b.status === 'missing'
+            ? `      ${b.task} — no task answers to this`
+            : `      ${b.title || '(untitled)'} [${b.status}] ${b.task}`)));
+    } else if ((t.blockers || []).length && t.status === 'open') {
+        lines.push(`    ready: all ${t.blockers.length} blocker${t.blockers.length === 1 ? '' : 's'} completed`);
+    }
+    if ((t.acceptance || []).length) {
+        lines.push('    acceptance:', ...t.acceptance.map(a => `      - ${a}`));
+    }
     const prompt = String(t.prompt || '');
     const shown = full || prompt.length <= SHORT_PROMPT
         ? prompt
@@ -1250,7 +1362,8 @@ async function callFindTasks(id, args) {
     const status = Array.isArray(args.status)
         ? args.status.filter(v => typeof v === 'string' && v.trim())
         : (typeof args.status === 'string' && args.status.trim() ? [args.status.trim()] : []);
-    if (status.length) params.set('status', status.join(','));
+    if (args.ready === true) params.set('ready', '1');
+    else if (status.length) params.set('status', status.join(','));
     const limit = Number(args.limit);
     params.set('limit', String(limit > 0 ? Math.min(Math.floor(limit), 200) : 50));
 
@@ -1264,7 +1377,9 @@ async function callFindTasks(id, args) {
     if (!rows.length) {
         return say(id, r.body && r.body.ready === false
             ? 'No tasks matched yet — TGXCode is still reading transcripts. Try again shortly.'
-            : 'No tasks matched.');
+            : args.ready === true
+                ? 'No task is ready: nothing open has all of its blockers completed.'
+                : 'No tasks matched.');
     }
     const full = !!args.full || rows.length <= 3;
     const head = `${rows.length} task${rows.length === 1 ? '' : 's'}, oldest first:`;
@@ -1296,6 +1411,7 @@ async function callStartTask(id, args) {
             permissionMode: mode,
             cwd: typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim() : null,
             from: SESSION_ID,
+            ...(args.force === true ? { force: true } : {}),
         });
         if (r.error) return toolError(id, r.error);
         if (!r.ok) return toolError(id, msgOf(r));
@@ -1321,13 +1437,17 @@ async function callStartTask(id, args) {
         return toolError(id, `that task is already ${task.status}`
             + (task.startedId ? ` (session ${task.startedId})` : ''));
     }
+    // The bridge refuses this claim too; asked here first so the answer names
+    // the blockers without a write being attempted.
+    if (task.blocked && args.force !== true) return toolError(id, taskDeps.blockedWords(task));
     const claim = await api('POST', taskRoute(ref), {
         status: 'started', startedId: SESSION_ID, via: 'subagent', ifOpen: true,
+        ...(args.force === true ? { force: true } : {}),
     });
     if (claim.error) return toolError(id, claim.error);
     if (!claim.ok) return toolError(id, msgOf(claim));
 
-    const prompt = extra ? `${task.prompt}\n\n---\n\n${extra}` : task.prompt;
+    const prompt = taskDeps.taskPrompt(task, extra);
     return say(id, [
         `Claimed "${task.title || 'task'}" for this session; it is marked started.`,
         'Run it now with your Agent tool, giving it exactly the prompt below. When it is',
@@ -1960,7 +2080,7 @@ async function handle(msg) {
         const name = params && params.name;
         const args = (params && params.arguments) || {};
         if (name === 'tgxcode_guide') return callGuide(id, args);
-        if (name === 'suggest_session') return callSuggest(id, args);
+        if (name === 'suggest_session') return callSuggest(id, args, meta);
         if (name === 'list_sessions') return callList(id, args);
         if (name === 'message_session') return callMessage(id, args);
         if (name === 'find_tasks') return callFindTasks(id, args);

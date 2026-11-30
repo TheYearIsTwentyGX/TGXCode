@@ -162,6 +162,8 @@ class Conversation {
     /** A tool call and its result. `result` is the text; `extra` is `toolUseResult`. */
     tool(name, input, result, extra = {}, { error = false } = {}) {
         const id = toolId();
+        // For a later call that names this one — a task's blockedBy.
+        this.lastToolId = id;
         const use = this._assistant({ type: 'tool_use', id, name, input, caller: { type: 'direct' } }, 'tool_use');
         this.wait(1 + (this.lines.length % 4));
         this._stamp({

@@ -18,6 +18,7 @@ const { broadcast } = require('../events');
 const { NEXT, readJson, send } = require('../http');
 const { resolveWorkdir } = require('../runner');
 const { STATUSES: SUGGESTION_STATUSES } = require('../suggestions');
+const taskDeps = require('../task-deps');
 
 // Handed over by server.js — see the note above ROUTES there.
 let CREATE_LIMIT = null;
@@ -86,6 +87,7 @@ async function handle(req, res, url, pathname, seg, who) {
             task = {
                 id: toolUseId, sessionId: sourceId, prompt: body.prompt.trim(),
                 title: null, why: null, cwd: null,
+                acceptance: taskDeps.cleanAcceptance(body.acceptance),
                 status: decision ? decision.status : 'open',
                 startedId: decision ? decision.startedId : null,
                 session: { test: flags.get(sourceId).test, projectCwd: null },
@@ -100,6 +102,13 @@ async function handle(req, res, url, pathname, seg, who) {
                 startedId: task.startedId,
             });
         }
+        // **Refused while it waits on unfinished work**, naming what, unless
+        // `force`. The same guard as the one above it, for the same reader: an
+        // agent working down a list would otherwise start step three before
+        // step one exists. The person at the board says force by pressing
+        // Start anyway. A fresh card the index has not reached has no
+        // blockers worked out yet, and is let through rather than guessed at.
+        if (task.blocked && !body.force) return send(res, 409, blockedBody(task));
 
         const cwd = body.cwd ? String(body.cwd) : (task.cwd || task.session.projectCwd);
         try {
@@ -120,8 +129,9 @@ async function handle(req, res, url, pathname, seg, who) {
             });
         }
 
-        const extra = typeof body.extra === 'string' ? body.extra.trim() : '';
-        const prompt = extra ? `${task.prompt}\n\n---\n\n${extra}` : task.prompt;
+        // The prompt as filed, then where its prerequisites landed and its
+        // acceptance checklist, then `extra` under a rule (bridge/task-deps.js).
+        const prompt = taskDeps.taskPrompt(task, body.extra);
         let out;
         try {
             out = pool.create({ cwd, prompt, model: body.model || null,
@@ -155,6 +165,10 @@ async function handle(req, res, url, pathname, seg, who) {
         }
         return send(res, 200, {
             suggestions: index.listSuggestions({
+                // Open, with nothing it waits on unfinished. Not the
+                // top-level `ready` beside it, which says the index has read
+                // every transcript.
+                ready: /^(1|true)$/.test(url.searchParams.get('ready') || ''),
                 session: url.searchParams.get('session') || null,
                 project: url.searchParams.get('project') || null,
                 status: status || null,
@@ -171,4 +185,20 @@ async function handle(req, res, url, pathname, seg, who) {
     return NEXT;
 }
 
-module.exports = { init, handle };
+/**
+ * The 409 for a task that is still waiting: the sentence, and the blockers as
+ * data so a client can draw them. Shared with the claim on
+ * `POST /api/sessions/:id/suggestions/:toolUseId`.
+ */
+function blockedBody(task) {
+    return {
+        error: taskDeps.blockedWords(task),
+        status: task.status,
+        blocked: true,
+        waitingOn: (task.blockers || []).filter(b => b.status !== 'completed')
+            .map(({ task: ref, title, status }) => ({ task: ref, title, status })),
+        cycle: task.cycle || null,
+    };
+}
+
+module.exports = { init, handle, blockedBody };

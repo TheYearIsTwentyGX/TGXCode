@@ -40,7 +40,8 @@ back with what to change — and pick the permission mode the work continues in.
 **Work that hands itself on.** Sessions can see each other, message each other,
 and pass work along with enough context to resume it. An agent that notices
 something outside its brief files it as a suggested task with the prompt already
-written, and you start it with one click.
+written, and you start it with one click. Tasks can wait on each other and say what
+"done" means; one waiting on unfinished work is greyed until it is ready.
 
 **A queue that reaches the turn at its next step.** Write while an agent is busy
 and the message waits above the composer; the next time the agent runs a tool, the
@@ -130,7 +131,7 @@ full size.
 </td>
 <td valign="top">
 <a href="docs/screenshots/orchestrator.png"><img src="docs/screenshots/orchestrator.png" alt="An orchestrator's page"></a><br>
-<sub><b>Orchestrators.</b> A goal, what needs you, the workers and the order their pull requests should merge in.</sub>
+<sub><b>Orchestrators.</b> A goal, what needs you, the task queue with what each task waits on, the workers and the order their pull requests should merge in.</sub>
 </td>
 </tr>
 <tr>
@@ -580,6 +581,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/spinner.js` | What a turn in progress calls itself, out of `~/.tgxcode/verbs/` |
 | `bridge/spinner-verbs.json` | The verb catalogue, and the seed for that directory |
 | `bridge/suggestions.js` | What you did about a suggested follow-up |
+| `bridge/task-deps.js` | Which suggested tasks wait on which: readiness, cycles, and the prompt a started task gets with its acceptance checklist |
 | `bridge/drafts.js` | Sessions set up but not started — a create call, held back |
 | `bridge/later.js` | Messages delivered to a session at a time you picked — a send, held back |
 | `bridge/standing.js` | The one-line "where this session stands" on a rail card: written after a turn ends, by a short haiku call or from the last reply, cached per reply in `standing.json` |

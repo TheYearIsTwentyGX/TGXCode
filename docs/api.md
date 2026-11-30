@@ -896,7 +896,7 @@ strings by a client that then rendered `[object Object]`:
 | `tool-result` | `toolId` string, plus every field of a resolved `tool` — a **patch**, see below |
 | `system` | `subtype` string · `isError` bool · `text` string |
 | `agent-done` | `taskId`, `toolUseId`, `status` (`"completed"` unless the notification said otherwise), `summary`, `result` — all strings or null — plus `tokens`, `toolUses`, `durationMs`, numbers or null, and `hasTranscript`, a boolean. **`toolUseId` is not on its own a subagent you can open.** A background shell reports itself through the same notification and its `toolUseId` names a `Bash` call, which has nothing filed under `subagents/`; `GET /api/sessions/:id/subagent` then answers `404`. Offer a way in only when `hasTranscript` is true |
-| `suggestion` | `prompt` string · `why`, `title` strings or null · `cwd` string — follow-up work an agent offered rather than did |
+| `suggestion` | `prompt` string · `why`, `title` strings or null · `cwd` string · `acceptance` string[] · `blockedBy` string[] (as filed: `<sessionId>:<toolUseId>` or a bare `<toolUseId>` meaning the same session) — follow-up work an agent offered rather than did. Both arrays are always present, often empty |
 | `peer-message` | `from` (socket address), `fromName` (the peer's name, which is its address), `text` |
 | `handoff` | `text` string — work another session handed this one, which is what woke it · `from` (the sending session's id), `fromTitle`, `fromProject`, `title`, all strings or null |
 | `orchestrator-inbox` | `count` number · **`counts` object or null** — `{<kind>: n}` over the inbox item kinds (`plan`, `permission`, `ask`, `question`, `update`, `done`, `turn`, `note`, `task`); `null` on a nudge written before the bridge recorded it · `summary` string or null — the prose the model was sent, e.g. `"1 plan to approve, 2 turn reports"`, the fallback when `counts` is null. The bridge waking an idle orchestrator; nobody typed it |
@@ -2899,7 +2899,9 @@ session, grouped by what state it is in.
 ```
 
 `suggested` is `GET /api/suggestions?status=open` verbatim — the same rows, the same
-fields — so a client draws a task the same way wherever it meets one. A `sessionCard` is
+fields, `blocked`, `blockers` and `acceptance` included — so a client draws a task the
+same way wherever it meets one. A blocked task stays in the column; the desktop
+greys it in place and says what it waits on. A `sessionCard` is
 a trimmed `/api/overview` card: no `headlines` and no `devservers`, because both cost a
 transcript read or a port probe per session and this board is several times wider than
 that one. What is left is state, which is free.
@@ -3947,7 +3949,7 @@ sum of `counts`. All times are epoch ms unless the field says ISO.
 
 A client that wants a card only when there is something to say checks `total`.
 
-### `GET /api/suggestions?session=&project=&status=&q=&limit=`
+### `GET /api/suggestions?session=&project=&status=&ready=&q=&limit=`
 
 `{ suggestions: [task], ready: bool }`, newest first. A task is
 
@@ -3956,14 +3958,18 @@ A client that wants a card only when there is something to say checks `total`.
   "id": "toolu_…", "kind": "suggestion", "sessionId": "…",
   "ts": "2026-08-19T15:53:51.009Z",
   "title": "Task persistence", "why": "…", "prompt": "…", "cwd": "/home/…",
+  "acceptance": ["npm test passes"], "blockedBy": ["toolu_…"],
   "status": "open", "startedId": null, "via": null, "note": null, "at": 0,
+  "blockers": [{ "task": "…:toolu_…", "title": "Add the schema",
+                 "status": "completed", "note": "https://github.com/…/pull/7" }],
+  "waitingOn": [], "blocked": false, "cycle": null,
   "archived": false,
   "session": { "title": "…", "projectName": "claude-sessions",
                "projectCwd": "/home/…", "worktree": null, "test": false }
 }
 ```
 
-Everything down to `cwd` is the offer, and is exactly what the `suggestion` event
+Everything down to `blockedBy` is the offer, and is exactly what the `suggestion` event
 carries — same fields, same parse, so a client can draw a row and an event with
 one code path. Everything below it is the join: `status` is `open`, `started`,
 `completed` or `dismissed`, with `startedId`, `via`, `note` and `at` meaningful only
@@ -3979,6 +3985,49 @@ four.
 - `note` is a string of up to 500 characters, or null. On a completion it usually
   holds a pull request URL. It came from an agent, so show it as text, and make it
   a link only if the whole note is a URL.
+
+**Dependencies.** An agent files the tasks a task waits on in `blockedBy` and what
+"done" means in `acceptance`, as arguments of its `suggest_session` call. They
+live in the transcript with the prompt; nothing new is stored. What each one is
+waiting on is worked out when this list is read, over **every** task — including
+ones in archived, test or temp sessions and ones the query filters out — so a
+filtered page still answers for its blockers.
+
+- `acceptance` is `string[]`, up to 20 items of up to 300 characters each.
+- `blockedBy` is `string[]`, up to 20, exactly as filed. A bare tool-use id
+  means a task filed by the same session.
+- `blockers` is `[{task: string, title: string|null, status:
+  "open"|"started"|"completed"|"dismissed"|"missing", note: string|null}]`, one per
+  `blockedBy` entry with the ref made whole (`<sessionId>:<toolUseId>`). `missing`
+  means no task answers to the ref: its session was deleted, or the ref was wrong.
+  `note` is the blocker's own note, usually its pull request.
+- `waitingOn` is `string[]`: the refs of the blockers that are not `completed`.
+- `blocked` is `bool`: `waitingOn` is not empty.
+- `cycle` is `string[]` or null: the refs of the dependency cycle this task is on.
+  A task on a cycle is always `blocked`. It never clears on its own, so draw it as
+  broken rather than waiting.
+
+**Only `completed` resolves a blocker.** `open`, `started`, `dismissed` and
+`missing` all keep the dependent `blocked`. *Ready* promises that the work this
+task builds on exists. A dismissed blocker was explicitly not done, and a missing
+one cannot be checked. Those are cases for a person to decide, not for an agent
+working down the queue to build on. The way past is `force` on the start routes
+(below), or Start anyway on a card.
+
+**A cycle is shown, not refused.** `suggest_session` never refuses over
+`blockedBy`. A refused call is still a `tool_use` in the transcript, and this list
+is built from those, so a refusal would not keep the task out. Ordinary filing
+cannot make a cycle anyway, because a call can only name tasks that exist before
+it.
+
+`?ready=1` (or `true`) is the queue: `status` `open` and `blocked` false. It
+replaces `?status=` rather than narrowing it. It is unrelated to the top-level
+`ready` in the response, which still says whether the index has read every
+transcript.
+
+A task's `blocked` changes when one of its blockers is decided about, which is a
+`suggestion-changed` push naming the *blocker*. A client holding rows that name
+that ref in `blockers` should refetch them.
 
 **`completed` is said, not detected.** Nothing can tell that a started session's
 work is finished — a turn ending is not the task ending — so it is recorded when the
@@ -4045,6 +4094,15 @@ button uses this route for that reason. A `suggestion-changed` push follows.
   the task is taken.
 - The new session is a test session when the source session is one, or when
   `test: true` is sent.
+- The new session's first message is the task's prompt, then a `## Depends on`
+  section listing each blocker with its status and note (only when there are
+  blockers), then a `## Acceptance criteria` section with the criteria as a
+  `- [ ]` checklist (only when there are some), then `extra` under its `---`.
+  A task with neither section starts exactly as before.
+- `acceptance` (string[]) goes with `prompt`, as a fallback for a task not yet
+  indexed.
+- `force: true` starts a task that is `blocked`. Without it, a blocked task is
+  refused (below).
 
 Refusals:
 
@@ -4053,6 +4111,11 @@ Refusals:
   it is and who has it. This is the guard against a scheduled run starting the same
   task twice; to start a task again anyway, undo it first (`status` absent on the
   per-session route).
+- `409 {error, status, blocked: true, waitingOn: [{task, title, status}], cycle}`:
+  the task is `blocked` and `force` was not sent. `error` names each blocker with
+  its ref and status, or the cycle, and says `force: true` starts it anyway.
+  `waitingOn` here is objects, not the bare refs the row carries. A task filed too
+  recently to be indexed has no blockers worked out yet and is not refused.
 - `429`: more than the per-minute session-create limit.
 
 ### `GET /api/slash-commands?session=<id>` · `GET /api/slash-commands?cwd=<path>`
@@ -7928,8 +7991,8 @@ mode but `ask` only reads.
 | `POST /api/sessions/:id/queue/reorder` | `{ids}` | |
 | `POST /api/sessions/:id/flags` | `{pinned?, archived?, test?, title?, removeWorktree?, snooze?, autoSettle?}` | `title` is a string to name the session or `null`/`""` to clear the name; it is trimmed, whitespace runs become one space, and it is cut to 200 characters. The name is the bridge's own and is never written to the transcript, so Claude Code's `/resume` does not see it. **`snooze`** is `{until: number|null}` (epoch ms in the future, or null for "until something happens") to snooze, or `null` to wake; `400` for a past, non-numeric or missing `until`, **`409`** for a session that is (or with this call's `archived` would be) archived, and nothing is written on either. **`autoSettle`** is `"never"` or `null`; anything else is `400`. Archiving by hand clears `snoozed` and `settled`; pinning keeps a snooze. Answers `{ok, sessionId, pinned, archived, test, title, titleSource, snoozed, settled, autoSettle, runsStopped}` — `archived` is what the row now shows, which for a Codex thread archived by Codex can be `true` with no `archived` flag set (§*Codex archived threads*) — **`title` is the name the session now shows**, not the flag: after a clear it is the transcript's or schedule's title again. The name is set when `titleSource` is `"user"`. **`removeWorktree: true`** (only with `archived: true`; `400` otherwise) is *Archive with worktree*: after archiving, the worktree the session is in is removed if the janitor judges it safe with **this session left out** of the live-session test — an idle process of its own is shut down first, a busy one refuses as `live-session` — after the project's approved cleanup command. The answer then carries **`worktree`** `{path: string\|null, removed: boolean, branch?, branchDeleted?, branchKept?, cleanup?: Step, code?: string, reasons?: string[], error?: string}`, the shape and codes of a `POST /api/worktrees/remove` result (`not-a-worktree` for a session in none). The archive stands whatever the removal answer. **Refused to remote callers** with `403 {error, remote: true}` before anything is archived, even for an unknown id |
 | `GET /api/sessions/:id/suggestions` | | `{sessionId, suggestions}` — the decisions alone. `GET /api/suggestions?session=` is the offers *and* the decisions |
-| `POST /api/sessions/:id/suggestions/:toolUseId` | `{status, startedId?, via?, note?, ifOpen?}` | `status` of `started`, `completed`, `dismissed`, or absent to undo. `completed` keeps the earlier `startedId`/`via` when none is sent. `note` is a string capped at 500 characters. `ifOpen: true` turns the write into a claim: it gets `409 {error, status, startedId}` when a decision is already recorded |
-| `POST /api/suggestions/:sessionId/:toolUseId/start` | `{permissionMode?, cwd?, extra?, …}` | start a task as its own session and mark it started, in one call — see above |
+| `POST /api/sessions/:id/suggestions/:toolUseId` | `{status, startedId?, via?, note?, ifOpen?}` | `status` of `started`, `completed`, `dismissed`, or absent to undo. `completed` keeps the earlier `startedId`/`via` when none is sent. `note` is a string capped at 500 characters. `ifOpen: true` turns the write into a claim: it gets `409 {error, status, startedId}` when a decision is already recorded, and, for `status: "started"`, the start route's `409 {error, status, blocked: true, waitingOn, cycle}` when the task is `blocked`, unless `force: true` is sent too. A write without `ifOpen` is never refused for being blocked |
+| `POST /api/suggestions/:sessionId/:toolUseId/start` | `{permissionMode?, cwd?, extra?, force?, …}` | start a task as its own session and mark it started, in one call; `409` with `blocked: true` for a task waiting on unfinished work unless `force` — see above |
 | `DELETE /api/sessions/:id` | | hard delete; `409` if a turn is running |
 | `GET /api/fs?path=` | | directory picker; roots-scoped |
 | `POST /api/fs/mkdir` | `{parent, name}` | one new folder; roots-scoped, local callers only |

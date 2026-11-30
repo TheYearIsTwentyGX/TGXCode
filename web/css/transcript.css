@@ -886,6 +886,54 @@
 @media (prefers-reduced-motion: reduce) { .task > summary .caret { transition: none; } }
 .task-name { min-width: 0; overflow-wrap: anywhere; flex: 1; }
 
+/* Waiting on unfinished work: greyed, with what it waits on under the title.
+   Still openable and startable — Start anyway — so only the ground goes quiet,
+   not the controls. */
+.task[data-blocked="true"] { border-left-color: var(--outline-soft); }
+.task[data-blocked="true"] > summary { flex-wrap: wrap; color: var(--text-4); }
+.task-wait {
+    flex-basis: 100%;
+    padding-left: calc(var(--sp-3) + 0.7em);   /* under the title, past the caret */
+    font: 400 var(--fs-sm)/var(--lh-snug) var(--sans);
+    color: var(--text-4);
+    overflow-wrap: anywhere;
+}
+.task-wait[data-kind="cycle"], .task-dlg-wait[data-kind="cycle"], .tb-wait[data-kind="cycle"] { color: var(--red); }
+
+/* What done means, as the agent that filed it wrote it. A list to read, not
+   boxes to tick: the session that takes the task up is the one that checks. */
+.task-accept {
+    margin-top: var(--sp-4);
+    font: 400 var(--fs-sm)/var(--lh-base) var(--sans);
+    color: var(--text-3);
+}
+.task-accept-h {
+    font: 500 var(--fs-xs)/var(--lh-tight) var(--sans);
+    color: var(--text-4);
+    margin-bottom: var(--sp-2);
+}
+.task-accept ul { margin: 0; padding: 0; list-style: none; }
+.task-accept li {
+    position: relative;
+    padding-left: 1.4em;
+    overflow-wrap: anywhere;
+}
+.task-accept li::before {
+    content: "";
+    position: absolute;
+    left: 0.15em; top: 0.35em;
+    width: 0.75em; height: 0.75em;
+    border: 1.5px solid var(--text-4);
+    border-radius: 3px;
+}
+.task-dlg-deps:empty { display: none; }
+.task-dlg-deps { margin-top: var(--sp-5); }
+.task-dlg-wait {
+    display: block;
+    font: 400 var(--fs-md)/var(--lh-base) var(--sans);
+    color: var(--text-3);
+}
+
 /* Opens the task at a readable width. Faint until the row is under the cursor,
    because the summary's own job — folding — is the common one. */
 .task-open {
