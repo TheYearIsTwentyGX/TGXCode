@@ -3,8 +3,9 @@
 `package.json` has `"dependencies": {}` and `web/` has no build step, on purpose
 (CLAUDE.md §*No dependencies, no build step* says why). When a library genuinely
 earns its place, it goes in `web/vendor/` as a **prebuilt bundle, committed**.
-Today that is xterm (and its fit addon), diff2html for the diff viewer, and Preact
-for the rail.
+Today that is xterm (and its fit addon), diff2html for the diff viewer, Preact
+for the rail, and qrcode-generator for the pairing QR code (ESM, imported by
+`web/qr.js`, which records the version).
 
 ## Fetching one
 

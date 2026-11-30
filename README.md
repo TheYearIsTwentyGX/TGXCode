@@ -91,7 +91,8 @@ something calls its `/fire` URL, with a Deliveries list saying what arrived and 
 it did or did not run.
 
 **A phone, when you are not at the desk.** A native Android client speaks the
-same API. It can watch, send, and answer permissions and plans; it deliberately
+same API, and pairing is a link you copy or a QR code you scan from Settings. It
+can watch, send, and answer permissions and plans; it deliberately
 cannot open a terminal, stop the bridge, or run anything unsandboxed. **Push**, over
 an ntfy topic or UnifiedPush with no Firebase, tells it (or any phone running ntfy)
 when something is waiting, and an ask then waits ten minutes for you rather than
@@ -429,7 +430,7 @@ Two rules worth knowing before you send a patch:
 
 - **`dependencies` is empty and stays empty.** The bridge uses Node built-ins
   only. `web/vendor/` holds prebuilt, committed bundles (xterm, diff2html,
-  Preact) fetched with `npm pack` — never an `npm install`. A bundler would turn
+  Preact, a QR encoder) fetched with `npm pack` — never an `npm install`. A bundler would turn
   `web/app.js` into a build artifact and put a build step between every UI edit
   and a refresh, which is the loop worth protecting.
 - **`docs/api.md` is a contract.** A second client — the Android app — reads it
@@ -743,6 +744,8 @@ Two rules worth knowing before you send a patch:
 | `web/highlight.js` | The syntax highlighter behind it |
 | `web/sw.js` | A service worker for one thing only: buttons on a notification. No `fetch` handler |
 | `web/preview.js` | The browser preview — a dev server's or a site's page in the window, with DevBrowser's toolbar, the real address, and keep-alive |
+| `web/qr.js` | A string as a QR matrix and an SVG of it, over `vendor/qrcode.js` |
+| `web/pairing-qr.js` | **Show QR** in Settings › Connect a phone: when it may be offered and when the code comes down |
 | `web/link-policy.js` | Which chat links open in the browser preview — the `preview.list` pattern matcher, pure so a test can import it |
 | `web/bar-fit.js` | What the top bar gives up in a narrow window — labels (and the pills' bars, countdown and name), then buttons from the end, never the quota pill — with a band of slack so it does not flicker at the edge and a `reserve` it never gives to a button (the titlebar's drag strip) — and `resolveLayout()`, where a button the saved `toolbar.items` never mentioned lands. Pure, so a test can import it; `fitBar()` measures and moves |
 | `web/titlebar.js` | The page's half of the custom titlebar: leaves room for the window controls from the Window Controls Overlay rect, sends the overlay its colours from the theme tokens, dims the bar when the window is in the background, and turns a press that travels on a bar button into a window drag |
@@ -789,7 +792,7 @@ Two rules worth knowing before you send a patch:
 | `web/css/reviews.css` | The Reviews pane, the code-review findings dialog and Settings › Code reviews, from existing tokens only. After pr-review.css, whose finding rows it reuses |
 | `web/css/images.css` | The Images pane's grid and the image preview's occurrence stepper, from existing tokens only. After reviews.css |
 | `web/css/palette.css` | The command palette |
-| `web/vendor/` | The libraries worth not writing — xterm; diff2html for the diff viewer; and `preact.js`, htm's standalone build (Preact 10 + hooks + htm in one ESM file) for components written without JSX. Checked-in prebuilt bundles, not a `node_modules` |
+| `web/vendor/` | The libraries worth not writing — xterm; diff2html for the diff viewer; and `preact.js`, htm's standalone build (Preact 10 + hooks + htm in one ESM file) for components written without JSX; and `qrcode.js`, the QR encoder behind the pairing code. Checked-in prebuilt bundles, not a `node_modules` |
 | `app/main.js` | The Electron shell, and the rules for what a preview `<webview>` may load |
 | `app/preload.js` | The page's only doors into the shell: raise the window, the preview's two clipboard writes, the titlebar's colours, drag and frame setting, and agent control of the preview |
 | `app/titlebar.js` | The top bar as the window's titlebar: native caption-button overlay (traffic lights on macOS) coloured from the page's theme and resized with the zoom, the window drag a bar button carries, dragging out of maximised, and the *Use system titlebar* way back (`shell-prefs.json` in the shell's profile) |

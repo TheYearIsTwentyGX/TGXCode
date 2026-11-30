@@ -1565,13 +1565,20 @@
                       <div class="settings-row-note settings-desc">Anyone with this link can
                         use your sessions. Treat it like a password.</div>
                     </div>
-                    <div class="settings-row-side">
+                    <div class="settings-row-side pair-acts">
+                      <!-- web/pairing-qr.js. Shown with the link; draws nothing until pressed. -->
+                      <button id="pair-qr-btn" class="linkish" type="button" hidden
+                              aria-expanded="false" aria-controls="pair-qr">Show QR</button>
                       <button id="pair-copy" class="linkish" type="button">Copy link</button>
                     </div>
                   </div>
                   <div class="settings-row-wide">
                     <input id="pair-url" class="settings-text is-long" type="text"
                            spellcheck="false" aria-label="Pairing link" readonly>
+                    <div id="pair-qr" class="pair-qr" hidden>
+                      <div id="pair-qr-code" class="pair-qr-code"></div>
+                      <div id="pair-qr-note" class="settings-row-note"></div>
+                    </div>
                   </div>
                 </div>
               </section>

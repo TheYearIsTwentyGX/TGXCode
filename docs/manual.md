@@ -1441,6 +1441,13 @@ still missing for *that* address rather than how tunnelling works in general —
 reaching a `.ts.net` name does nothing until `tailscale serve` points at this
 port, and that is the step people forget. See *Reaching it from a phone*.
 
+**Show QR**, beside Copy, draws that same link as a QR code to scan with the
+phone's camera. The link carries the token, so nothing is drawn until you press
+it, and the code goes after a minute, on Hide, when the host changes and when you
+leave the page. It is offered only where the link is: a window served the token
+over loopback, never a remote one. Drawn in the page, so the link is sent to no
+QR service.
+
 Both are written into `web/index.html` rather than built from the settings
 table, because their controls are wired once at load; the panel moves them into
 place so they still take their turn in the order the table lists.
@@ -2452,7 +2459,7 @@ while and it has been removed — it had drifted behind the API, and maintaining
 second web UI to sit beside a native one bought nothing.
 
 **Getting there.** Open *Settings → Connect a phone* for a pairing link, and paste
-it into the app. It keeps the token and sends it as a header; the link is only how the
+it into the app, or press **Show QR** and scan it. It keeps the token and sends it as a header; the link is only how the
 token travels.
 
 Reaching the bridge from outside your network is a deployment choice, and

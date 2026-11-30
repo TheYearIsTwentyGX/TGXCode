@@ -120,6 +120,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'img-scrim', 'img-title', 'img-copy', 'img-save', 'img-view',
     'img-nav', 'img-prev', 'img-occ', 'img-next', 'img-jump',
     'pair-url', 'pair-host', 'pair-hosts', 'pair-note', 'pair-copy',
+    'pair-qr-btn', 'pair-qr', 'pair-qr-code', 'pair-qr-note',
     'restart-scrim', 'restart-lede', 'restart-problems',
     'restart-fix', 'restart-go', 'preview']) {
     dom[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = $(id);

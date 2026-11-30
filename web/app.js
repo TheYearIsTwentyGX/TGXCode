@@ -12,6 +12,7 @@ import {
     syncPreviewAgent, wirePreviewAgent,
 } from './preview-agent.js';
 import { opensInPreview } from './link-policy.js';
+import { syncPairingQr, wirePairingQr } from './pairing-qr.js';
 import { openPagesMenu } from './preview-menu.js';
 import { loadPrOwners, wirePrRefs } from './pr-refs.js';
 import { liveOverDock, liveOverFixed } from './live-over.js';
@@ -4530,6 +4531,11 @@ window.addEventListener('blur', () => closeContextMenu({ focus: false }));
 const PAIR_HOST_KEY = 'cs.pairHost';
 
 export function refreshPairUrl() {
+    writePairUrl();
+    syncPairingQr();
+}
+
+function writePairUrl() {
     const token = pairToken();
     const base = dom.pairHost.value.trim().replace(/\/+$/, '');
     if (!token) {
@@ -4622,6 +4628,7 @@ export async function loadPairing() {
 }
 
 dom.pairHost.addEventListener('input', refreshPairUrl);
+wirePairingQr();
 dom.pairCopy.addEventListener('click', async () => {
     if (!dom.pairUrl.value) { dom.pairHost.focus(); return; }
     // Remembered on use rather than on every keystroke, so a half-typed host does

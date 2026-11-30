@@ -478,6 +478,13 @@
    remembered host is a URL — both belong in a field the width of the row rather
    than one you scroll sideways through. */
 .settings-text.is-long { width: 100%; }
+.pair-acts { display: flex; gap: var(--sp-8); }
+/* The pairing QR (web/pairing-qr.js). The code brings its own white ground and
+   quiet zone, so nothing here may tint or round into it. */
+.pair-qr { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-8); margin-top: var(--sp-6); }
+.pair-qr[hidden] { display: none; }
+.pair-qr-code svg { display: block; width: 240px; height: 240px; }
+.pair-qr .settings-row-note { flex: 1; min-width: 20ch; }
 /* A list typed one entry per line — the preview's domains and URLs. */
 .settings-list { display: block; width: 100%; resize: vertical; line-height: var(--lh-base); }
 

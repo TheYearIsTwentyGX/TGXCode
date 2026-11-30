@@ -429,6 +429,8 @@ bridge is on, proxying to the same loopback socket. Everything below that says
 4. **Install Tailscale on the phone** and sign in to the same tailnet.
 
 5. **Pair the phone.** In the desktop window, open *Settings → Connect a phone*.
+   **Show QR** draws the link as a code to scan; it comes down after a minute, and
+   anybody who can see the screen meanwhile can scan it too.
    It asks the bridge what this machine is actually called — `/api/pairing` shells
    out to `tailscale` on `PATH`, or `tailscale.exe` on the Windows host when there
    is none — so the link comes prefilled and correct, and the note
