@@ -39,7 +39,10 @@ async function handle(req, res, url, pathname, seg, who) {
             Connection: 'keep-alive',
             'X-Accel-Buffering': 'no',
         });
-        const client = { res, subs: new Map(), agent: null, overview: false, taskboard: false };
+        const client = { res, subs: new Map(), agent: null, overview: false, taskboard: false,
+            // The desktop window says so, for `POST /api/sessions/:id/open`. Only
+            // believed of a local caller: a phone is never the window to raise.
+            shell: url.searchParams.get('shell') === '1' && !who.remote };
         clients.set(id, client);
         sseSend(client, 'hello', { clientId: id, version: cfg.VERSION });
 

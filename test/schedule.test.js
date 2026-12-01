@@ -514,7 +514,7 @@ const show = (ms) => (ms == null ? 'null' : new Date(ms).toString().slice(0, 21)
 // --- the store ----------------------------------------------------------
 
 const FIELDS = ['id', 'enabled', 'title', 'cwd', 'prompt', 'model', 'effort', 'permissionMode',
-    'runtime', 'test', 'cron', 'once', 'gate', 'createdBy', 'lastSlotAt', 'lastFiredAt', 'lastSessionId',
+    'runtime', 'test', 'cron', 'once', 'gate', 'budget', 'createdBy', 'lastSlotAt', 'lastFiredAt', 'lastSessionId',
     'lastOutcome', 'lastSkipReason', 'lastError', 'lastMarker', 'reviewed',
     'sweepSlotAt', 'sweepUntil', 'runs', 'createdAt', 'updatedAt'];
 
@@ -1456,6 +1456,32 @@ const pr = (number, over = {}) => ({
     assert.strictEqual(s.create({ cwd: '/a', prompt: 'p', cron: '0 2 * * *',
         createdBy: { title: 'no id' } }).createdBy, null, 'no session id, no provenance');
     ok('createdBy is kept through clean(), a reload and a PATCH');
+}
+
+{
+    // A run's budget (bridge/budget.js): kept through create, a reload and a
+    // PATCH; cleared by null; anything malformed is dropped rather than stored.
+    const s = fresh();
+    const row = s.create({ cwd: '/a', prompt: 'p', cron: '0 2 * * *', budget: { usd: 5, junk: 1 } });
+    assert.deepStrictEqual(row.budget, { usd: 5 });
+    s.flush();
+    assert.deepStrictEqual(new Schedules().get(row.id).budget, { usd: 5 }, 'survives a reload');
+    assert.deepStrictEqual(s.update(row.id, { budget: { tokens: 1000 } }).budget, { tokens: 1000 });
+    assert.strictEqual(s.update(row.id, { title: 'x' }).budget.tokens, 1000, 'an unrelated PATCH keeps it');
+    assert.strictEqual(s.update(row.id, { budget: null }).budget, null);
+    assert.strictEqual(s.create({ cwd: '/a', prompt: 'p', cron: '0 2 * * *' }).budget, null, 'absent is null');
+    assert.strictEqual(s.create({ cwd: '/a', prompt: 'p', cron: '0 2 * * *', budget: { usd: -3 } }).budget,
+        null, 'a bad one is not stored');
+
+    // The route's validation: shape, and the unit its runtime is measured in.
+    const { scheduleFields } = require('../bridge/scheduler');
+    const who = { remote: false };
+    assert.deepStrictEqual(scheduleFields({ budget: { usd: 2 } }, who, { partial: true }).fields.budget, { usd: 2 });
+    assert.strictEqual(scheduleFields({ budget: null }, who, { partial: true }).fields.budget, null);
+    assert.match(scheduleFields({ budget: { usd: 0 } }, who, { partial: true }).error, /usd/);
+    assert.match(scheduleFields({ budget: { usd: 2 }, runtime: 'codex' }, who, { partial: true }).error, /tokens/);
+    assert.ok(!scheduleFields({ budget: { tokens: 9 }, runtime: 'codex' }, who, { partial: true }).error);
+    ok('a schedule budget is stored, cleared, and refused when it does not fit the runtime');
 }
 
 fs.rmSync(home, { recursive: true, force: true });

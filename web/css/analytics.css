@@ -11,6 +11,11 @@
 /* ── header ──────────────────────────────────────────────────────────── */
 
 .an-head-cost { font-variant-numeric: tabular-nums; cursor: help; }
+.an-head-budget { margin-left: var(--sp-1); font-variant-numeric: tabular-nums; }
+button.an-head-budget { color: var(--text-3); }
+button.an-head-budget.tripped { color: var(--red); }
+.an-budget-input { width: 8ch; font: inherit; padding: 0 var(--sp-1); }
+.an-budget-error { color: var(--red); margin-left: var(--sp-1); }
 
 /* ── range ───────────────────────────────────────────────────────────── */
 

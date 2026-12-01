@@ -36,7 +36,7 @@ import {
     browseNote, browseTo, cancelMkdir, setPickerTab, startMkdir, submitMkdir,
 } from './picker.js';
 import {
-    describeCronSoon, paintGateFields, paintNewAttach, paintNewSend, paintTriggerFields, setTrigger, setWhen,
+    describeCronSoon, paintBudget, paintGateFields, paintNewAttach, paintNewSend, paintTriggerFields, setTrigger, setWhen,
 } from './trigger.js';
 import { openPublish } from '../github/publish.js';
 import { openClone } from '../github/clone.js';
@@ -236,6 +236,11 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     // The two fields only a schedule has.
     dom.newCronRow.hidden = !schedMode;
     dom.newGateRow.hidden = !schedMode;
+    dom.newBudgetRow.hidden = !schedMode;
+    {
+        const b = sched && sched.budget;
+        dom.newBudget.value = !b ? '' : (sched.runtime === 'codex' ? b.tokens || '' : b.usd || '');
+    }
     // The picker rather than an expression, and filled from the bridge's own
     // reading of one: `cronForm` is what says which row an existing schedule
     // belongs on. A new schedule opens on Weekly, Tue–Sat at 02:00 — the same
@@ -259,6 +264,7 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     setTrigger(sched ? sched.trigger : null);
     paintTriggerFields(sched ? sched.id : null);
     if (schedMode) describeCronSoon();
+    if (schedMode) paintBudget();
 
     // Schedule mode swaps Start and Save-as-draft for one button: a schedule you
     // have written has not run and is not meant to yet, so "keep this" and "do
@@ -839,7 +845,7 @@ export function wireNewDialog() {
         n.addEventListener('click', closeNew);
     }
     closeOnClickOutside(dom.newScrim, closeNew);
-    dom.newRuntime.addEventListener('change', () => { paintNewRuntime(); paintGateFields(); });
+    dom.newRuntime.addEventListener('change', () => { paintNewRuntime(); paintGateFields(); paintBudget(); });
 
     dom.newTabRecent.addEventListener('click', () => setPickerTab('recent'));
     dom.newTabBrowse.addEventListener('click', () => setPickerTab('browse', { load: true }));

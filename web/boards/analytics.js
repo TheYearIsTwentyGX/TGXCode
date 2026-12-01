@@ -19,7 +19,7 @@
 // because nothing here reads their bindings at module top level.
 
 import { html, render, useState } from '../vendor/preact.js';
-import { get } from '../api.js';
+import { get, put } from '../api.js';
 import { state } from '../state.js';
 import { dom } from '../dom.js';
 import { agentOf } from '../capabilities.js';
@@ -114,8 +114,71 @@ export async function loadSessionSpend(id) {
 export function applySessionSpend(p) {
     if (!state.current || p.sessionId !== state.current.sessionId) return;
     state.spend = { ...(state.spend || {}), sessionId: p.sessionId, totals: p.totals,
-        ...(p.basis && { basis: p.basis }) };
+        ...(p.basis && { basis: p.basis }), ...('budget' in p ? { budget: p.budget } : {}) };
     renderHeader();
+}
+
+/** A `session-budget` push: the budget was set, raised or cleared somewhere. */
+export function applySessionBudget(p) {
+    if (!state.current || p.sessionId !== state.current.sessionId) return;
+    state.spend = { ...(state.spend || {}), sessionId: p.sessionId, budget: p.budget };
+    renderHeader();
+}
+
+const BUDGET_HINT = 'API-equivalent: on a Claude plan this is a list-price estimate, not a charge.';
+
+/**
+ * Set, change or clear the open session's budget (bridge/budget.js). Empty
+ * clears it. Dollars for Claude, tokens for Codex.
+ */
+async function saveBudget(id, codex, text) {
+    const raw = String(text || '').replace(/[$,\s]/g, '');
+    const n = raw === '' ? null : Number(raw);
+    if (n !== null && !(n > 0)) return 'a number above 0, or empty for none';
+    const body = { budget: n === null ? null : codex ? { tokens: Math.round(n) } : { usd: n } };
+    try {
+        const out = await put(`/api/sessions/${encodeURIComponent(id)}/budget`, body);
+        applySessionBudget({ sessionId: id, budget: out.budget });
+        return null;
+    } catch (err) {
+        return err.message || 'could not save';
+    }
+}
+
+/** The header's budget control: "of $5 budget", or a link to add one. */
+function BudgetBit({ sp }) {
+    const [editing, setEditing] = useState(false);
+    const [error, setError] = useState(null);
+    const id = sp.sessionId;
+    const codex = sp.basis === 'tokens';
+    const b = sp.budget;
+    const cap = b ? (b.limit.usd !== undefined ? money(b.limit.usd) : `${tokens(b.limit.tokens)} tok`) : null;
+    if (editing) {
+        const done = async (e) => {
+            const err = await saveBudget(id, codex, e.target.value);
+            if (err) { setError(err); return; }
+            setEditing(false);
+            setError(null);
+        };
+        return html`<span class="an-head-budget">
+            <input class="an-budget-input" type="text" inputmode="decimal" autofocus
+                aria-label=${codex ? 'Budget in tokens' : 'Budget in API-equivalent dollars'}
+                placeholder=${codex ? 'tokens' : '$ API-eq'} title=${codex ? 'Tokens. Empty for none.' : `${BUDGET_HINT} Empty for none.`}
+                value=${b ? (codex ? b.limit.tokens : b.limit.usd) : ''}
+                onKeyDown=${(e) => {
+                    if (e.key === 'Enter') done(e);
+                    if (e.key === 'Escape') { setEditing(false); setError(null); }
+                }}
+                onBlur=${() => { setEditing(false); setError(null); }} />
+            ${error && html`<span class="an-budget-error">${error}</span>`}
+        </span>`;
+    }
+    const title = b
+        ? `${b.trippedAt ? 'Spent: the bridge stopped this session. ' : ''}Budget ${cap}`
+            + `${codex ? '' : ` API-equivalent. ${BUDGET_HINT}`} Click to change; empty clears it.`
+        : `Give this session a budget: the bridge stops it when it is spent.${codex ? '' : ` ${BUDGET_HINT}`}`;
+    return html`<button type="button" class=${`an-head-budget link-btn${b && b.trippedAt ? ' tripped' : ''}`}
+        title=${title} onClick=${() => setEditing(true)}>${b ? `of ${cap} budget` : 'budget…'}</button>`;
 }
 
 /** The header's cost bit, or null when there is nothing to say. */
@@ -123,14 +186,15 @@ export function spendBit(sep) {
     const sp = state.spend;
     if (!sp || !state.current || sp.sessionId !== state.current.sessionId) return null;
     const t = sp.totals;
-    if (!t || !t.messages) return null;
+    const budget = html`<${BudgetBit} key="budget" sp=${sp} />`;
+    if (!t || !t.messages) return sp.budget ? [sep('spend'), budget] : null;
     // A Codex session: tokens, and nothing that looks like money.
     if (sp.basis === 'tokens') {
         const said = `${tokens(t.tokens)} tokens over ${t.messages} responses, spawned agents included — `
             + `${breakdown(t)}\nNo cost is shown: there are no prices here for ${agentOf(state.current).name}'s `
             + 'models, and a ChatGPT plan is not billed per token.';
         return [sep('spend'), html`<span key="spend" class="an-head-cost" title=${said}
-            >${`${tokens(t.tokens)} tok`}</span>`];
+            >${`${tokens(t.tokens)} tok`}</span>`, budget];
     }
     const unpriced = t.unpricedTokens ? ` · ${tokens(t.unpricedTokens)} tokens on models with no known price` : '';
     const title = `API-equivalent cost: these tokens at API list prices`
@@ -138,7 +202,7 @@ export function spendBit(sep) {
         + `${tokens(t.tokens)} tokens over ${t.messages} responses, subagents included — `
         + `${breakdown(t)}${unpriced}`;
     return [sep('spend'), html`<span key="spend" class="an-head-cost" title=${title}
-        >${`≈${money(t.costUsd)} API-eq · ${tokens(t.tokens)} tok`}</span>`];
+        >${`≈${money(t.costUsd)} API-eq · ${tokens(t.tokens)} tok`}</span>`, budget];
 }
 
 // ── the board ───────────────────────────────────────────────────────────

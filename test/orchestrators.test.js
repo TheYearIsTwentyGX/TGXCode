@@ -432,7 +432,7 @@ function harness(name) {
     const a = spawnOptsFromTask(task, {});
     assert.deepStrictEqual(a, { prompt: 'user words', title: 'Mine', cwd: '/w', model: 'haiku', effort: null,
         permissionMode: 'plan', worktree: 'named', worktreeBase: 'dev', test: true, origin: task.origin,
-        runtime: 'claude' });
+        runtime: 'claude', budget: null });
     const b = spawnOptsFromTask(task, { prompt: 'with context', title: 'Theirs', cwd: '/elsewhere',
         model: 'opus', effort: 'high', permissionMode: 'auto', worktree: false });
     assert.strictEqual(b.prompt, 'with context', 'the orchestrator may add context');

@@ -12,7 +12,8 @@
 // the toast, the log and the phone cannot disagree about a category:
 //
 //   turnFinished  'never' | 'background' | 'always'
-//   failures      a failed turn, a send that never ran, a turn gone silent
+//   failures      a failed turn, a send that never ran, a turn gone silent,
+//                 a session stopped by its budget (bridge/budget.js)
 //   permissions   a tool, a plan, sudo, a secret
 //   questions     a question
 //   workerTurns   'notify' | 'orchestrator' — a live worker's finished (or
@@ -37,6 +38,7 @@ const CATEGORY = {
     failed: 'failures',
     'send-failed': 'failures',
     stalled: 'failures',
+    budget: 'failures',
     ask: null,   // by ask kind, below
 };
 

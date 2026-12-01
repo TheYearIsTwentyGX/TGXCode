@@ -1971,6 +1971,16 @@
         <div id="new-cron-note" class="note">Five fields, local time: minute hour
           day-of-month month day-of-week.</div>
       </div>
+      <!-- What one run may spend before the bridge stops it — bridge/budget.js.
+           Dollars for Claude, tokens for Codex; the note says which, and that a
+           dollar figure is list price, not what a plan bills. -->
+      <div class="field" id="new-budget-row" hidden>
+        <label for="new-budget">Stop a run once it has spent</label>
+        <span class="budget-in"><span id="new-budget-unit">$</span>
+          <input id="new-budget" class="when-in" type="text" inputmode="decimal"
+                 placeholder="no limit" spellcheck="false"></span>
+        <div class="note" id="new-budget-note"></div>
+      </div>
       <div class="field" id="new-gate-row" hidden>
         <label for="new-gate-kind">Only run when there is something to do</label>
         <select id="new-gate-kind">

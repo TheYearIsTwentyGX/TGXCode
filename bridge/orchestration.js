@@ -64,6 +64,7 @@ const codexModels = require('./codex/models');
 const { CODEX_WINDOW_PREFIX } = require('./orchestrators');
 const workerRead = require('./worker-read');
 const { settled } = require('./minted');
+const budget = require('./budget');
 const { inTemp } = require('./sessions');
 const pulls = require('./pulls');
 const prStore = require('./pr-store');
@@ -84,6 +85,8 @@ let codexQuota = null;
 let normalizeMode = null;
 let sessionCwd = null;
 let tooManyCreates = null;
+// bridge/budget.js's store; null in tests that do not give one.
+let budgets = null;
 // The drafts store, and a function that tells the windows it changed — for a
 // task going back to being a draft. Optional so the tests can leave them out.
 let drafts = null;
@@ -105,6 +108,7 @@ let resumeGraceMs = 60_000;
 
 function init(deps) {
     ({ store, pool, index, flags, prefs, usage, normalizeMode, sessionCwd, tooManyCreates } = deps);
+    budgets = deps.budgets || null;
     drafts = deps.drafts || null;
     draftsChanged = deps.draftsChanged || (() => {});
     onNewDecisions = deps.onNewDecisions || (() => {});
@@ -815,6 +819,11 @@ async function spawn(orchId, opts) {
     const said = { model: chosen.model, effort: chosen.effort, modelSource: chosen.source,
         overridden: chosen.overridden, ...(codex ? { runtime } : {}) };
     if (!opts.prompt || !String(opts.prompt).trim()) throw refuse(400, 'prompt is required');
+    // The orchestrator may tighten its workers' budget, never loosen the user's.
+    const capped = budget.tighter(opts.budget || null, o.settings.workerBudget || null);
+    const unfit = budget.fitsRuntime(opts.budget || null, runtime);
+    if (unfit) throw refuse(400, unfit);
+    opts = { ...opts, budget: budget.limitFor(capped, runtime) };
     if (item) store.settle(orchId, item.id, { status: 'resolved', outcome: 'spawned', by: 'orchestrator' });
     if (running(orchId) >= o.settings.maxRunning) {
         const row = store.queueSpawn(orchId, {
@@ -955,6 +964,9 @@ async function place(orchId, opts, free, { o, base, title, sessionId, wantTree }
         throw refuse(502, `the worker did not start: ${got.error}`);
     }
     id = got.out.sessionId;
+    if (budgets && opts.budget) {
+        budgets.set(id, opts.budget, { source: { kind: 'worker', id, title, orchId } });
+    }
     const parentFlags = flags.get(orchId);
     // A test orchestrator's workers are test sessions, and so is a test draft's.
     flags.set(id, { title, ...(parentFlags.test || opts.test ? { test: true } : {}) });
@@ -1099,6 +1111,19 @@ function stopKeeping(r, why, opts = {}) {
     }
     r.handOverQueue(why);
     return r.stop(opts);
+}
+
+/**
+ * A worker passed its budget (bridge/budget.js): its orchestrator hears it as a
+ * note, so it does not wait on a report that is not coming. A session that is
+ * not a worker is left alone.
+ */
+function noteBudget(sessionId, text) {
+    const o = store.orchestratorOf(sessionId);
+    if (!o) return null;
+    return file(o.id, { workerId: sessionId, kind: 'note',
+        text: `${text}, so the bridge stopped it. Do not send it more work unless the user raises `
+            + 'its budget; report what it got done instead.' });
 }
 
 async function stopWorker(orchId, workerId, { hard = false } = {}) {
@@ -1801,5 +1826,5 @@ module.exports = {
     init, payload, roleOf, resolveId, runtimeOfSession, runtimesInPlay, windowsFor, resumeFinds, ownModel, applyOwnModel, modelBrief, enable, disable, spawn, sendTo, read, answer, stopWorker, closeWorker,
     fileTask, withdrawTask, list,
     report, noteAutoResume, resume, drainSpawns, moveTo, moveToCheckout, cancelMove, settleMove, usageFor, setSummary, answerDecision, onPrsChanged, checkUsage, checkWakes, rearmPause, armWake, forget, nudge, scheduleNudge, emit, defaultSettings,
-    onPermissionRequest, onPermissionResolved, onTurnComplete, onStatus,
+    onPermissionRequest, onPermissionResolved, onTurnComplete, onStatus, stopKeeping, noteBudget,
 };

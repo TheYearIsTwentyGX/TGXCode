@@ -114,6 +114,9 @@ const HOME = os.homedir();
     check('devservers stop', (await call('POST', '/api/devservers/stop', { headers: PHONE, body: { port: 1 } })).status, 403);
     check('devbrowser status', (await call('GET', '/api/devbrowser/status', { headers: PHONE })).status, 403);
     check('reveal', (await call('POST', '/api/sessions/abc/reveal', { headers: PHONE, body: {} })).status, 403);
+    // `tgx open`: it raises a desktop window, which a phone is not in front of.
+    check('opening a session in the desktop window',
+        (await call('POST', '/api/sessions/abc/open', { headers: PHONE, body: {} })).status, 403);
     // Reveal's argument at file granularity, plus one of its own: pointed at a
     // .ps1 in the checkout, Windows runs it.
     check('opening a file', (await call('POST', '/api/sessions/abc/open-file', {
@@ -857,6 +860,12 @@ const HOME = os.homedir();
         (await call('POST', '/api/sessions/abc/permission', {
             headers: PHONE, body: { requestId: 'x', decision: 'allow' },
         })).status, 404);
+    // `tgx notify`'s route is open remotely (docs/remote.md). An empty body is
+    // its own 400, so nothing is filed in the shared notification log.
+    check('raise a notification (reaches its own validation)',
+        (await call('POST', '/api/notify', { headers: PHONE, body: {} })).status, 400);
+    check('set a session\'s budget (404 = no such session, not refused)',
+        (await call('PUT', '/api/sessions/abc/budget', { headers: PHONE, body: { budget: null } })).status, 404);
     check('start an ordinary session (reaches its own validation)',
         (await call('POST', '/api/sessions', { headers: PHONE, body: { cwd: HOME } })).status, 400);
 

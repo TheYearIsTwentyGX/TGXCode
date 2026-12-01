@@ -563,6 +563,12 @@ const SCHEDULE = {
                 enum: EFFORTS,
                 description: 'How hard the model thinks. Defaults to the usual one.',
             },
+            budgetUsd: {
+                type: 'number',
+                description: 'Optional cap on what one run may spend, in API-equivalent dollars '
+                    + '(list price; not a bill on a Claude subscription). Past it the run is stopped '
+                    + 'and the user notified.',
+            },
         },
         required: ['prompt'],
     },
@@ -812,6 +818,14 @@ const SPAWN_WORKER = {
                 type: 'string', enum: ['claude', 'codex'],
                 description: 'Which agent the worker runs on: claude (Claude Code) or codex (Codex). '
                     + 'Defaults to the one you run on. A task keeps the user\'s pick.',
+            },
+            budget: {
+                type: 'object',
+                description: 'Optional spending cap. The bridge stops the worker and tells you when it is '
+                    + 'spent. {usd} in API-equivalent dollars for a Claude worker (list price, not a '
+                    + 'bill on a subscription), {tokens} for a Codex worker. The user\'s worker budget '
+                    + 'setting still applies: you can ask for less, never more.',
+                properties: { usd: { type: 'number' }, tokens: { type: 'integer' } },
             },
         },
     },
@@ -1504,6 +1518,7 @@ async function callSchedule(id, args) {
         effort: EFFORTS.includes(args.effort) ? args.effort : null,
         permissionMode: mode,
         from: SESSION_ID,
+        ...(Number.isFinite(args.budgetUsd) ? { budget: { usd: args.budgetUsd } } : {}),
     });
     if (r.error) return toolError(id, r.error);
     if (!r.ok) return toolError(id, msgOf(r));
@@ -1517,6 +1532,7 @@ async function callSchedule(id, args) {
         `    next run: ${next}`,
         `    runs in: ${row.cwd}, ${row.permissionMode} mode${row.test ? ', test only' : ''}`,
     ];
+    if (row.budget && row.budget.usd) lines.push(`    budget: $${row.budget.usd} API-equivalent per run`);
     if (SESSION_ID) lines.push(`    made by this session: ${SESSION_ID}`);
     lines.push('', 'The user can see and change it in the Schedules panel. '
         + 'Tell them it is set, and when.');
@@ -1752,7 +1768,7 @@ async function callSpawnWorker(id, args) {
         task: args.task,
         prompt: args.prompt, title: args.title, cwd: args.cwd, worktree: args.worktree,
         permissionMode: args.permissionMode, model: args.model, effort: args.effort,
-        runtime: args.runtime,
+        runtime: args.runtime, budget: args.budget,
     });
     if (failed) return failed;
     const runsAt = `${body.runtime && body.runtime !== 'claude' ? `on ${body.runtime === 'codex' ? 'Codex' : body.runtime}, ` : ''}${modelLine(body)}`;

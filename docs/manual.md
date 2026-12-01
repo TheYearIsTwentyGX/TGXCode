@@ -793,6 +793,66 @@ If one attempt fails to start, for example Codex is signed out, the others still
 The toast names the failure, and its empty worktree is left on disk, as a failed
 single start's is.
 
+### Budgets for unattended work
+
+A schedule that runs at 2 AM, an orchestrator's workers and a set of attempts all spend
+with nobody watching. Give them a **budget** and the bridge stops them once it is spent:
+
+- **A schedule.** *Stop a run once it has spent* in the schedule dialog. Each run gets
+  the cap, and the card shows it.
+- **Workers.** *Stop a worker past $ … or … Codex tokens* in an orchestrator's
+  settings. The orchestrator can give one worker a lower cap through `spawn_worker`,
+  never a higher one.
+- **Any session.** Click *budget…* beside the cost in the conversation header and type
+  an amount; empty clears it. A new budget counts only what is spent from then on.
+
+**The unit is per agent.** A Claude session is measured in **API-equivalent dollars**:
+its tokens at API list prices, the same figure the header and Analytics show. On a
+Claude subscription that is an estimate, not what you pay. TGXCode cannot tell which
+plan you are on, so every budget field says so. A Codex session is measured in tokens,
+because Codex is never priced here.
+
+A percentage of the five-hour or weekly window would read better on a subscription,
+but those windows are shared by every session on the account and by claude.ai, so one
+session's share of them cannot be measured. For "stop everything at 90% of my window",
+use the orchestrator's usage cutoff.
+
+**When the budget is spent**, the turn is interrupted the way Stop interrupts it, and
+anything queued goes back to the composer. A loud notification says *Worker "X" hit its
+$5.00 API-equivalent budget*, and it reaches the phone if push is on. For a worker, the
+orchestrator gets a note in its inbox too. That happens once. After that, anything sent
+to the session waits on its composer instead of starting a turn, until you raise or
+clear the budget, which sends it.
+
+The spend is read at the end of every turn and, for budgeted sessions only, every 30
+seconds or so while a turn runs. It can therefore overshoot by whatever one stretch of
+a turn costs.
+
+### The `tgx` command
+
+`bin/tgx` drives the app from a shell or a script. It is plain Node with no
+dependencies. Link it onto your PATH (`ln -s "$PWD/bin/tgx" ~/.local/bin/tgx` from the
+checkout) or call it by path.
+
+| Command | Does |
+|---|---|
+| `tgx sessions [--all] [-q text]` | One line per session: id, `live` or `-`, project, title. Archived ones only with `--all` |
+| `tgx send <id> "message"` | Sends to a session in the permission mode it is already in |
+| `tgx new --cwd <dir> "prompt"` | Starts a session and prints its id. `--title`, `--model`, `--effort`, `--mode`, `--test` |
+| `tgx fire <scheduleId>` | Runs a schedule now, as its Run now button does. `--api --text "…"` fires an API-triggered one with a payload |
+| `tgx notify "text"` | Raises a TGXCode notification, which reaches History, the desktop and push. `--title`, `--session <id>`. At most 30 a minute |
+| `tgx open <id>` | Brings the desktop window forward on that session. With no window open it prints the page's URL and opens it in a browser (`--no-browser` only prints) |
+
+A session id can be shortened to any prefix that matches only one session. `--json`
+prints the bridge's answer unchanged. The exit codes are for scripts: 0 ok, 1 bad
+usage, 2 refused, 3 no bridge on that port, 4 not authorised, 5 not found, 6 anything
+else.
+
+**Which bridge** it talks to: `--port`, else `TGXCODE_PORT`, else 45888. `--verbose`
+says which, and which checkout that bridge serves. Run from a worktree, it refuses
+45888 unless you name it with `--port`, the rule `scripts/restart-bridge.sh` keeps, so
+an agent in a worktree reaches its own dev bridge rather than your window.
+
 ### Folded tool calls
 
 Between one message and the next an agent may make thirty tool calls, and a
@@ -2912,6 +2972,27 @@ native app, and the web UI has no mobile variant.
 
 ## Notes and limits
 
+- **How Claude usage is billed depends on Anthropic's plan terms, and those have
+  moved.** TGXCode runs every Claude session as `claude -p --input-format stream-json
+  --output-format stream-json` (`bridge/runtimes/claude/process.js`), and the one-line
+  "where it stands" summary on each rail card is a short `claude -p` call too
+  (`bridge/standing.js`). Anthropic's help article
+  [*Use the Claude Agent SDK with your Claude plan*](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan),
+  dated October 30, 2026 and read on November 30, 2026, puts `claude -p` in the same
+  group as the Agent SDK. In its own words:
+
+  - *Update June 15, 2026*: "We've paused the previously-announced changes to Claude
+    Agent SDK usage." "For now, nothing has changed: Claude Agent SDK, `claude -p`, and
+    third-party app usage still draw from your subscription limits."
+  - *Update October 7, 2026*: "Claude Max, Ultra, and Team plans now include monthly
+    API credits." "They cover the Claude API, Claude Managed Agents, and the Claude
+    Agent SDK and `claude -p` when you run them with an API key from your linked
+    Claude Console organization." For a plan sign-in: "Nothing changes for your plan:
+    the Claude Agent SDK and `claude -p` still draw from your subscription limits."
+
+  So, as of that page, `claude -p` signed in with a plan draws from your subscription
+  limits, and the previously announced changes to Agent SDK usage are paused. The page
+  gives no date for them to resume. Check the article itself before relying on this.
 - **Reasoning is usually blank.** Claude Code writes the signature of a thinking
   block but strips its text — across the 6,898 blocks on this machine only 29
   kept any. Newer sessions do keep it, and those render; older ones show nothing

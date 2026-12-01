@@ -108,7 +108,9 @@ const KIND_GATE = { ask: 'asks', failed: 'failed', finished: 'finished', decisio
 // What a notification row (bridge/notifications.js) becomes. Rows of types not
 // here — a peer message, a handoff, a subagent finishing — are not pushed.
 const ROW_KIND = { permission: 'ask', plan: 'ask', question: 'ask',
-    failed: 'failed', stalled: 'failed', finished: 'finished', 'autopilot-stopped': 'pr' };
+    failed: 'failed', stalled: 'failed', finished: 'finished', 'autopilot-stopped': 'pr',
+    // Stopped work, so the failures setting gates it. See bridge/budget.js.
+    budget: 'failed', external: 'other' };
 
 // Fixed, ASCII, and all minimal content says. ASCII because ntfy reads the
 // title from a header and Node refuses a header it cannot write as latin1.
@@ -122,6 +124,8 @@ const HEADLINE = {
     decision: 'A decision is needed',
     'pr-wake': 'A PR needs attention',
     'autopilot-stopped': 'Auto-fix stopped on a PR',
+    budget: 'A budget was spent',
+    external: 'TGXCode notification',
     test: 'TGXCode test notification',
 };
 

@@ -513,6 +513,21 @@ refused for: those execute whatever a repository declares, this executes one
 fixed operation with nowhere new to reach, and only one can be in flight at a
 time so it cannot be turned into a fan of processes.
 
+**`POST /api/notify`, which `tgx notify` calls, is allowed remotely.** It files a loud
+notification row of type `external` and pushes it like any other. A phone posting one
+mostly notifies itself, but a script on another machine behind the same pairing
+(a CI job, a home-automation hook) is the case the route is for, and refusing it
+would push those callers to `/send`, which is more power, not less. It grants
+nothing beyond being noticed: the text is data, clipped to 500 characters, never run
+or rendered as markup, and a `sessionId` must name a session that exists. What it
+can do is buzz a phone, so it is rate-limited, **30 a minute for the whole bridge**,
+not per caller, because a flood is a flood whoever sends it. A setting of the user's
+(Settings › Push, *Other*) can still silence it.
+
+**A session's budget, `PUT /api/sessions/:id/budget`, is allowed too.** A phone may
+already start turns and stop them, so capping what they spend is no new power;
+raising a cap is the same as sending another message.
+
 **PR autopilot's toggle, `POST /api/autopilot`, is allowed too**, and its sibling,
 **Merge when ready**, is not (table below). Turning Auto-fix on has the bridge send the
 PR's own session a message when the PR moves. A phone can already send that session
@@ -559,6 +574,7 @@ sessions with `POST /api/sessions`; this grants less than either.
 | `/api/sessions/:id/reveal`, `POST /api/fs/open`, `/api/devbrowser/*` | Drives windows on the host's desktop — Windows' under WSL, the local one on a Linux machine; the refusal does not care which. Pointless from a phone either way — and `/api/fs/open` hands that desktop a path out of a transcript to launch, which is a thing to do while sitting in front of it or not at all. It is also the reason a remote page is served no `tgx-host` meta tag: with nowhere for a path to point, the transcript draws it as text rather than as a link whose click would 403. |
 | `POST /api/sessions/:id/handoff` | Starts a turn in a session nobody is looking at, and wakes one that has no process at all. Reasonable for an agent on this machine that just changed something the other session depends on; not reasonable to reach in for from a phone, where a leaked token would mean every session on the machine spending tokens on words nobody typed. Note that a phone *may* still send to a session through `/send` — the difference is that a person is choosing the session and the words, one at a time. |
 | `POST /api/sessions/:id/orchestrator/{spawn,next,send,answer,read,stop,close,summary}`, `POST /api/sessions/:id/report` | An orchestrator's own tools, and a worker's. They start sessions in fresh worktrees, answer those sessions' prompts and hand them work — the `handoff` row above several times over, on the machine's behalf rather than a person's. Reading the payload, changing its settings, dismissing an item, recording a decision's answer, Resume, Move to main checkout and Move to… (`…/orchestrator/move`, and cancelling one) stay open: a phone is a reasonable place to watch an orchestrator, answer what it asked, and restart one the usage cutoff stopped. Moving one ends its process and changes where the next message starts it, but it starts nothing and touches no files, so it is no more than a Stop. `read` is refused although its `digest` mode only reads, because `ask` mode sends a message and the route is one route; the desktop's worker drawer reads progress through it, so a desktop page opened remotely shows "could not read its progress" there and nothing else. |
+| `POST /api/sessions/:id/open` | `tgx open`: raises the desktop window and shows a session there. A window nobody is in front of is the row above's reason. An `/api/events` stream from a remote caller is never counted as a desktop window either, whatever it says. |
 | `POST /api/sessions/:id/open-file` | Opens a repository file in its default program — a window on this machine's desktop, which is the row above's reason. It has a second one the others do not: pointed at a `.ps1` or an `.exe` in the checkout, Windows will run it, and at a `.desktop` or an `.AppImage`, so will a Linux desktop. That is strictly less than `/api/terminals/*` already grants and is refused for the same reason. Its sibling `GET /api/sessions/:id/diff` is **not** refused — a diff is a read, its bytes already reach a phone inside the tool results it renders, and it is scoped to the session's own repository root rather than only to the allowed roots. A file extension denylist was once considered and rejected here, on the grounds that it would refuse opening the script you were editing; that was wrong about what the denylist costs, and the route now applies `isLaunchable` — see `docs/api.md`. It refuses nothing, it *reveals* the file in its folder instead of launching it, so the cost is a click. The remote refusal on this route stands regardless: it is about whose desktop the window appears on, not about what the file is. |
 | `POST /api/fs/mkdir` | Writes to the filesystem. `GET /api/fs` stays allowed, and the asymmetry is the point: reading the tree answers "where could a session start", and a phone may already start one. Creating a directory is reaching past the app into the machine. |
 | `POST /api/sessions` with `worktree` | Starting an ordinary session stays allowed; starting one in a *new worktree* is not. It runs `git worktree add`, which creates a directory and a branch in a repository on this machine — the `POST /api/fs/mkdir` row above, plus a ref. Refused whatever the mode, before the create limit is charged, and before the directory is even resolved, so the answer says nothing about whether `cwd` is a repository. |

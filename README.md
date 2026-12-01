@@ -84,6 +84,11 @@ rail. **Compare** lays them side by side (state, lines changed, cost, turns), an
 **Keep this one** archives the rest and removes the worktrees that have nothing
 uncommitted, keeping their branches.
 
+**A ceiling on unattended spend.** Give a schedule, an orchestrator's workers or
+any session a budget: API-equivalent dollars for Claude, tokens for Codex. Past it
+the turn is stopped and you are notified, on the phone too. On a subscription the
+dollar figure is list price, not a bill, and the app says so.
+
 **Dev servers, found not configured.** When a session brings a port up it appears
 as a chip; one click shows its page — in the window's own browser preview, or in
 [DevBrowser](https://github.com/TheYearIsTwentyGX/dev-browser), as Settings says —
@@ -218,7 +223,7 @@ is specific about which parts it uses:
 | | For |
 |---|---|
 | node | The bridge. `bridge/launch.sh` finds an nvm-managed one if it is not on `PATH`. |
-| `claude` | The whole point. On `PATH`, or named by `TGXCODE_CLAUDE_BIN`. |
+| `claude` | The whole point. On `PATH`, or named by `TGXCODE_CLAUDE_BIN`. Sessions run as `claude -p`, which Anthropic's plan terms group with the Agent SDK for billing; see [`docs/manual.md`](docs/manual.md) §Notes and limits for what its help article said on 2026-11-30. |
 | `bash` | `launch.sh`, the terminal pane, `restart-bridge.sh`. |
 | `util-linux` — `script`, `stty` | The pty. There is no node-pty here and no native modules; `script(1)` *is* the terminal. |
 | `iproute2` — `ss` | Which process holds a dev server's port. |
@@ -375,6 +380,12 @@ up for you.
   `~/.claude/settings.json` at `scripts/quota-statusline.py`; it refuses to
   overwrite a status line you already have.
 - **A phone.** Tailscale, then [`docs/remote.md`](docs/remote.md).
+- **The `tgx` command.** `bin/tgx` drives the app from a shell: `tgx sessions`,
+  `tgx send <id> "…"`, `tgx new --cwd . "…"`, `tgx fire <schedule>`,
+  `tgx notify "…"`, `tgx open <id>`, with `--json` and exit codes for scripts. To put
+  it on your PATH, link it into a directory that is already there, for example
+  `ln -s "$PWD/bin/tgx" ~/.local/bin/tgx` from the checkout. `tgx --help` lists the
+  rest, and [`docs/manual.md`](docs/manual.md) §The `tgx` command covers it.
 
 **Moving from another machine?** What is yours rather than the repo's lives in
 three places — copy them across before the first launch:
@@ -520,6 +531,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/skill-runs.js` | Per-session index of every skill, slash command and subagent run — start, end, result text — that the Reviews pane is filtered from |
 | `bridge/spend-index.js` | Tokens and API-equivalent cost per session, project and day, read incrementally from `message.usage` and cached; Codex sessions in tokens only, from their rollouts, kept apart |
 | `bridge/spend-history.js` | Closed days frozen per transcript in `STATE_DIR/spend-history.json`, so spend survives Claude Code deleting old transcripts; merged between bridges, read only for files that are gone |
+| `bridge/budget.js` | Per-session spending caps for unattended work (`STATE_DIR/budgets.json`): API-equivalent USD for Claude, tokens for Codex; checked as spend is re-read, soft-stops the turn and files one notice per trip |
 | `bridge/pricing.js` | API list prices per model, and the cost of one message's usage |
 | `bridge/search-index.js` | Per-session full-text index of what you and Claude said (and, clipped, tool calls), built incrementally like the turn index and in the background a slice at a time; the query and its snippets |
 | `bridge/transcript.js` | What the bridge imports to read a transcript: re-exports the Claude reader and the modules below, and `readerFor(runtime)` picks a reader |
@@ -626,6 +638,7 @@ Two rules worth knowing before you send a patch:
 | `scripts/build.js` | `npm run build` — `install.ps1` from WSL, electron-builder on Linux |
 | `scripts/release.js` | `npm run release:local` — build the Windows shell without closing the app, and publish it to the updates folder; `--info` prints what a build would be |
 | `scripts/win.js` | Helpers for reaching the Windows side from WSL |
+| `bin/tgx` | The `tgx` shell command: the HTTP API with the token and client headers, finding the port and refusing the everyday one from a worktree; `--json` and exit codes |
 | `scripts/restart-bridge.sh` | `npm run restart` — restart the everyday bridge onto new code, and the nightly cron's entry point |
 | `scripts/land.sh` | `npm run land` — merge a worktree's PR, fast-forward the main checkout, restart the bridge if `bridge/` changed |
 | `scripts/screenshots/index.js` | `npm run screenshots` — an isolated demo bridge (temporary HOME and state, a free port, never 45888, no real `claude`), Playwright's Chromium, and the images written to `docs/screenshots/`. Scans what is on the page for anything private before it keeps a picture |

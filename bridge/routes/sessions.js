@@ -38,10 +38,12 @@ const { cleanTitle } = require('../flags');
 const fileSearch = require('../file-search');
 const runtimes = require('../runtimes');
 const { MINT_WAIT_MS, mintedId } = require('../minted');
+const budget = require('../budget');
 
 // Handed over by server.js — see the note above ROUTES there.
 let CREATE_LIMIT = null;
 let attempts = null;
+let budgets = null;
 let drafts = null;
 let flags = null;
 let index = null;
@@ -56,6 +58,7 @@ function init(deps) {
     ({
         CREATE_LIMIT, attempts, drafts, flags, index, modeRefusal, normalizeMode, pool, sessionCwd, slashCommands, tooManyCreates,
     } = deps);
+    budgets = deps.budgets || null;
 }
 
 /** A bounded `?limit=`, so one caller cannot ask for the whole index. */
@@ -213,6 +216,14 @@ async function startAttempts(req, res, body, { cwd, prompt, files, title, mode, 
     if (body.orchestrator === true) {
         return send(res, 400, { error: 'attempts cannot start as orchestrators' });
     }
+    // One budget for each attempt, in the unit its runtime is measured in — a
+    // group mixing Claude and Codex needs both. See bridge/budget.js.
+    const cap = budget.parseBudget(body.budget);
+    if (cap.error) return send(res, 400, { error: cap.error });
+    for (const spec of specs) {
+        const unfit = budget.fitsRuntime(cap.budget, spec.runtime || 'claude');
+        if (unfit) return send(res, 400, { error: `attempt ${specs.indexOf(spec) + 1}: ${unfit}` });
+    }
     const wt = body.worktree;
     if (!wt || typeof wt !== 'object' || Array.isArray(wt) || typeof wt.name !== 'string') {
         return send(res, 400, {
@@ -320,6 +331,11 @@ async function startAttempts(req, res, body, { cwd, prompt, files, title, mode, 
         const row = rows[i];
         if (got.ok) {
             attempts.setSessionId(row.sessionId, got.out.sessionId);
+            const limit = budget.limitFor(cap.budget, row.runtime || 'claude');
+            if (budgets && limit) {
+                budgets.set(got.out.sessionId, limit, { source: { kind: 'attempt', id: group.id,
+                    title: `${name} · ${row.label}` } });
+            }
             sessions.push({
                 sessionId: got.out.sessionId, status: got.out.status, index: row.index,
                 runtime: row.runtime, model: row.model, label: row.label, worktree: made[i],

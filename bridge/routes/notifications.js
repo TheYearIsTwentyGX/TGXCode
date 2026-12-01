@@ -20,13 +20,59 @@ let reads = null;
 let attentionPayload = null;
 let index = null;
 let attentionChanged = () => {};
+let filed = null;
 
 function init(deps) {
     ({ notifications, reads, attentionPayload, index } = deps);
     attentionChanged = deps.attentionChanged || (() => {});
+    filed = deps.filed || null;
+}
+
+// `POST /api/notify`: a notification from outside, for `tgx notify` and scripts.
+// Capped because a script in a loop would otherwise buzz a phone without end;
+// one window for the bridge, since a flood is a flood whoever sends it.
+const NOTIFY_MAX = 30;
+const NOTIFY_WINDOW_MS = 60_000;
+const NOTIFY_TEXT = 500;
+const NOTIFY_TITLE = 100;
+const notifyTimes = [];
+
+function notifyLimited(now = Date.now()) {
+    while (notifyTimes.length && notifyTimes[0] <= now - NOTIFY_WINDOW_MS) notifyTimes.shift();
+    if (notifyTimes.length >= NOTIFY_MAX) return true;
+    notifyTimes.push(now);
+    return false;
 }
 
 async function handle(req, res, url, pathname, seg, who) {
+    // --- a notification from outside ------------------------------------------
+    // Filed as a loud `external` row, so it is in History, reaches every window
+    // and pushes like any other. Allowed remotely — see docs/remote.md.
+    if (pathname === '/api/notify' && req.method === 'POST') {
+        const body = await readJson(req);
+        const text = body && typeof body.text === 'string' ? body.text.trim() : '';
+        if (!text) return send(res, 400, { error: 'text is required' });
+        if (text.length > NOTIFY_TEXT) {
+            return send(res, 400, { error: `text is at most ${NOTIFY_TEXT} characters` });
+        }
+        const title = typeof body.title === 'string' && body.title.trim()
+            ? body.title.trim().slice(0, NOTIFY_TITLE) : null;
+        const sessionId = typeof body.sessionId === 'string' && body.sessionId.trim()
+            ? body.sessionId.trim() : null;
+        if (sessionId && index && !index.summary(sessionId)) {
+            return send(res, 404, { error: 'session not found' });
+        }
+        if (notifyLimited()) {
+            return send(res, 429, { error: `at most ${NOTIFY_MAX} notifications a minute — wait a moment` });
+        }
+        const row = notifications.record({
+            type: 'external', sessionId, loud: true, summary: text,
+            title: title || (sessionId ? null : 'TGXCode'),
+        });
+        if (filed) filed(row);
+        return send(res, 200, { ok: true, id: row.id });
+    }
+
     // --- notification history ---------------------------------------------
     if (pathname === '/api/notifications' && req.method === 'GET') {
         return send(res, 200, {

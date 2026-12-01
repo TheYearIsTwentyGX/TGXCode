@@ -82,6 +82,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'new-trig-draft', 'new-trig-title', 'new-trig-body',
     'new-gate-kind', 'new-gate-note', 'new-gate-ref-row', 'new-pr-row',
     'new-pr-drafts', 'new-pr-post', 'new-sched-save', 'new-sched',
+    'new-budget-row', 'new-budget', 'new-budget-unit', 'new-budget-note',
     'new-when-date', 'new-when-once-time', 'new-when-count', 'new-when-unit',
     'new-when-daily-time', 'new-when-weekly-time', 'new-when-days',
     'new-when-dom', 'new-when-monthly-time',

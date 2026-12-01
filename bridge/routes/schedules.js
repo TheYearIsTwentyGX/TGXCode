@@ -14,6 +14,7 @@
 
 const { broadcast } = require('../events');
 const git = require('../git');
+const { fitsRuntime } = require('../budget');
 const { NEXT, readJson, send } = require('../http');
 const prStore = require('../pr-store');
 const pulls = require('../pulls');
@@ -224,6 +225,12 @@ async function handle(req, res, url, pathname, seg, who) {
 
             const before = schedules.get(seg[2]);
             if (!before) return send(res, 404, { error: 'schedule not found' });
+            // A budget must fit the runtime the row will have after this edit.
+            {
+                const nextBudget = v.fields.budget !== undefined ? v.fields.budget : before.budget;
+                const unfit = fitsRuntime(nextBudget || null, v.fields.runtime || before.runtime || 'claude');
+                if (unfit) return send(res, 400, { error: unfit });
+            }
 
             // The trigger the row will have after this edit, and the clock it
             // needs. An event row keeps NEVER_CRON and cannot be given a clock
