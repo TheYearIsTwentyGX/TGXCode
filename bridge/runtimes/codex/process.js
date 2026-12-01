@@ -529,7 +529,12 @@ class CodexAdapter {
             if (mine.kind === 'start') {
                 if (ok) {
                     if (result.turn && result.turn.id) this.turnId = result.turn.id;
-                    return [{ type: 'lifecycle', uuid: mine.uuid, state: 'started' }];
+                    // Which Codex turn this message started: a person's message in
+                    // the rollout is known by that turn, not by our uuid, and the
+                    // file checkpoint taken before it is matched through it.
+                    return [{ type: 'lifecycle', uuid: mine.uuid, state: 'started' },
+                        ...(result.turn && result.turn.id
+                            ? [{ type: 'turn-id', uuid: mine.uuid, turnId: result.turn.id }] : [])];
                 }
                 // A turn Codex never started: nothing else will end it, and the
                 // runner is holding it in flight until something does.

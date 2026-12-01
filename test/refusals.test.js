@@ -122,6 +122,13 @@ const HOME = os.homedir();
     check('opening a file', (await call('POST', '/api/sessions/abc/open-file', {
         headers: PHONE, body: { path: 'README.md' },
     })).status, 403);
+    // Restoring a checkpoint writes files back over a working tree on this
+    // machine. The list and the preview beside it are reads, and stay open.
+    check('restoring files', (await call('POST', '/api/sessions/abc/checkpoints/1-before/restore', {
+        headers: PHONE, body: { base: '0'.repeat(40) },
+    })).status, 403);
+    check('the checkpoint list, remotely', (await call('GET', '/api/sessions/abc/checkpoints',
+        { headers: PHONE })).status, 404);
     check('mkdir', (await call('POST', '/api/fs/mkdir', {
         headers: PHONE, body: { parent: HOME, name: 'x' },
     })).status, 403);

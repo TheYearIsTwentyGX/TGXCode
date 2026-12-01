@@ -115,6 +115,7 @@ import {
     collapseImages, refreshImages, renderImages, resetImages, showImages,
 } from './transcript/images.js';
 import { warmPeers } from './transcript/rows.js';
+import { initRestore, loadCheckpoints } from './transcript/restore.js';
 import {
     agentRows, closeAgent, leaveAgent, loadAgents, openAgent,
 } from './transcript/subagents.js';
@@ -3675,6 +3676,13 @@ function connect() {
         loadAgents();
     });
 
+    // A file checkpoint was taken or a restore ran: the turn rows' Restore
+    // buttons follow (web/transcript/restore.js).
+    es.addEventListener('checkpoints-changed', (e) => {
+        const { sessionId } = JSON.parse(e.data);
+        if (state.current && sessionId === state.current.sessionId) loadCheckpoints();
+    });
+
     es.addEventListener('send-failed', (e) => {
         const f = JSON.parse(e.data);
         announceSendFailure(f);
@@ -4585,6 +4593,7 @@ for (const n of dom.delScrim.querySelectorAll('[data-close-del]')) {
     n.addEventListener('click', closeDelete);
 }
 closeOnClickOutside(dom.delScrim, closeDelete);
+initRestore();
 
 // ── the plan/question review ─────────────────────────────────────────────
 

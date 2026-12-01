@@ -8,10 +8,13 @@
 // that way: a top-level `const X = someImport(...)` runs before app.js's body
 // and throws in the temporal dead zone, and only loading the page shows it.
 
+import { can } from '../capabilities.js';
 import { dom, el } from '../dom.js';
 import { clip, clockOf, dateOf } from '../format.js';
 import { state } from '../state.js';
 import { openContextMenu } from './context-menu.js';
+import { editAndBranch } from '../composer/branch.js';
+import { restoreMenuItem } from './restore.js';
 import { SESSION_VIEW } from './conversation.js';
 import { loadEarlier } from './earlier.js';
 import { markOutcome, openReview } from './review.js';
@@ -119,6 +122,9 @@ export function renderTurns() {
         // A message's tick does what its menu would say, so it does not get one:
         // a single-item menu offering the click you just made is noise.
         if (!turn) tick.oncontextmenu = (e) => openMarkMenu(e, m);
+        // A turn's tick gets a menu only for what the click does not do: restoring
+        // the files, and branching from it once its row (and so its text) is loaded.
+        else tick.oncontextmenu = (e) => openTurnMenu(e, m);
         if (turn) state.turnTicks.push(tick);
         return tick;
     }));
@@ -127,6 +133,21 @@ export function renderTurns() {
     // them `.turns:empty` takes the column out and the composer widens into it.
     dom.turns.classList.remove('holding');
     markActiveTurn();
+}
+
+/** Right-clicking a turn's tick: restore the files from before it, or branch from it. */
+function openTurnMenu(e, m) {
+    const ev = m.entry.ev;
+    const items = [];
+    const restore = restoreMenuItem(ev);
+    if (restore) items.push(restore);
+    if (m.entry.node && ev.kind === 'user' && can('send') && can('branchFromTurn')) {
+        items.push({ label: 'Edit and branch', onClick: () => editAndBranch(ev) });
+    }
+    if (!items.length) return;
+    e.preventDefault();
+    items.push({ sep: true }, { label: 'Show it in the transcript', onClick: () => jumpToTurn(m.entry) });
+    openContextMenu(e, items);
 }
 
 /** Right-clicking a plan or a question: read it here, or go to it in the log. */

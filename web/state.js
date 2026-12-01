@@ -195,6 +195,10 @@ export const state = {
     // the cut after that, and a Retry must branch again rather than quietly send
     // the edited text to the original.
     branchFrom: null,
+    // The open session's file checkpoints, `{sessionId, enabled, list}`, and the
+    // Restore files dialog over one of them. See web/transcript/restore.js.
+    checkpoints: null,
+    restore: null,
     pendingDelete: null,    // the session the confirm dialog is asking about
     busyTimer: null,        // ticks the elapsed-time readout while a turn runs
     queue: [],              // the current session's waiting messages, from the bridge

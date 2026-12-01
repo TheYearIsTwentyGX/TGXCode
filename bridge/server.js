@@ -530,6 +530,11 @@ function remoteRefusal(pathname, method) {
     if (pathname === '/api/shell-build' || pathname.startsWith('/api/shell-build/')) {
         return 'the desktop shell is only built and compared on the machine it runs on';
     }
+    // Writes files back over a working tree on this machine. The list and the
+    // preview stay open: they are reads, like GET …/diff. See bridge/checkpoints.js.
+    if (/^\/api\/sessions\/[^/]+\/checkpoints\/[^/]+\/restore$/.test(pathname)) {
+        return 'files can only be restored from the machine they live on';
+    }
     if (pathname === '/api/devservers/stop') {
         return 'dev servers can only be stopped from the machine they run on';
     }
@@ -887,6 +892,7 @@ const ROUTES = [
     require('./routes/analytics'),
     require('./routes/orchestrators'),
     require('./routes/attempts'),
+    require('./routes/checkpoints'),
     require('./routes/session'),
     require('./routes/session-workspace'),
     require('./routes/commands'),
@@ -1285,6 +1291,13 @@ require('./worktree-prep').init({ runs, pool });
         return true;
     };
 }
+// And file checkpoints wrap both, outermost, so a message the budget holds is
+// not snapshotted until it can go: the snapshot before a turn is taken while
+// that turn's message waits in the queue. See bridge/checkpoints.js.
+require('./checkpoints').wire(pool, {
+    enabled: (cwd) => require('./routes/checkpoints').enabledFor(cwd),
+    changed: (sessionId) => broadcast('checkpoints-changed', { sessionId }),
+});
 // A worker's ask goes to its orchestrator's inbox as well as to any window; the
 // status listener is how an orchestrator going idle gets told what is waiting.
 pool.on('permission-request', (p) => orchestration.onPermissionRequest(p));
@@ -1844,6 +1857,11 @@ takeBackHeld().catch((err) => {
     // appended; a pass still running is joined rather than started twice.
     setInterval(readSpend, SPEND_MS).unref();
     searchWarmer.start();
+    // File checkpoints of sessions that are gone: their transcripts were deleted
+    // by Claude Code, or by a bridge that was not running this code.
+    require('./checkpoints').sweep((id) => index.sessions.has(id))
+        .then((n) => { if (n) console.log(`[tgxcode] checkpoints: dropped ${n} gone session(s)`); },
+            (err) => console.warn(`[tgxcode] checkpoints sweep: ${err.message}`));
 
     if (cfg.IS_DEV) {
         console.log('[tgxcode] development instance — the everyday one on '

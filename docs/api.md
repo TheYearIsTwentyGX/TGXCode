@@ -272,6 +272,7 @@ of `/api/terminals/*`; all of `/api/runs/*`; `POST /api/commands/run`; all of
 `/api/commands-config*`;
 `/api/shutdown`; `/api/restart` (both methods); `/api/shell-build*` (both methods); `POST /api/claude-version/update`; `/api/devservers/stop`; `/api/devbrowser/*`; `/api/preview/*`;
 `POST /api/sessions/:id/reveal`; `POST /api/sessions/:id/open-file`;
+`POST /api/sessions/:id/checkpoints/:cid/restore` (the list and the preview stay open);
 `POST /api/sessions/:id/handoff`; `POST /api/fs/mkdir`; `POST /api/github/publish`; `POST /api/github/clone`;
 `GET /api/github/issues` and `GET /api/github/issues/:number` (§*Issues*);
 `POST /api/worktrees/remove`; `POST /api/autopilot/merge` (§*PR autopilot* — the
@@ -1795,6 +1796,148 @@ is deliberate: it is a read, its bytes already reach a phone inside the tool res
 it renders, and it is scoped to the session's own repository so a leaked token cannot
 walk it to `~/.ssh`.
 
+### File checkpoints: `GET /api/sessions/:id/checkpoints`, `GET …/checkpoints/:cid/preview`, `POST …/checkpoints/:cid/restore`
+
+Before every turn this bridge starts, and after it ends, the bridge snapshots the
+session's working tree (the whole repository its `cwd` is in) to a commit under a
+hidden ref, `refs/tgxcode/checkpoints/<sessionId>/<cid>`. A restore writes one back.
+This works the same for `runtime: "claude"` and `"codex"`; there is no capability
+flag for it. It does **not** cover turns started anywhere else (a terminal, VS Code),
+turns from before this feature, or a message folded into a running turn.
+
+**What a checkpoint never touches:** the user's index, HEAD, any branch, the stash,
+or any file git ignores. The snapshot is `git add -A` into a temporary copy of the
+index (`GIT_INDEX_FILE`), `write-tree`, `commit-tree` (no hooks run), `update-ref`.
+
+**Limits.** A repository with more than 100,000 files, or more than 100 MB of
+untracked files, or one untracked file over 25 MB, gets no checkpoint (`skipped`,
+reason `too-many-files` or `too-large`), rather than one that leaves those files out:
+restoring a checkpoint that lacked a file would delete it. The snapshot before a turn
+may hold the turn back for **at most about 2.5 s**. Past that, the turn goes anyway
+and its checkpoint is `skipped` with reason `timeout`. Every other snapshot (after a
+turn, before a restore, a preview) has 15 s.
+
+**Off switch:** the `checkpoints.enabled` setting (§`GET /api/prefs`), on by default.
+Off stops new checkpoints; those already taken stay until pruned.
+
+#### `GET /api/sessions/:id/checkpoints`
+
+`200 {enabled: boolean, checkpoints: Checkpoint[]}`, oldest first. `enabled` is the
+setting for the session's directory. `404` for an unknown session. **Readable
+remotely.**
+
+`Checkpoint` is `{id: string, kind: "before"|"after"|"undo", turn: string|null,
+at: number (epoch ms), top: string|null, skipped: null|{reason: "timeout"|"too-large"|"too-many-files"|"not-git"|"git-failed"|"overlapped", detail: string}}`:
+
+- **`id`** is `"<seq>-<kind>"`, e.g. `"7-before"`. Treat it as opaque.
+- **`turn`** is the `id` of the `user` event (§`GET /api/sessions/:id`) the
+  checkpoint belongs to, or null. A `before` checkpoint is the tree just before that
+  turn started; an `after` one is the tree when it ended; an `undo` one is the tree
+  just before a restore, and has `turn: null`. **A turn's Restore is the newest
+  `before` with that `turn` and `skipped: null`.** A `before` with `skipped` set means
+  one was attempted and not taken, so say that rather than hiding the action
+  silently. No `before` at all means none was attempted. On Codex sessions `turn` is
+  resolved through the Codex turn the message started; it can be null for a moment
+  after a turn starts.
+- **`top`** is the repository root the checkpoint is of. A worktree session's is the
+  worktree.
+- `skipped.reason` `"overlapped"` is an `after` checkpoint thrown away because the
+  next turn started while it was being taken.
+
+The list changes on `checkpoints-changed` (§*The live channel*).
+
+#### `GET /api/sessions/:id/checkpoints/:cid/preview`
+
+What restoring `cid` would do to the working tree as it is now. **Readable
+remotely**, like `GET …/diff`: it is a read of the session's own repository.
+
+`200 {checkpoint: Checkpoint, base: string, files: PreviewFile[], patch: string, truncated: boolean}`
+
+- **`base`** is the git tree id of the working tree as it was read for this
+  preview. Hand it back to `restore` unchanged.
+- **`PreviewFile`** is `{path: string, change: "modify"|"create"|"delete"|"type",
+  additions: number|null, deletions: number|null, binary: boolean, outside: boolean}`.
+  `path` is relative to `top`. `change` is what the **restore** would do: `create`
+  brings back a file deleted since, `delete` removes a file created since, `type`
+  undoes a file/link/mode change. `additions`/`deletions` count lines from now to
+  the checkpoint, and are null when `binary`. **`outside`** is true when the file
+  changed since this session last left the tree (its latest `after`, or the tree its
+  last restore left). Such a change was made by something other than this session.
+  Show it, so the person can untick it. Submodule entries are never listed or moved.
+- **`patch`** is a unified diff from now to the checkpoint, the same files, cut at
+  about 2 MB at a file boundary (`truncated: true`). The file list is always whole.
+- An empty `files` means the tree already matches.
+
+Errors are `{error: string, code?: string}`:
+
+- `404` `{code: "not-found"}`: no such `cid` in this session.
+- `410` `{code: "skipped"|"gone"}`: no checkpoint was taken then; the ref was pruned
+  or deleted; or `top` is gone.
+- `409` `{code: "no-safety"}`: the tree as it is now is over the limits above, so
+  neither a preview nor a restore can be done.
+
+#### `POST /api/sessions/:id/checkpoints/:cid/restore`
+
+Body `{base: string, paths?: string[]}`. **Local only:** a remote caller gets
+`403 {error, remote: true}` before anything else, the id unchecked.
+
+1. **Refused** (nothing written) with `{error, code}`:
+   - `409` `busy`: a turn is running or starting in this session.
+   - `409` `in-progress`: a merge, rebase, cherry-pick or revert is in progress in
+     `top`.
+   - `404` and `410`: as for the preview.
+   - `400` `bad-request`: `base` is not a tree id, or `paths` is not an array of
+     strings, or names a path the restore would not change.
+2. An **`undo` checkpoint** of the tree as it is now is taken. If it cannot be (the
+   limits, a timeout), the restore is refused `409 no-safety`. A restore is never
+   done without a way back.
+3. If that tree is not `base`, the files changed since the preview: `409 stale`, and
+   nothing is written. Preview again.
+4. The checkpoint's content is written over the working tree. That covers every file
+   the preview listed, or only `paths`. Files the checkpoint has are written with
+   `git checkout-index -f` from a temporary index. Files it lacks are unlinked, never
+   following a symlink, never outside `top`, never under `.git`, and directories left
+   empty are removed. **Never** `reset`, `checkout <branch>`, `stash` or `clean`. The
+   real index, HEAD and every branch are untouched, so `git status` afterwards shows
+   the restored content as unstaged changes. Ignored files are untouched.
+
+`200 {restored: number, files: PreviewFile[] (without outside), skipped: string[], undo: {id: string}}`
+
+- **`skipped`** lists paths that could not be removed: a directory where the
+  checkpoint has a file, or a path that leads out of the repository.
+- **`undo.id`** is the checkpoint to restore to put everything back. That is the same
+  route: preview `undo.id` for its `base`, then restore it. Doing so takes its own
+  undo checkpoint, so redo works the same way.
+
+`checkpoints-changed` follows, refused or not (a refused restore may have taken its
+undo checkpoint). Any other failure is `500 {error}` naming the undo checkpoint that
+holds the files as they were.
+
+#### Checkpoints in the repository
+
+They are ordinary git objects under ordinary refs in the repository's **common**
+directory, so a worktree's checkpoints live in the main repository.
+
+- **Pushing never sends them by default.** That covers `git push`,
+  `push origin <branch>|HEAD`, `--all` (branches only), `--tags`, `--follow-tags` and
+  `push.default=matching`. Clones and fetches with default refspecs do not bring
+  them either. **`git push --mirror`, or an explicit `refs/*` refspec, would**, and
+  the bridge installs no hook to stop that.
+- **`git log --all`, gitk and IDE graph views do show them**, as side commits off the
+  HEAD they were taken on, titled `TGXCode checkpoint: …`. To hide them, use
+  `git log --exclude='refs/tgxcode/*' --all`.
+- **gc** keeps a checkpoint's objects while its ref exists. A pruned one's objects
+  are collected by the next `git gc` after `gc.pruneExpire` (two weeks by default).
+  No reflog entries are written.
+- **Pruning:**
+  - After each new checkpoint, the newest 100 `before`/`after` and the newest 10
+    `undo` per session are kept.
+  - Every checkpoint of a session is dropped on `DELETE /api/sessions/:id`.
+  - Every checkpoint taken in a worktree is dropped when `POST /api/worktrees/remove`
+    (or Archive with worktree) removes it.
+  - At start-up, the checkpoints of sessions the index no longer knows are dropped,
+    once they are a day old.
+
 ### `GET /api/sessions/:id/reviews`
 
 The code reviews this session ran: every run of a skill, slash command or subagent
@@ -2447,6 +2590,15 @@ bridge alone:
 |---|---|---|
 | `onPr` | **boolean**, default `true` | Archive a session once every pull request it raised is merged or closed, and the latest of them moved after auto-settle first ran on this machine (`settleSince`) or after the session last came out of an archive. |
 | `idleDays` | **integer 0–365**, default `0` (off) | Archive a session with no activity for this many days, counted from those same moments at the earliest. |
+
+`checkpoints` is whether the bridge snapshots a session's working tree before and
+after each turn it runs (§*File checkpoints*). **Applied by the bridge**, at the start
+and end of each turn, so a save applies from the next one. **Not user-only**: a
+project file may turn it off for its repository.
+
+| Key | Type | |
+|---|---|---|
+| `enabled` | **boolean**, default `true` | Take checkpoints. Off takes none; those already taken stay until pruned, and can still be restored. |
 
 `digest` is the desktop's "while you were away" card. **User file only**, and
 **applied by the client** — the bridge stores it and `GET /api/digest` does not read
@@ -5008,6 +5160,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `handoff` | `{at, sessionId, from, count}` — another session handed this one work, and it was resumed to deal with it. Same shape and same reasoning as above; watched in the transcript rather than reported by the route, so it fires when the message *arrived* rather than when it was queued |
 | `suggestion-changed` | `{at, sessionId, toolUseId}` — a suggested follow-up was started, completed, dismissed, or undone, possibly in another window |
 | `session-deleted` | `{sessionId, title}` |
+| `checkpoints-changed` | `{sessionId: string}` — a file checkpoint was taken for this session (before or after a turn, or before a restore), or a restore ran. A nudge: refetch `GET /api/sessions/:id/checkpoints`. Fires for every session this bridge runs, whether or not anyone is watching it |
 | `prefs` | the **user-level** settings, in the same shape as the `tgx-prefs` `<meta>` tag: `{version, transcript, live, projects, quota, notifications, orchestrator, spinner, keyboard, toolbar, wispr, preview, devbrowser, standing, startup, agentBrowser, digest, reviews, power, sudo, brief}`, with no `sources` or `problems`. Fired on every `PUT /api/prefs` including your own, so a second window does not sit on a stale copy — two are routinely open here. A project's answer is deliberately not sent: it is the open session's business and arrives with `GET /api/sessions/:id` |
 | `claude-config` | `{at: number, scope: 'user'\|'project'\|'project-local'\|'managed'\|'script', file: string}` — the *fact* that one of Claude Code's settings files changed, and deliberately **not** its content. Unlike `prefs` there is no `<meta>` copy for a page to keep in sync and nothing in this app behaves differently because of those files, so the event is a nudge to re-read; pushing the contents of a file whose route is local-only down every open channel would be a poor trade for saving a fetch. Fired on every successful `PUT /api/claude-config`, including your own, and on every successful `PUT /api/claude-config/hook-script` — with `scope: 'script'` and `file` the script's absolute path, a fifth value no settings write produces — **and on a change this bridge did not make**: `claude` writes these files itself, so `theme` or `editorMode` from `/config`, `enabledPlugins` from a plugin toggle, and a rule appended to `settings.local.json` when somebody approves a permission mid-turn all arrive here too. `scope` may then be `managed`, which no `PUT` can produce. **Two caveats a client has to hold.** It is best-effort: the bridge watches directories with `fs.watch`, which throws on some filesystems and silently does nothing on others, so a change can go unannounced — keep treating `409 {code:'stale'}` from `PUT /api/claude-config` as the guarantee, and this only as the convenience that usually saves you from meeting it. And a project's two files are watched only once `GET /api/claude-config?cwd=<dir>` has been called for that directory, only for a small number of directories at a time (least-recently-read dropped first), and not after ten minutes without another read of it; the user file and the managed file are watched throughout. So poll or re-`GET` if you need certainty about a directory you have not asked about |
 | `codex-config` | `{at: number, key: string, file: string}` — a key of Codex's `config.toml` was set or removed through `PUT /api/codex-config`, including by you; `key` is the key path. The fact only, never the value; re-read `GET /api/codex-config`. A change made any other way (an editor, `codex` itself) is **not** announced |

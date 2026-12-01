@@ -906,6 +906,21 @@ class SessionIndex extends EventEmitter {
         return codex.branchPoint([...before, ...entries], id);
     }
 
+    /**
+     * A Codex session's messages from the person, `[{id, parent}]` in order, or
+     * null for any other session. bridge/checkpoints.js finds the turn a file
+     * checkpoint belongs to through `parent`, the Codex turn the message is in.
+     */
+    codexUserTurns(sessionId) {
+        const rec = this.sessions.get(sessionId);
+        if (!isCodex(rec)) return null;
+        const buf = codex.readFile(rec.file);
+        if (!buf) return [];
+        const { entries } = parseLines(buf);
+        return codex.buildEvents(entries).events.filter(ev => ev.kind === 'user')
+            .map(ev => ({ id: ev.id, parent: ev.parent === undefined ? null : ev.parent }));
+    }
+
     /** Every thread spawned under a Codex session, at any depth: id -> `{file}`. */
     _codexDescendants(sessionId) {
         const out = new Map();

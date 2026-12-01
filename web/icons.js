@@ -36,6 +36,11 @@ export const ICON = {
         + '<path d="M7 7.8v8.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
         + '<path d="M17 7.8v1.4a4 4 0 0 1-4 4H11a4 4 0 0 0-4 4" stroke="currentColor" '
         + 'stroke-width="1.8" stroke-linecap="round"/>',
+    // Restore files to before a turn: an arrow turning back round a clock face.
+    rewind: '<path d="M4.6 12a7.4 7.4 0 1 0 2.2-5.3" stroke="currentColor" stroke-width="1.8" '
+        + 'stroke-linecap="round"/><path d="M4.2 3.8v3.6h3.6" stroke="currentColor" stroke-width="1.8" '
+        + 'stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.2l2.8 1.7" '
+        + 'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     archive: '<path d="M3.5 6.2h17V9h-17V6.2Z" stroke="currentColor" stroke-width="1.8" '
         + 'stroke-linejoin="round"/><path d="M5 9v9.3h14V9" stroke="currentColor" '
         + 'stroke-width="1.8" stroke-linejoin="round"/><path d="M10 12.5h4" stroke="currentColor" '

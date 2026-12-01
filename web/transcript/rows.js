@@ -24,6 +24,7 @@ import { closeContextMenu, openContextMenu } from './context-menu.js';
 import { openSession } from './conversation.js';
 import { markFindDirty } from './find.js';
 import { openAgent } from './subagents.js';
+import { checkpointFor, openRestore, restoreMenuItem } from './restore.js';
 import { renderTool } from './tools.js';
 import { turnText } from './turn-rail.js';
 
@@ -84,23 +85,38 @@ function evHead(ev, label, ...more) {
  * is `branchFromTurn` as well. A session that can do neither offers neither.
  */
 function turnActions(ev) {
-    if (!can('send')) return [];
+    // Restore files is about the working tree, not about sending, so it needs no
+    // capability: only a checkpoint taken before this turn (web/transcript/restore.js).
+    // Its button is always drawn and shown once the list says there is one,
+    // because rows are drawn before that list arrives.
+    const restore = { label: 'Restore files to before this turn…', icon: 'rewind', restore: true,
+        onClick: () => openRestore(ev) };
+    if (!can('send')) return [restore];
     return [
         { label: 'Edit and resend', icon: 'pencil', onClick: () => editAndResend(ev) },
         can('branchFromTurn')
             ? { label: 'Edit and branch', icon: 'branch', onClick: () => editAndBranch(ev) } : null,
+        restore,
     ].filter(Boolean);
 }
 
+const ACT_TITLES = {
+    'Edit and branch': 'Edit and branch — send the edit to a copy without this turn or any after it',
+    'Edit and resend': 'Edit and resend — put this in the box to send again',
+    'Restore files to before this turn…': 'Restore files — put the working tree back as it was before this turn, after a preview',
+};
+
 function turnButtons(ev) {
-    return turnActions(ev).map(a => el('button', {
-        class: 'ev-copy ev-act', type: 'button',
-        title: a.label === 'Edit and branch'
-            ? 'Edit and branch — send the edit to a copy without this turn or any after it'
-            : 'Edit and resend — put this in the box to send again',
-        'aria-label': a.label,
-        onclick: a.onClick,
-    }, icon(a.icon, 14)));
+    return turnActions(ev).map(a => {
+        const hit = a.restore ? checkpointFor(ev.id) : null;
+        return el('button', {
+            class: a.restore ? 'ev-copy ev-act ev-restore' : 'ev-copy ev-act', type: 'button',
+            title: ACT_TITLES[a.label] || a.label,
+            'aria-label': a.label,
+            ...(a.restore ? { 'data-turn': ev.id, hidden: !(hit && hit.cp) } : {}),
+            onclick: a.onClick,
+        }, icon(a.icon, 14));
+    });
 }
 
 /**
@@ -121,7 +137,9 @@ function onTurnMenu(e, ev) {
     }
     e.preventDefault();
     const md = messageMarkdown(ev);
-    const items = turnActions(ev).map(({ label, onClick }) => ({ label, onClick }));
+    // The menu says why a turn has no checkpoint, where the button just hides.
+    const items = turnActions(ev).map(a => (a.restore ? restoreMenuItem(ev) : a))
+        .filter(Boolean).map(({ label, onClick }) => ({ label, onClick }));
     if (md) {
         items.push({ sep: true });
         items.push({

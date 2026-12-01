@@ -62,6 +62,7 @@ import { findKey, markFindDirty, resetFind } from './find.js';
 import { paneUp } from './layout.js';
 import { closeReview, paintReview } from './review.js';
 import { renderEvent, warmPeers } from './rows.js';
+import { loadCheckpoints } from './restore.js';
 import { leaveAgent, loadAgents, renderAgents } from './subagents.js';
 import { closeTaskDialog, loadTasks, loadTasksSoon, renderTasks } from './suggestions.js';
 import { fillTool } from './tools.js';
@@ -163,6 +164,7 @@ export async function openSession(id, { quiet = false, keepPanels = false } = {}
         loadChannels();
         loadPrStatus();
         loadAgents();
+        loadCheckpoints();
         loadTasks();
         // Only when the drawer is up. It shells out to git, and a window that
         // never opens it should not pay for it on every session it visits.

@@ -54,7 +54,8 @@ const UNIT = ['auth.test.js', 'temp.test.js', 'recent.test.js', 'pulls.test.js',
     'schedule-triggers.test.js', 'schedule-fire.test.js', 'schedule-api.test.js',
     'settle.test.js', 'settle-route.test.js', 'github-issues.test.js', 'qr.test.js', 'spend-history.test.js',
     'quota-pace.test.js', 'unread.test.js', 'notify-routing.test.js',
-    'budget.test.js', 'tgx-cli.test.js'];
+    'budget.test.js', 'tgx-cli.test.js',
+    'checkpoints.test.js'];
 const LIVE = ['gate.test.js', 'browser.test.js', 'refusals.test.js', 'unpaired.test.js',
     'file-search-route.test.js'];
 

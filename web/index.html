@@ -2251,6 +2251,21 @@
   </div>
 </div>
 
+<!-- Restore files to before a turn: what would change, then do it. The list and
+     the buttons are Preact (web/transcript/restore.js); the diff under them is
+     diff2html's HTML, in an element Preact never renders into. -->
+<div id="restore-scrim" class="scrim" hidden>
+  <div class="modal restore-modal" role="dialog" aria-modal="true" aria-labelledby="restore-title">
+    <div class="modal-head">
+      <span id="restore-title">Restore files to before this turn</span>
+      <button class="modal-close" data-close-restore type="button" aria-label="Close">✕</button>
+    </div>
+    <div id="restore-main" class="restore-main"></div>
+    <div id="restore-diff" class="diff-body restore-diff d2h-dark-color-scheme" tabindex="0" hidden></div>
+    <div id="restore-foot" class="modal-foot"></div>
+  </div>
+</div>
+
 <!-- One file, in full.
 
      Wider and taller than every other dialog here, because a diff is the one where
