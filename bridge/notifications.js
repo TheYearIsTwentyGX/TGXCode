@@ -65,8 +65,9 @@ const SAVE_DEBOUNCE_MS = 250;
 const MIN_TURN_MS = 30_000;
 
 // `sudo` is bridge/sudo.js's ask: a permission in all but who answers it.
+// `elicitation` is an MCP server asking for input: a question in all but who asks.
 const TYPE_BY_KIND = { tool: 'permission', plan: 'plan', question: 'question', sudo: 'permission',
-    secret: 'permission' };
+    secret: 'permission', elicitation: 'question' };
 
 const clip = (s, n) => {
     const t = String(s || '').replace(/\s+/g, ' ').trim();
@@ -738,6 +739,11 @@ function askSummary(p, kind) {
         const qs = (p.input && p.input.questions) || [];
         return clip(qs.length ? qs[0].question : 'A question is waiting.', 200);
     }
+    // The server and its message — never a value, none has been typed yet.
+    if (kind === 'elicitation') {
+        const i = p.input || {};
+        return clip(`${i.server || 'An MCP server'}: ${i.message || 'asks for input'}`, 200);
+    }
     return clip(describeTool({ name: p.tool, input: p.input }) || p.displayName || 'A tool call', 200);
 }
 
@@ -751,6 +757,11 @@ function askDetail(p, kind) {
     if (kind === 'question') {
         const qs = (p.input && p.input.questions) || [];
         return qs.length ? qs.map(q => q.question).join(' · ') : null;
+    }
+    if (kind === 'elicitation') {
+        const i = p.input || {};
+        return i.mode === 'url' ? `asks you to open ${i.host || 'a link'}`
+            : (i.fields || []).map(f => f.title || f.name).join(' · ') || null;
     }
     return p.reason || p.description || null;
 }

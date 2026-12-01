@@ -264,11 +264,13 @@ function rgbaOf(w, h, fn) {
     for (const i of o.inbox) assert.ok(o.workers.some(w => w.id === i.workerId), 'inbox items are from workers');
     ok('the orchestrator\'s workers and inbox match conversations and worktrees on disk');
 
-    // 4. The stub is told about exactly the sessions that are meant to be live.
+    // 4. The stub is told about exactly the sessions that are meant to be live —
+    // the three started at boot, and the due-dates one, which elicits only when
+    // the last shot (`elicitation`) sends it a message.
     assert.deepStrictEqual(Object.keys(world.stubPlan).sort(),
-        [world.id.flaky, world.id.offline, world.id.shortcuts].sort());
-    assert.deepStrictEqual(Object.values(world.stubPlan).map(p => p.kind).sort(), ['permission', 'plan', 'working']);
-    ok('only the three sessions meant to be mid-turn are scripted into the stub');
+        [world.id.flaky, world.id.offline, world.id.shortcuts, world.id.dueDates].sort());
+    assert.deepStrictEqual(Object.values(world.stubPlan).map(p => p.kind).sort(), ['elicitation', 'permission', 'plan', 'working']);
+    ok('only the sessions meant to be mid-turn are scripted into the stub');
 
     // 5. The demo app runs from the conversation that shows it, as that session's server.
     assert.deepStrictEqual(served, [{ cwd: world.wt.dueDates.dir, sessionId: world.id.dueDates }]);

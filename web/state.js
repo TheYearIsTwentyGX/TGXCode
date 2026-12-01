@@ -606,6 +606,21 @@ export const state = {
         open: false, dir: null, data: null, loading: false, error: null,
         filter: '', sel: null, file: null, creating: null, mode: 'browse', imp: null,
     },
+    // The MCP page (web/mcp/page.js): /api/mcp-servers for one project. `data`
+    // is Claude's list, `codex` Codex's (read through its app-server, so loaded
+    // apart), `status` the last health check, `sel` a row id, `form` the add or
+    // edit form being typed into, and `imp` the Import JSON view.
+    mcp: {
+        open: false, dir: null, data: null, codex: null, status: null, checking: false,
+        loading: false, error: null, filter: '', sel: null, form: null, imp: null, busy: false,
+    },
+    // The Subagents page (web/subagents/page.js): /api/subagents for one project.
+    // `file` is the open agent (its fields, body, stamp, draft and any 409),
+    // `source` whether it is shown as raw text, `creating` the New form.
+    subagents: {
+        open: false, dir: null, data: null, loading: false, error: null,
+        filter: '', sel: null, file: null, creating: null, source: false,
+    },
     // And Claude Code's memory files, which are two rather than four and are
     // additive rather than a chain — see the Memory section below. All of it is
     // a draft: the whole control is one document being typed into, so `draft`

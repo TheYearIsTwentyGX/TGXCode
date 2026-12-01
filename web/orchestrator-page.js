@@ -99,7 +99,7 @@ const ui = {
 const STAGE_WORD = {
     plan: 'Plan', approved: 'Approved', building: 'Building', done: 'Done', pr: 'PR', merged: 'Merged',
 };
-const ASK_WORD = { plan: 'a plan approval', tool: 'a permission', question: 'an answer' };
+const ASK_WORD = { plan: 'a plan approval', tool: 'a permission', question: 'an answer', elicitation: 'your input to an MCP server' };
 /** A worker's title in a sentence: short enough not to become the sentence. */
 const nameIn = (w, none = 'A worker') => clip((w && w.title) || none, 48).replace(/\s+…$/, '…');
 const node = (id) => document.getElementById(id);
@@ -364,6 +364,7 @@ function needCard(p, n, now) {
         case 'ask': return html`<div key=${n.key} class="op-need">
             <div class="op-need-q">${n.ask.kind === 'plan' ? 'The orchestrator has a plan for you to approve.'
                 : n.ask.kind === 'question' ? 'The orchestrator is asking you something.'
+                : n.ask.kind === 'elicitation' ? 'An MCP server the orchestrator is using wants your input.'
                 : `The orchestrator wants permission: ${toolDisplayName(n.ask.displayName || n.ask.tool) || 'a tool'}.`}</div>
             <div class="op-need-from">Answer it in the conversation, beside this.</div>
         </div>`;

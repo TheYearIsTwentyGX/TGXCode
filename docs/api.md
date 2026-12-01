@@ -293,6 +293,8 @@ so does `POST /api/sessions/:id/restart`, for any session);
 **every method of `/api/claude-docs` likewise**;
 **every method of `/api/codex-config` and `/api/codex-config/hooks`** likewise;
 **every method of `/api/skills` and anything under it** (see §*Skills*);
+**every method of `/api/mcp-servers` and anything under it** (see §*MCP servers*);
+**every method of `/api/subagents` and anything under it** (see §*Subagents*);
 `POST /api/sessions/:id/attachments/open`;
 `POST /api/phone-installs` and `POST /api/phone-installs/:id/cancel` (the list, the
 APK download, the status report and `…/retry` stay open — the phone is who they are
@@ -4169,7 +4171,7 @@ needing you (`Alt+N`) walks and its rail dots are drawn from:
 ```
 { at: number,                                  // epoch ms
   asks:   [ { sessionId: string,
-              kind: "tool" | "plan" | "question" | "sudo" | "secret",
+              kind: "tool" | "plan" | "question" | "elicitation" | "sudo" | "secret",
               since: number } ],               // epoch ms the ask was raised
   unread: [ { sessionId: string, at: number } ] }   // epoch ms of the turn, or of the Mark unread
 ```
@@ -5179,7 +5181,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
-| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
+| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
 | `claude-version` | **the whole `GET /api/claude-version` payload**, so there is nothing to refetch. Ungated, no `sessionId`. Sent when the summary moved: the hourly registry check found a newer version, an update finished, or a process started or ended on a version that changes `staleSessions`. Debounced by about a second |
 | `codex-version` | **the whole `GET /api/codex-version` payload**. Ungated, no `sessionId`. Sent when it moved, like `claude-version` |
 | `quota` | **the whole `GET /api/quota` payload** (`runtimes.codex` included, which moves on its own readings), so there is nothing to refetch. Ungated, like `drafts-changed`. Fires only when a reading actually moved — the CLI sends an identical `rate_limit_event` on every turn and those are dropped rather than pushed. Note it carries **no `sessionId`**: quota is account-wide, and which session happened to observe it says nothing. A window that has been near a limit for an hour will therefore push nothing at all, which is why `usedPercentAt` matters more than the arrival time of this event |
@@ -7277,6 +7279,213 @@ for an id that was already gone.
 There is no `/api/events` event for skills. A client re-reads the list after its own
 writes.
 
+### MCP servers — `/api/mcp-servers`
+
+**Local callers only, every method and every route under the prefix, the GETs included.**
+The entries hold tokens (masked on the way out, below, but the names, commands and URLs
+are still a map of what this machine trusts), and a write decides what every later
+session may run. A remote caller gets `403`. The MCP page is the client;
+`bridge/mcp-servers.js` is the implementation, and `docs/plans/25-mcp-and-subagents.md`
+is the design note. (`bridge/mcp.js` is something else: TGXCode's own MCP server.)
+
+| `runtime` | `scope` | where | editable |
+|---|---|---|---|
+| `claude` | `user` | `.mcpServers` in `~/.claude.json` (`$CLAUDE_CONFIG_DIR/.claude.json` when set) | yes |
+| `claude` | `local` | `.projects[<key>].mcpServers` in the same file | yes |
+| `claude` | `project` | `<project>/.mcp.json` | yes |
+| `claude` | `plugin` | an installed or claude.ai-synced plugin's `.mcp.json` / `plugin.json` | no — the plugin's next update replaces it |
+| `codex` | `user` | `[mcp_servers]` in `$CODEX_HOME/config.toml`, read through `config/read` | yes |
+| `codex` | `project`, `managed`, … | a stronger Codex config layer | no |
+
+`<key>` is Claude Code's own key for the project: the nearest directory up from it that
+holds a `.git`, and for a linked worktree **the main checkout** — so a worktree and its
+main checkout share local servers and switches. `localKey` in the list says which.
+
+**Claude's servers are written by `claude mcp`**: `add-json -s <scope> <name> -` with the
+JSON on stdin (so a token is never on a command line), and `remove -s <scope> <name>`.
+An edit is a remove and an add; when the add fails the old entry is added back, and the
+route still fails. Codex's are written with `config/value/write` on `mcp_servers.<name>`
+(`null` removes). **Switching a Claude server off is per project**:
+`projects[<key>].disabledMcpServers`, which is what `/mcp disable` writes; it needs a
+`project`, and the bridge writes that one array and nothing else (best-effort against a
+running `claude` rewriting the file at the same moment). Codex's switch is
+`mcp_servers.<name>.enabled`, for every project.
+
+**Secrets are masked in every response.** `env`, `headers` and `http_headers` values; the
+value after an argument flag whose name contains key, token, secret, passw, auth,
+credential, cookie or session (and the value of `--flag=value` forms); a URL's password
+and every query value; and any string under a key with one of those words in its name.
+Each becomes:
+
+```
+{ masked: true, length: number, index?: number, prefix?: string, display?: string }
+```
+
+`index` on an `args` element is the position it was masked at; `prefix` is the
+`--flag=` part kept visible; `display` is a URL with the secret parts as `•••`. **To keep
+a value on an edit, send the masked object back as you got it** (or `{keep: true}`) in
+the same place; the bridge puts the stored value there. A kept value with nothing stored
+behind it is `400 invalid`.
+
+Errors carry `{error, code}` and use the Skills table's codes and statuses, plus `cli`
+→ **502** (`claude mcp` refused; `error` is its output with the entry's secrets
+scrubbed) and `codex` → **502** (Codex's app-server refused). `unavailable` (503) is no
+`claude` on the bridge's `PATH`. `conflict` (409) is a stale `stamp` and carries
+`current`, the row as it is now (masked), or `null` when it was removed.
+
+#### `GET /api/mcp-servers?project=<path>`
+
+Claude Code's servers. Fast: files only, nothing started.
+
+```json
+{ "project": "/home/me/proj", "localKey": "/home/me/proj",
+  "claudeJson": "/home/me/.claude.json",
+  "servers": [{ "id": "claude:user::github", "runtime": "claude", "scope": "user",
+    "name": "github", "statusName": "github", "file": "/home/me/.claude.json",
+    "editable": true, "transport": "stdio", "disabled": false,
+    "config": { "type": "stdio", "command": "npx", "args": ["-y", "server-github"],
+                "env": { "GITHUB_TOKEN": { "masked": true, "length": 40 } } },
+    "stamp": "9c2e41d07a55b3e1" }],
+  "problems": [] }
+```
+
+| field | type | |
+|---|---|---|
+| `project`, `localKey` | string or null | the project resolved, and Claude's key for it (above) |
+| `servers[].id` | string | `runtime:scope:plugin:name`; stable, for keying a list |
+| `servers[].statusName` | string | the name `claude mcp list` uses: `name`, or `plugin:<plugin>:<name>` |
+| `servers[].file` | string or null | where it lives (a plugin's directory for plugin rows) |
+| `servers[].transport` | `"stdio"`\|`"http"`\|`"sse"`\|`"ws"` | |
+| `servers[].disabled` | boolean or **null** | off in this project; `null` with no project, where Claude Code has no answer |
+| `servers[].config` | object | the entry as written, masked |
+| `servers[].stamp` | string | a hash of this one entry, not the file — Claude rewrites `~/.claude.json` on every start |
+| `servers[].reason`, `.plugin` | string, read-only and plugin rows | as for skills |
+| `problems` | array of `{file, message}` | a file that would not parse |
+
+#### `GET /api/mcp-servers/codex?project=<path>`
+
+Codex's servers, through a short-lived `codex app-server`, so it is a separate request
+that can take a second or two. `{installed: false, servers: []}` without Codex;
+otherwise `{installed: true, file, servers}`, rows shaped as above with `runtime:
+"codex"`. `config` is the user layer's table as written (Codex's defaults are not shown
+as set); a server from another layer is read-only, with `scope` that layer's type.
+
+#### `GET /api/mcp-servers/status?project=<path>&refresh=1`
+
+Health. Runs `claude mcp list` in the project — which **starts every stdio server** to
+ask it, up to 30 s each, so this is for a button, not a page load — and Codex's
+`mcpServerStatus/list`. Cached for 60 s per project; `refresh=1` runs it again.
+
+```
+{ checkedAt: number,
+  claude: { [statusName]: { status, text } },
+  codex:  { [name]: { status, text } },
+  others: [{ name, status, text }],      // in `claude mcp list` but in no file above: claude.ai connectors, managed servers
+  errors: { claude?: string, codex?: string } }
+```
+
+`status` is `connected`, `needs-auth`, `failed`, `pending` (an unapproved `.mcp.json`
+server), `disabled`, `rejected`, `not-configured` or `unknown`; `text` is the CLI's own
+words (`✘ Failed to connect — …`), or for Codex the tool count and auth status.
+
+#### `POST /api/mcp-servers`
+
+`{runtime: "claude"|"codex", scope: "user"|"local"|"project", name, config, project?}` →
+**201** `{server}`, the new row. `name` matches `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`.
+`config` needs a `command` (stdio) or a `url`; a Claude `url` without `type` is `http`.
+`local` and `project` need `project`. Codex takes `user` only. `409 exists` when the
+name is taken in that scope.
+
+#### `PUT /api/mcp-servers`
+
+`{runtime, scope, name, newName?, config, stamp, project?}` → `{server}`. `stamp` is
+required; `config` may carry masked objects to keep values. `newName` renames.
+Plugin rows and other Codex layers are `403 read-only`.
+
+#### `DELETE /api/mcp-servers?runtime=&scope=&name=&stamp=&project=`
+
+→ `{name, scope, trashed}`. `stamp` is optional; when given, a changed entry is `409`.
+The removed entry is kept, unmasked and mode 0600, at `trashed`
+(`$XDG_CACHE_HOME/tgxcode/mcp-trash/<time>-<runtime>-<scope>-<name>.json`).
+
+#### `POST /api/mcp-servers/enabled`
+
+`{runtime, name, enabled: boolean, project?}` → `{name, enabled, changed: boolean}`.
+For Claude, `name` is the row's `statusName` and `project` is required (`400`
+otherwise). Sessions started afterwards see the change; a running one does not.
+
+#### `POST /api/mcp-servers/import`
+
+`{runtime, scope, project?, servers, name?, overwrite?: boolean, preview?: boolean}`.
+`servers` is the pasted text or object: `{mcpServers: {…}}`, `{mcp_servers: {…}}`, a bare
+`{name: config}`, or one config (then `name` is required). At most 50.
+
+- `preview: true` → **200** `{preview: true, servers: [{name, ok, reason, exists,
+  config}]}`, `config` masked, and nothing written.
+- Otherwise → **201** `{added: [name], skipped: [{name, reason}]}`. An existing name is
+  skipped unless `overwrite: true`, which removes it first.
+
+### Subagents — `/api/subagents`
+
+**Local callers only, every method and every route under the prefix**, for the Skills
+reason: a subagent's body is instructions a model follows and its `tools` decide what
+it may run. The Subagents page is the client; `bridge/subagents.js` the implementation.
+
+| `scope` | directory | editable |
+|---|---|---|
+| `user` | `~/.claude/agents` (`$CLAUDE_CONFIG_DIR/agents` when set) | yes |
+| `project` | `<project>/.claude/agents` | yes |
+| `plugin` | `agents/` of each installed or claude.ai-synced plugin | no — copy it instead |
+
+An agent is a top-level `*.md` file, **addressed by `file`, the absolute path the list
+gave**; the bridge accepts it only when its directory is one of the roots, and refuses
+symlinks. Errors and statuses are the Skills table's. Deleting moves the file to
+`$XDG_CACHE_HOME/tgxcode/agents-trash/`.
+
+#### `GET /api/subagents?project=<path>`
+
+`{project, roots: [{scope, dir, editable, label, exists, reason?, plugin?}], agents,
+maxBytes}`. Each of `agents`: `{id, file, fileName, scope, root, rootLabel, name,
+description: string|null, tools: string[]|null, model: string|null, editable, reason?,
+plugin?, problem?}`. `tools: null` means no `tools` line — the agent inherits every
+tool. `problem` is a sentence when Claude Code would not load it (no frontmatter, or no
+`name`/`description`).
+
+#### `GET /api/subagents/file?file=<path>&project=<path>`
+
+`{file, scope, editable, stamp, size, maxBytes, text, truncated, frontmatter: boolean,
+fields: {name, description, tools, model}, extraKeys: string[], body: string}`.
+`extraKeys` names the other top-level frontmatter keys (`color`, `hooks`, …), which
+every form save keeps.
+
+#### `PUT /api/subagents/file`
+
+`{file, project?, stamp, fields?, body?, text?}` → the same shape as the GET. `stamp` is
+required: `null` creates and refuses an existing file, a mismatch is `409 conflict` with
+`current`.
+
+- **`fields` and/or `body`**: applied to what is on disk. Only the four keys may appear
+  in `fields` (`400` otherwise), and **only a key whose value changed is rewritten**, in
+  place — every other line, comments and the body included, is kept byte for byte. A
+  key sent as `null` or empty is removed (for `tools`, "inherit every tool"). `tools`
+  is a list or a comma string, `name` matches `^[a-z0-9][a-z0-9-]{0,63}$`.
+- **`text`**: the whole file, as written (the page's Source view).
+
+#### `POST /api/subagents`
+
+`{scope: "user"|"project", project?, name, description?, tools?, model?, body?}` →
+**201** `{agent}`. The file is `<name>.md`; `409 exists` when it is there.
+
+#### `DELETE /api/subagents?file=<path>&project=<path>`
+
+→ `{file, trashed}`. `403 read-only` for a plugin's agent.
+
+#### `POST /api/subagents/copy`
+
+`{file, project?, target: {scope?: "user"|"project", name?}}` → **201** `{agent}`: a
+copy of any agent (usually a plugin's) into an editable root. A new `name` is written
+into the copy's frontmatter too.
+
 ### `POST /api/restart`
 
 `{force?, pull?}` → `200 {ok, restarting, pid, port, force, pulled, reach, warnings,
@@ -7609,11 +7818,12 @@ which unlike Explorer also reports a file type nothing is registered for.
 
 ### `POST /api/sessions/:id/permission`
 
-The one route that answers all three kinds of ask.
+The one route that answers every kind of ask.
 
 ```
 { requestId, decision: "allow" | "allow-always" | "deny",
-  choice?, updatedInput?, answers?, feedback?, mode? }
+  choice?, updatedInput?, answers?, feedback?, mode?,
+  content?, action? }
 ```
 
 - **Tool** — `allow`, `deny`, or `allow-always` (this tool, this session only).
@@ -7649,6 +7859,19 @@ The one route that answers all three kinds of ask.
   blocking question gets them as a list, by id. On a `followUp` question, `allow`
   sends the answers as the next turn — each question's text and then its answer — and
   `deny` puts the card away and sends nothing.
+- **Elicitation** (an MCP server asking for input; `kind: "elicitation"`, below) —
+  `allow` **plus `content`**, an object of field values keyed by `input.fields[].name`,
+  is MCP's `accept`. Values are typed as the field says: a string for `string` and
+  `enum`, a number for `number` and `integer` (a numeric string is accepted and
+  converted), a boolean for `boolean`, an array of option values for `multi`. The
+  bridge checks it against the fields — required, type, `format`, bounds, enum
+  membership — and an answer that fails is **`400 {ok: false, invalid: true, error}`**
+  with nothing sent and the card still up; keys that name no field are dropped. A
+  `url`-mode elicitation is accepted with no `content` (it means "I have opened it").
+  `deny` is MCP's `decline` (the person said no); `deny` with **`action: "cancel"`** is
+  `cancel` (put away without choosing — the server may ask again). An elicitation the
+  bridge answers by itself — nobody attached and no hold, a stop, a superseding ask —
+  goes back as `cancel`.
 
 `404` means no live process. **`409` means it was already answered** — by another
 window, or the desktop's notification buttons. That is an ordinary outcome, not an
@@ -7661,7 +7884,7 @@ still up.
 The ask shape (`permission-request`, and `runner.pendingPermission`):
 
 ```json
-{ "requestId": "…", "kind": "tool" | "plan" | "question",
+{ "requestId": "…", "kind": "tool" | "plan" | "question" | "elicitation",
   "tool": "Bash", "displayName": "Bash", "input": {…},
   "toolUseId": "…", "description": null, "reason": null,
   "blockedPath": null, "agentId": null,
@@ -7746,14 +7969,59 @@ no client connected is denied immediately, because there is nobody to ask — or
 with a push endpoint registered, held until `holdUntil` for the push to bring
 somebody, and denied then.
 
+**Elicitation asks** (`kind: "elicitation"`) are an MCP server asking the person for
+input mid-call: Claude Code's `control_request {subtype: "elicitation"}` and Codex's
+`mcpServer/elicitation/request`, both of which the bridge used to refuse unseen (Claude
+then told the server `cancel`; Codex got `-32601`). `tool` is `"elicitation"`,
+`displayName` is `"<server>: input requested"` (or `…: open a link`), `toolUseId` is
+null, and `input` is `bridge/elicitation.js`'s:
+
+```
+input: { server: string, displayName: string|null, title: string|null,
+         message: string,                         // ≤ 4000 characters
+         mode: "form" | "url",
+         // form:
+         fields?: [{ name: string, required: boolean,
+                     type: "string"|"number"|"integer"|"boolean"|"enum"|"multi",
+                     title: string|null, description: string|null,
+                     default?: string|number|boolean|string[],
+                     options?: [{value: string, label: string}],   // enum, multi
+                     format?: "email"|"uri"|"date"|"date-time",    // string
+                     minLength?, maxLength?: number,               // string
+                     min?, max?: number }],    // number, integer; item counts for multi
+         // url:
+         url?: string, host?: string, elicitationId?: string,
+         unsupported?: string }
+```
+
+- **Everything in `input` came from an MCP server: draw it as text.** Titles are capped
+  at 200 characters, descriptions at 1000. A `url` is `http(s)` only; **never open it
+  on arrival** — show it with its `host` and open it when the person asks.
+- `fields` keep the server's order (Claude's `property_order` where it sends one).
+- `unsupported` is set, with the reason, on one no card can draw (a nested schema,
+  Codex's `openai/userVerification`). Such an ask is **declined at once and never
+  emitted**; the session gets an `elicitation_unsupported` notice instead, so a client
+  only meets `unsupported` if it reads a persisted note directly.
+- **Never delegated.** A worker's elicitation is not filed for its orchestrator to
+  answer (the orchestrator's inbox gets an `update` saying the worker waits on the
+  person), is held or cancelled by the same no-viewer rules as any ask, and is pushed
+  even though an orchestrator takes that worker's other asks.
+- Notification rows file it as type `question`, and the notification-rules category is
+  `questions`. A desktop notification offers no buttons: a form does not fit on a toast.
+- Codex may decline an elicitation itself before it reaches the bridge under
+  `approvalPolicy: "never"` (the `dontAsk` and `bypassPermissions` modes); that path
+  was checked against the 0.172.0 schema and the adapter's tests, not a live turn.
+
 **An ask survives a bridge restart**, Claude's and Codex's alike: the process lives
 in the session host, and the next bridge redraws the card — same `requestId`, same
 `decisions` — and answers the request the agent is still waiting on. A client that
 reconnects after a restart finds it on `runner.pendingPermission` as before.
 
 `outcome` values on `permission-resolved`: `allow`, `allow-always`, `deny`,
-`answered`, `dismissed`, `plan-approved`, `plan-approved-note`, `plan-rejected`,
-`auto-denied`, `superseded`, `stopped`, `cancelled`, `abandoned`.
+`answered`, `dismissed`, `declined`, `plan-approved`, `plan-approved-note`, `plan-rejected`,
+`auto-denied`, `superseded`, `stopped`, `cancelled`, `abandoned`. `declined` is an
+elicitation the person said no to; an elicitation put away with `action: "cancel"` is
+`dismissed`, and one accepted is `answered`.
 
 ### Orchestrators
 
@@ -7799,7 +8067,7 @@ event:
   workers: [{ id, title: string|null, cwd, worktree: null | {path, branch},
               spawnedAt: number, closedAt: number|null,
               state: "idle"|"busy"|"starting"|"stopped"|"error",
-              pending: null | "tool"|"plan"|"question",
+              pending: null | "tool"|"plan"|"question"|"elicitation",
               model: string|null, effort: string|null,
               modelSource: null | { model: source, effort: source },
               pr: null | { number: number, url: string|null, repo: string|null,
@@ -8345,7 +8613,7 @@ options?, worker?}`. `mergeOrder` accepts numbers or strings like `"#212"`.
 `read` answers by mode. `digest` is `{text, headline: string|null, fields}` —
 `text` is what the orchestrator's model reads, and **`fields` is the same reading
 laid out for a page**: `{state: string|null (null: no process), pending:
-"tool"|"plan"|"question"|null, turns: number, model: string|null, effort:
+"tool"|"plan"|"question"|"elicitation"|null, turns: number, model: string|null, effort:
 string|null (null: inherit — the live process's when it has one), todo: null | {done, total, now:
 string|null}, tools: [{name, n}] (most used first), files: [string] (paths edited),
 diffStat: string|null (the output of git diff --stat HEAD), lastMessage: string|null

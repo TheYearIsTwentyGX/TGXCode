@@ -37,6 +37,7 @@
 <link rel="stylesheet" href="./css/settings.css">
 <link rel="stylesheet" href="./css/hooks.css">
 <link rel="stylesheet" href="./css/skills.css">
+<link rel="stylesheet" href="./css/mcp.css">
 <link rel="stylesheet" href="./css/narrow.css">
 <link rel="stylesheet" href="./css/viewers.css">
 <link rel="stylesheet" href="./css/colours.css">
@@ -162,6 +163,26 @@
         <path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
       </svg>
       <span>Skills</span>
+    </button>
+
+    <!-- The MCP servers both runtimes load, and Claude Code's subagents: files you
+         visit to configure, in the More menu beside Skills. -->
+    <button id="btn-mcp" class="bar-btn" type="button" aria-pressed="false"
+            title="MCP servers — Claude Code’s and Codex’s: add, edit, switch off, import, check">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+        <rect x="3" y="14" width="18" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="7" cy="7" r="1" fill="currentColor"/><circle cx="7" cy="17" r="1" fill="currentColor"/>
+      </svg>
+      <span>MCP</span>
+    </button>
+    <button id="btn-subagents" class="bar-btn" type="button" aria-pressed="false"
+            title="Subagents — Claude Code’s .claude/agents: create and edit them">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <span>Subagents</span>
     </button>
 
     <!-- What already reached you, after the fact. A toast is gone the moment
@@ -1248,6 +1269,28 @@
         </div>
       </header>
       <div id="skp-body" class="dash-body skp-body"></div>
+    </section>
+
+    <!-- Every MCP server, Claude Code's and Codex's. Drawn by web/mcp/page.js. -->
+    <section id="mcp" class="dash skp mcp" hidden aria-label="MCP servers">
+      <header class="dash-head">
+        <div>
+          <h1 class="dash-title">MCP servers</h1>
+          <p id="mcp-sub" class="dash-sub"></p>
+        </div>
+      </header>
+      <div id="mcp-body" class="dash-body skp-body"></div>
+    </section>
+
+    <!-- Claude Code's subagents. Drawn by web/subagents/page.js. -->
+    <section id="subagents" class="dash skp sap" hidden aria-label="Subagents">
+      <header class="dash-head">
+        <div>
+          <h1 class="dash-title">Subagents</h1>
+          <p id="sap-sub" class="dash-sub"></p>
+        </div>
+      </header>
+      <div id="sap-body" class="dash-body skp-body"></div>
     </section>
 
     <!-- Hooks: every source and the editor for Claude Code's, and Codex's read-only. Drawn by web/hooks/page.js. -->

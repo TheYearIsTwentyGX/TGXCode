@@ -673,8 +673,61 @@ async function get(path, params = {}) {
             input: { command: 'git push --force-with-lease origin worktree-keyboard-shortcuts-9d20c4', description: 'Push the rebased branch' } },
     };
 
+    // An MCP server asking for input in the conversation the README leads with —
+    // the elicitation shot sends it a message, and the stub asks.
+    stubPlan[id.dueDates] = { kind: 'elicitation', request: {
+        mcp_server_name: 'linear', message: 'Which team should the new issue for due-date reminders go to?',
+        requested_schema: { type: 'object', required: ['team'], properties: {
+            team: { type: 'string', title: 'Team', oneOf: [
+                { const: 'web', title: 'Web' }, { const: 'mobile', title: 'Mobile' }, { const: 'platform', title: 'Platform' }] },
+            priority: { type: 'string', title: 'Priority', enum: ['urgent', 'high', 'normal', 'low'], default: 'normal' },
+            estimate: { type: 'integer', title: 'Estimate (points)', minimum: 1, maximum: 13 },
+            notify: { type: 'boolean', title: 'Tell the team in Slack', default: true },
+        } },
+        property_order: ['team', 'priority', 'estimate', 'notify'],
+    } };
+
+    // -- MCP servers and subagents, for their pages --------------------------
+    // Claude Code's user servers (~/.claude.json), the project's shared ones
+    // (.mcp.json), a Codex one, and a few subagents. Every "secret" is visibly
+    // fake, and shaped so the guard below has nothing to object to.
+    fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
+        numStartups: 42,
+        mcpServers: {
+            github: { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'],
+                env: { GITHUB_PERSONAL_ACCESS_TOKEN: 'demo-not-a-real-token' } },
+            linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+            postgres: { type: 'stdio', command: 'uvx', args: ['mcp-server-postgres', '--dsn', 'postgres://demo@localhost/taskly'] },
+        },
+        projects: { [taskly]: { mcpServers: {}, disabledMcpServers: ['postgres'] } },
+    }, null, 2));
+    fs.writeFileSync(path.join(taskly, '.mcp.json'), JSON.stringify({ mcpServers: {
+        playwright: { command: 'npx', args: ['@playwright/mcp@latest', '--headless'] },
+        sentry: { type: 'http', url: 'https://mcp.sentry.dev/mcp', headers: { Authorization: 'demo-header-value' } },
+    } }, null, 2));
+    fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.codex', 'config.toml'),
+        '[mcp_servers.docs]\ncommand = "npx"\nargs = ["-y", "@demo/docs-mcp"]\n');
+    const agentsDir = path.join(home, '.claude', 'agents');
+    fs.mkdirSync(agentsDir, { recursive: true });
+    fs.writeFileSync(path.join(agentsDir, 'code-reviewer.md'), [
+        '---', 'name: code-reviewer',
+        'description: "Reviews a diff for bugs, missing tests and unclear names. Use after any change to src/."',
+        'tools: Read, Grep, Glob, Bash(git diff:*)', 'model: sonnet', 'color: purple', '---', '',
+        'You are a careful reviewer. Read the diff, then the files around it.',
+        '', 'Report, most serious first:', '- bugs, with the input that triggers them', '- missing tests', '- names that mislead', '',
+        'Quote the line. Do not restate the diff.', ''].join('\n'));
+    fs.writeFileSync(path.join(agentsDir, 'release-notes.md'), [
+        '---', 'name: release-notes', 'description: Drafts release notes from merged pull requests.',
+        'tools: Read, Bash', 'model: haiku', '---', '', 'Write notes a user would read: what changed for them, not how.', ''].join('\n'));
+    fs.mkdirSync(path.join(taskly, '.claude', 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(taskly, '.claude', 'agents', 'test-runner.md'), [
+        '---', 'name: test-runner', 'description: Runs the Taskly test suite and explains any failure.', 'tools: Bash, Read', '---', '',
+        'Run `npm test`. When something fails, find the smallest change that explains it.', ''].join('\n'));
+
     // -- the guard -----------------------------------------------------------
-    guard([projectsDir, stateDir, ctx.cacheDir, path.join(home, 'Projects')]);
+    guard([projectsDir, stateDir, ctx.cacheDir, path.join(home, 'Projects'), path.join(home, '.claude.json'),
+        path.join(home, '.claude', 'agents'), path.join(home, '.codex')]);
 
     return { id, wt, taskly, weather, devServer, stubPlan, saved };
 }

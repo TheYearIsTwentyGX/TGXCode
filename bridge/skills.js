@@ -62,6 +62,7 @@ const path = require('path');
 const cfg = require('./config');
 const { writeAtomic, escapes, refuse, stampOf } = require('./jsonfile');
 const { pluginRoots } = require('./slash-commands');
+const trash = require('./trash');
 
 const SKILL_FILE = 'SKILL.md';
 const RUNTIMES = ['claude', 'codex'];
@@ -379,21 +380,9 @@ function create({ runtime, scope, project, name, description, text }) {
     return skillRow(root, dir);
 }
 
-function trashPath(name) {
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    return path.join(homes().trash, `${stamp}-${name}`);
-}
-
-/** Move a directory into the trash. Rename when it can, copy-then-remove across devices. */
+/** Move a directory into the skills trash (bridge/trash.js). */
 function toTrash(dir) {
-    const dest = trashPath(path.basename(dir));
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    try { fs.renameSync(dir, dest); } catch (err) {
-        if (err.code !== 'EXDEV') throw err;
-        fs.cpSync(dir, dest, { recursive: true, verbatimSymlinks: true });
-        fs.rmSync(dir, { recursive: true, force: true });
-    }
-    return dest;
+    return trash.toTrash(dir, homes().trash);
 }
 
 /** Throw an editable skill away, into the trash. */

@@ -194,6 +194,7 @@ export function announceAsk(p) {
 const ASK_TITLE = {
     plan: 'a plan to approve',
     question: 'a question for you',
+    elicitation: 'an MCP server wants input',
     sudo: 'sudo needs your password',
     secret: 'wants a secret',
 };
@@ -209,6 +210,10 @@ export function askBody(p, kind) {
     if (kind === 'sudo') {
         return clip(`sudo ${p.command || ''}${p.runsShell ? ' — runs a shell' : ''}`, 160);
     }
+    if (kind === 'elicitation') {
+        const i = p.input || {};
+        return clip(`${i.server || 'An MCP server'}: ${i.message || (i.mode === 'url' ? `open ${i.host || 'a page'}` : 'asks for input')}`, 160);
+    }
     if (kind === 'secret') return clip(`${p.name || ''}${p.why ? ` — ${p.why}` : ''}`, 160);
     return clip(toolSummary({ name: p.tool, input: p.input }) || p.description || '', 160);
 }
@@ -217,6 +222,8 @@ const ASK_ACTIONS = {
     tool: [{ action: 'allow', title: 'Allow' }, { action: 'deny', title: 'Deny' }],
     plan: [{ action: 'allow', title: 'Approve' }, { action: 'deny', title: 'Keep planning' }],
     question: [],
+    // A form does not fit on a toast either.
+    elicitation: [],
     // A password does not fit on a toast; a click opens the card.
     sudo: [],
     secret: [],

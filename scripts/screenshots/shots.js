@@ -283,6 +283,38 @@ const shots = [
         },
     },
 
+    // The MCP page, after a status check.
+    {
+        name: 'mcp',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            // The page starts on the open session's project. Not picked in its
+            // select: boot() rewrites every `value` naming the temp home, so the
+            // option would name a directory that does not exist.
+            await openSession(page, 'Add due dates to tasks', { after: 1200 });
+            await page.evaluate(() => document.querySelector('#btn-mcp').click());
+            await settle(page, 3000);
+            await page.getByRole('button', { name: 'Check status' }).click();
+            await settle(page, 2500);
+            await page.locator('.skp-row', { hasText: 'github' }).first().click();
+            await settle(page, 800);
+            return page.screenshot();
+        },
+    },
+
+    // A subagent open in its editor.
+    {
+        name: 'subagents',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await page.evaluate(() => document.querySelector('#btn-subagents').click());
+            await settle(page, 1500);
+            await page.locator('.skp-row', { hasText: 'code-reviewer' }).first().click();
+            await settle(page, 1000);
+            return page.screenshot();
+        },
+    },
+
     // Ctrl+K.
     {
         name: 'palette',
@@ -296,6 +328,23 @@ const shots = [
             return page.screenshot();
         },
     },
+    // An MCP server asking for input mid-turn: the form card in the ask dock.
+    // Last, because it starts the session the hero shot reads.
+    {
+        name: 'elicitation',
+        async run(page, ctx) {
+            // A window first: an ask raised with nobody attached is cancelled.
+            await boot(page, ctx);
+            await openSession(page, 'Add due dates to tasks', { after: 1500 });
+            const r = await ctx.api(`/api/sessions/${ctx.world.id.dueDates}/send`, { method: 'POST', body: {
+                text: 'File an issue for due-date reminders.', permissionMode: 'default' } });
+            if (r.status !== 200) throw new Error(`could not start the elicitation session: ${r.status} ${r.raw}`);
+            await page.waitForSelector('.elic', { timeout: 10_000 });
+            await settle(page, 600);
+            return page.screenshot();
+        },
+    },
+
 ];
 
 module.exports = { shots };

@@ -45,6 +45,7 @@ import { closeFind } from './find.js';
 import { markWaitingTool, toolSummary } from './tools.js';
 import { toolDisplayName } from '../tool-name.js';
 import { exit, grow, isLeaving, isUp, present } from '../motion.js';
+import { ElicitationDock } from './elicitation.js';
 
 // ── approvals, plans and questions ───────────────────────────────────────
 // A blocked turn, never a toast: toasts are dismissible and this is not — the
@@ -78,12 +79,15 @@ const DECISION_WORD = {
     'plan-rejected': 'Kept planning.',
     answered: 'Answered.',
     dismissed: 'Skipped.',
+    declined: 'Declined.',
 };
 
 /** Head words per kind: what the card calls itself. */
 export const ASK_HEAD = {
     plan: { name: 'Plan', title: 'ready to start' },
     question: { name: 'Question', title: 'waiting on you' },
+    // An MCP server's form (web/transcript/elicitation.js), drawn in the dock.
+    elicitation: { name: 'MCP input', title: 'waiting on you' },
     // Its card is web/transcript/sudo.js's; this is for the boards that name it.
     sudo: { name: 'sudo', title: 'needs your password' },
 };
@@ -157,7 +161,7 @@ const askShowing = () => Boolean(
 function askRoot() {
     const kind = state.ask && state.ask.kind;
     if (kind === 'plan') return dom.planPane;
-    if (kind === 'question') return dom.askDock;
+    if (kind === 'question' || kind === 'elicitation') return dom.askDock;
     return liveCard();
 }
 
@@ -186,9 +190,10 @@ export function renderAsk() {
     // The dock's controls are where the answers live, so it is emptied only
     // once it is no longer the dock for the ask in hand. Going to read a
     // subagent hides it, and must not cost you the options you had picked.
-    const keep = ask && ask.kind === 'question' && state.askDockFor === ask.requestId;
+    const inDock = kind === 'question' || kind === 'elicitation';
+    const keep = ask && inDock && state.askDockFor === ask.requestId;
     if (!keep) state.askDockFor = null;
-    if (kind !== 'question') {
+    if (!inDock) {
         // Shrunk with its last question still in it, and emptied once shut —
         // unless a question has been put back in it by then.
         grow(dom.askDock, false, { onGone: () => {
@@ -200,7 +205,7 @@ export function renderAsk() {
     markWaitingTool(kind === 'tool' ? ask.toolUseId : null);
     if (!kind) return;
     if (kind === 'plan') renderPlanPane(ask);
-    else if (kind === 'question') renderQuestionDock(ask, keep);
+    else if (inDock) renderQuestionDock(ask, keep);
     else renderToolCard(ask);
 }
 
@@ -208,7 +213,7 @@ export function renderAsk() {
 function paintAsk() {
     const kind = state.ask && state.ask.kind;
     if (kind === 'plan') paintPlanFoot();
-    else if (kind === 'question') paintDock();
+    else if (kind === 'question' || kind === 'elicitation') paintDock();
 }
 
 /** The permission card in the log, not counting one playing its way out. */
@@ -515,15 +520,18 @@ function renderQuestionDock(ask, keep) {
     paintDock();
     grow(dom.askDock, true);
     if (keep) return;
-    dom.askDock.setAttribute('aria-label', 'A question waiting for your answer');
+    dom.askDock.setAttribute('aria-label', ask.kind === 'elicitation'
+        ? 'An MCP server waiting for your input' : 'A question waiting for your answer');
     focusQuestion();
 }
 
 function paintDock() {
     const ask = state.ask;
     if (!ask || state.askDockFor !== ask.requestId) return;
-    render(html`<${QuestionDock} key=${ask.requestId} ask=${ask}
-        pending=${state.askPending === ask.requestId} />`, dom.askDock);
+    const pending = state.askPending === ask.requestId;
+    render(ask.kind === 'elicitation'
+        ? html`<${ElicitationDock} key=${ask.requestId} ask=${ask} pending=${pending} answer=${answerAsk} />`
+        : html`<${QuestionDock} key=${ask.requestId} ask=${ask} pending=${pending} />`, dom.askDock);
 }
 
 /**
@@ -531,7 +539,7 @@ function paintDock() {
  * options and Enter send, so a set of questions can be answered without the mouse.
  */
 function focusQuestion() {
-    const first = dom.askDock.querySelector('.perm-q:not([hidden]) input');
+    const first = dom.askDock.querySelector('.perm-q:not([hidden]) input, .elic-fields input, .elic-fields select');
     if (first && document.hasFocus() && !dom.input.matches(':focus')) {
         first.focus({ preventScroll: true });
     }

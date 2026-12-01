@@ -50,6 +50,9 @@ const TOOLBAR = [
     { id: 'hooks', node: 'btnHooks', name: 'Hooks', icon: true, start: 'more' },
     // Beside Hooks, for Hooks' reason: files you visit to configure.
     { id: 'skills', node: 'btnSkills', name: 'Skills', icon: true, start: 'more' },
+    // And the MCP servers and subagents both runtimes load, for the same reason.
+    { id: 'mcp', node: 'btnMcp', name: 'MCP servers', icon: true, start: 'more' },
+    { id: 'subagents', node: 'btnSubagents', name: 'Subagents', icon: true, start: 'more' },
     // Icon-only until somebody says otherwise, which is how it has always been
     // drawn: the one view that is not about work earns a place and not a word.
     { id: 'settings', node: 'btnSettings', name: 'Settings', icon: true, label: false,

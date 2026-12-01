@@ -238,6 +238,25 @@ const HOME = os.homedir();
     check('writing a skill file', (await call('PUT', '/api/skills/file', {
         headers: PHONE, body: { dir: '/x', text: '', stamp: null },
     })).status, 403);
+    // MCP servers and subagents: the same, every route and both methods. The
+    // MCP entries hold tokens (masked, but still a map of what this machine
+    // trusts), and both decide what later sessions may run.
+    check('listing MCP servers', (await call('GET', '/api/mcp-servers', { headers: PHONE })).status, 403);
+    check('checking MCP status', (await call('GET', '/api/mcp-servers/status', { headers: PHONE })).status, 403);
+    check('adding an MCP server', (await call('POST', '/api/mcp-servers', {
+        headers: PHONE, body: { scope: 'user', name: 'x', config: { command: 'x' } },
+    })).status, 403);
+    check('importing MCP servers', (await call('POST', '/api/mcp-servers/import', {
+        headers: PHONE, body: { servers: '{}', preview: true },
+    })).status, 403);
+    check('switching an MCP server off', (await call('POST', '/api/mcp-servers/enabled', {
+        headers: PHONE, body: { name: 'x', enabled: false },
+    })).status, 403);
+    check('listing subagents', (await call('GET', '/api/subagents', { headers: PHONE })).status, 403);
+    check('writing a subagent', (await call('PUT', '/api/subagents/file', {
+        headers: PHONE, body: { file: '/x.md', text: '', stamp: null },
+    })).status, 403);
+    check('deleting a subagent', (await call('DELETE', '/api/subagents?file=%2Fx.md', { headers: PHONE })).status, 403);
     // Filing an APK for the phone names a path on this machine and makes it
     // downloadable from anywhere the token reaches, so a phone may not file one —
     // nor cancel one. What the phone needs stays open: the list, the download, the

@@ -132,6 +132,7 @@ async function digest(file, { cwd, status, lastResult, model = null, effort = nu
     lines.push(`state: ${state}${status && status.pendingPermission
         ? ` — waiting on ${status.pendingPermission.kind === 'plan' ? 'a plan approval'
             : status.pendingPermission.kind === 'question' ? 'an answer'
+            : status.pendingPermission.kind === 'elicitation' ? 'the person: an MCP server asked them for input'
             : `permission for ${status.pendingPermission.displayName}`}`
         : ''}`);
     // Null is inherit: started without --model / --effort, the CLI's default.
