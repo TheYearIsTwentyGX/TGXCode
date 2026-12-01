@@ -62,6 +62,14 @@ the transcript and go to the agent as one message, each citing its file and line
 queued behind a turn that is still running. Switch the list to *Since your last
 message* to review only what the latest turn did, and tick files off as viewed.
 
+**Take the files back to before a turn.** Every turn TGXCode runs, Claude or
+Codex, leaves a snapshot of the working tree under hidden `refs/tgxcode/` refs.
+They never touch your branch, index or stash, and `git push` never sends them.
+*Restore files to before this turn*, on a turn's row or its rail tick, shows the
+diff first. It flags files something else changed, and takes an undo checkpoint
+before writing anything. *Restore and branch from here* restores the files and
+starts Edit and branch from that turn.
+
 **Start from an issue.** The New session dialog lists the project's open GitHub
 issues. Picking one writes the first message, names a worktree and asks for
 `Closes #N` on the PR; what the issue says goes in as quoted data, not instructions.
@@ -488,6 +496,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/pr-reviews.js` | `/api/pr-review` (the nightly review's findings) and `/api/pr-review/fix` (a session on the PR's branch to fix them) |
 | `bridge/routes/quota.js` | `/api/quota` and refreshing it |
 | `bridge/routes/session.js` | One session's conversation: read, delete, send, later, wake, handoff, stop, queue, permission, flags, attachments, suggestions, tasks, subagents |
+| `bridge/routes/checkpoints.js` | A session's file checkpoints: the list, a restore's preview, and the restore (local only) |
 | `bridge/routes/session-workspace.js` | One session's directory: dev servers, changes, diff, pull requests, reveal, open-file, its terminal, and the code reviews it ran |
 | `bridge/routes/commands.js` | A project's commands, their runs, and the editor's view of the files that declare them |
 | `bridge/routes/terminals.js` | A terminal pane's stream, input, size and close — all refused remotely |
@@ -510,6 +519,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/worktrees.js` | The worktree janitor: every worktree of a project with its PR, status and sessions, and the user-initiated removal of the ones that are clean, pushed, merged or closed, and unused, judged again at the moment of removal |
 | `bridge/attempts.js` | Groups of sessions started on one prompt several ways, each in its own worktree from one commit, and which one was kept. The janitor asks it which worktrees are superseded attempts |
 | `bridge/restart.js` | Pulling this checkout and handing over to `scripts/restart-bridge.sh` — the one mutating git call |
+| `bridge/checkpoints.js` | File checkpoints: the working tree snapshotted under hidden `refs/tgxcode/` refs before and after each turn, restored with an undo checkpoint first, and pruned |
 | `bridge/changes.js` | What a session changed, out of its transcript and its subagents' |
 | `bridge/scratchpad.js` | A session's scratchpad directories under `/tmp/claude-<uid>/` (one per worktree it entered), listed and read with containment |
 | `bridge/pulls.js` | Everything this app asks GitHub about a pull request, what its status *is*, and the review it leaves behind |
@@ -724,6 +734,7 @@ Two rules worth knowing before you send a patch:
 | `web/transcript/review.js` | Reviewing a plan or a question after the fact |
 | `web/transcript/subagents.js` | The subagent list and the pane that opens one's transcript |
 | `web/transcript/suggestions.js` | Suggested follow-ups — the panel, the dialog that shows one at a readable width, and starting or dismissing one |
+| `web/transcript/restore.js` | Restore files to before a turn: which turns have a checkpoint, and the preview-then-restore dialog |
 | `web/transcript/changes.js` | What this session changed (the whole session or since your last message), its scratchpad, and the diff viewer (diff2html, read as `window.Diff2Html`, never imported), which also shows a scratchpad file |
 | `web/transcript/diff-comments.js` | Review comments as logic, no DOM: a unified diff parsed into lines, a selection turned into a cited, quoted comment, and the one message they are sent as |
 | `web/transcript/diff-review.js` | Review comments on the page: line clicks on the diff by delegation, a layer of our own over diff2html's markup, the drawer's chips and Send, and Viewed marks |

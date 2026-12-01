@@ -192,6 +192,19 @@ export const SETTINGS = [
         ],
     },
     {
+        title: 'File checkpoints', section: 'checkpoints', category: 'workspace',
+        note: 'A snapshot of the working tree before and after each turn, so a turn’s menu can put '
+            + 'the files back as they were before it.',
+        rows: [
+            { key: 'enabled', type: 'bool',
+                label: 'Checkpoint files each turn',
+                note: 'Kept as hidden git refs under refs/tgxcode/, never on a branch, never in your '
+                    + 'index or stash, and not pushed by git push. git log --all does show them. '
+                    + 'Repositories over 100,000 files or 100 MB of untracked files are skipped. '
+                    + 'Turning this off keeps the checkpoints already taken.' },
+        ],
+    },
+    {
         title: 'Power', section: 'power', category: 'workspace', userOnly: true,
         note: 'A sleeping PC freezes WSL, and every running turn with it.',
         rows: [

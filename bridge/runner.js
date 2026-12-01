@@ -1916,6 +1916,12 @@ class Runner extends EventEmitter {
                 this._onLifecycle(ev);
                 break;
 
+            // Codex: the turn a message started, for bridge/checkpoints.js. Only
+            // reported; nothing here acts on it.
+            case 'turn-id':
+                this.emit('turn-id', { uuid: ev.uuid, turnId: ev.turnId });
+                break;
+
             case 'ask-withdrawn':
                 // Usually because the turn it belonged to ended. Take the card
                 // down rather than leaving a dead one on screen.
@@ -2760,6 +2766,7 @@ class RunnerPool extends EventEmitter {
         r.on('permission-request', (p) => this.emit('permission-request', p));
         r.on('permission-resolved', (p) => this.emit('permission-resolved', p));
         r.on('turn-complete', (res) => this.emit('turn-complete', { sessionId: r.sessionId, ...res }));
+        r.on('turn-id', (t) => this.emit('turn-id', { sessionId: r.sessionId, ...t }));
         r.on('failed', (f) => this.emit('failed', { sessionId: r.sessionId, ...f }));
         r.on('agent-done', (a) => this.emit('agent-done', a));
         r.on('stalled', (p) => this.emit('stalled', p));

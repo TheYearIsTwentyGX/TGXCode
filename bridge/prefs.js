@@ -101,6 +101,12 @@
 // **User-only**: a repository choosing what of your sessions is sent off the
 // machine, or how long its own asks wait, is not a preference.
 //
+// `checkpoints` is whether a snapshot of the working tree is taken before and
+// after every turn, under hidden refs, so the files can be put back as they were
+// before a turn — see bridge/checkpoints.js. On by default. **Not user-only**: a
+// repository that wants no `refs/tgxcode/*` in it is the one to say so, and
+// turning it off grants nothing.
+//
 // `brief` is the agent brief — the pre-prompt every session gets and the sections
 // behind `tgxcode_guide` (bridge/brief.js). A master switch, then per text an
 // on/off and an edited copy; a text that is absent or null is the shipped one,
@@ -618,6 +624,10 @@ const DEFAULTS = {
         // and quiet says nothing about which.
         idleDays: 0,
     },
+    checkpoints: {
+        // Read at the start and end of every turn, so a save applies to the next.
+        enabled: true,
+    },
 };
 
 for (const id of brief.SECTION_IDS) {
@@ -878,6 +888,9 @@ const SHAPE = {
     autoSettle: {
         onPr: (v) => typeof v === 'boolean',
         idleDays: (v) => Number.isInteger(v) && v >= 0 && v <= 365,
+    },
+    checkpoints: {
+        enabled: (v) => typeof v === 'boolean',
     },
     brief: briefShape(),
 };
@@ -1467,6 +1480,7 @@ class Prefs {
             secrets: { ...DEFAULTS.secrets },
             push: { ...DEFAULTS.push },
             autoSettle: { ...DEFAULTS.autoSettle },
+            checkpoints: { ...DEFAULTS.checkpoints },
             brief: { ...DEFAULTS.brief },
             reviews: { types: DEFAULTS.reviews.types.map(t => ({ ...t })) },
             sources: [],

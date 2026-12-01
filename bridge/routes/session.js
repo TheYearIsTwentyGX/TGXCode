@@ -22,6 +22,7 @@
 // so their order, their fall-through and their status codes are what they were.
 
 const changes = require('../changes');
+const checkpoints = require('../checkpoints');
 const orchestration = require('../orchestration');
 const { broadcast, clients, sseSend } = require('../events');
 const { openFile } = require('../explorer');
@@ -320,6 +321,8 @@ async function handle(req, res, url, pathname, seg, who) {
             // Derived from transcripts that are about to be unlinked, so it goes
             // when they do — the same rule the suggestion cards follow.
             changes.forget(sessionId);
+            // Its file checkpoints: the refs in its repository, and the manifest.
+            await checkpoints.forgetSession(sessionId).catch(() => 0);
 
             let removed;
             try { removed = index.remove(sessionId); }

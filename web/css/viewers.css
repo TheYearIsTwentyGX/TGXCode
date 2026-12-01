@@ -306,3 +306,50 @@
 .dc-editor textarea:focus { outline: none; border-color: var(--blue); }
 .dc-editor-foot { display: flex; align-items: center; gap: var(--sp-4); }
 .dc-hint { flex: 1; font: 400 var(--fs-xs)/var(--lh-snug) var(--sans); color: var(--text-4); }
+
+/* ── Restore files to before a turn (web/transcript/restore.js) ───────────
+   The row button is drawn hidden until the turn is known to have a checkpoint;
+   .ev-copy's display: grid would otherwise beat the attribute. */
+.ev-copy.ev-restore[hidden] { display: none; }
+/* The dialog: the list and buttons above, the diff below, one scroll each so a long file
+   list never pushes the Restore button off the dialog. */
+.modal.restore-modal {
+    width: min(1100px, 100%);
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+}
+.restore-main { display: flex; flex-direction: column; flex: none; }
+.restore-main .rs-body { overflow: auto; max-height: 38vh; }
+.restore-main .rs-files { padding-bottom: 6px; }
+.restore-modal > .modal-foot { flex: none; }
+.restore-diff { flex: 1 1 auto; min-height: 0; overflow: auto; border-top: 1px solid var(--outline-soft); }
+.rs-what { margin: 0 0 10px; color: var(--text-2); line-height: var(--lh-snug, 1.4); }
+.rs-what code { font-family: var(--mono); color: var(--text); }
+.rs-note { color: var(--text-3); margin: 6px 0; }
+.rs-error { color: var(--red); margin: 6px 0; }
+.rs-listhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 6px; }
+.rs-all { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.rs-warn { color: var(--yellow); font-size: var(--fs-sm, 12px); }
+.rs-files { display: flex; flex-direction: column; gap: 1px; }
+.rs-file {
+    display: grid;
+    grid-template-columns: auto 5.5em minmax(0, 1fr) auto auto;
+    align-items: center; gap: 8px;
+    padding: 3px 6px; border-radius: 6px; cursor: pointer;
+}
+.rs-file:hover { background: var(--s3); }
+.rs-change {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3);
+}
+.rs-file[data-change="delete"] .rs-change { color: var(--red); }
+.rs-file[data-change="create"] .rs-change { color: var(--green); }
+.rs-path { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.rs-outside {
+    font-size: 11px; color: var(--yellow); border: 1px solid currentColor;
+    border-radius: 999px; padding: 0 6px; white-space: nowrap;
+}
+.rs-counts { font-family: var(--mono); font-size: 12px; display: flex; gap: 6px; justify-content: flex-end; min-width: 6em; }
+.rs-add { color: var(--green); }
+.rs-del { color: var(--red); }
+.rs-bin { color: var(--text-3); }

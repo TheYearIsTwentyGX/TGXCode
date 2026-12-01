@@ -328,6 +328,8 @@ async function removeWorktree(cwd, target, ctx = {}) {
         const lines = gone.stderr.split('\n').map(s => s.trim()).filter(Boolean);
         throw refusal('git-failed', lines.find(l => /^(fatal|error):/.test(l)) || git.firstLine(gone.stderr) || 'git worktree remove failed');
     }
+    // File checkpoints taken in it live in the shared refs, and would outlive it.
+    await require('./checkpoints').forgetTop(wt.path).catch(() => 0);
 
     let branchDeleted = false;
     if (wt.branch && !row.superseded && row.pr && row.pr.state === 'merged' && row.pr.head && row.pr.head === wt.head) {
