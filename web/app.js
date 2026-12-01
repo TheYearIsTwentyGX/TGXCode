@@ -28,6 +28,8 @@ import { loadDash, paintDashBadge, renderDash } from './boards/dashboard.js';
 import { applySessionBudget, applySessionSpend, loadAnalytics, loadSessionSpend, renderAnalytics } from './boards/analytics.js';
 import { loadHooks, renderHooks } from './hooks/page.js';
 import { loadSkills, renderSkills } from './skills/page.js';
+import { loadMcp, renderMcp, mcpMayLeave } from './mcp/page.js';
+import { loadSubagents, renderSubagents, subagentsMayLeave } from './subagents/page.js';
 import { closeHeaderReview, forgetReviews } from './pr-review.js';
 import { closeHeaderAutopilot } from './pr-autopilot.js';
 import { renderNotes } from './boards/history.js';
@@ -1515,6 +1517,12 @@ export function rememberView() {
     } else if (state.skills.open) {
         q.set('view', 'skills');
         if (state.live.open) q.set('live', '1');
+    } else if (state.mcp.open) {
+        q.set('view', 'mcp');
+        if (state.live.open) q.set('live', '1');
+    } else if (state.subagents.open) {
+        q.set('view', 'subagents');
+        if (state.live.open) q.set('live', '1');
     } else if (state.sx.open) {
         q.set('view', 'search');
         if (state.live.open) q.set('live', '1');
@@ -1679,7 +1687,8 @@ const DASH_STALE_MS = 45_000;
 // assignments repeated inside five functions, which is exactly the shape that
 // goes wrong when a sixth arrives: adding Settings would have meant editing
 // five other functions, none of which would have complained about being missed.
-const PANELS = ['taskboard', 'dash', 'notes', 'drafts', 'sched', 'settings', 'analytics', 'hooks', 'skills', 'sx'];
+const PANELS = ['taskboard', 'dash', 'notes', 'drafts', 'sched', 'settings', 'analytics', 'hooks', 'skills',
+    'mcp', 'subagents', 'sx'];
 
 // Which `live.*` key says whether the board stays up over each panel.
 const LIVE_OVER_KEY = {
@@ -1691,6 +1700,9 @@ const LIVE_OVER_KEY = {
     hooks: null,
     // Nor this, for the same reason: skills are files you configure.
     skills: null,
+    // MCP servers and subagents: configuration too.
+    mcp: null,
+    subagents: null,
     // No setting of its own: a search is a short errand, and nothing keeps the
     // board up over it.
     sx: null,
@@ -1731,7 +1743,8 @@ export function closePanels() {
     const close = {
         taskboard: showTaskboard, dash: showDash, notes: showNotes,
         drafts: showDrafts, sched: showSched, settings: showSettings,
-        analytics: showAnalytics, hooks: showHooks, skills: showSkills, sx: showSearch,
+        analytics: showAnalytics, hooks: showHooks, skills: showSkills, mcp: showMcp,
+        subagents: showSubagents, sx: showSearch,
     };
     for (const p of PANELS) if (state[p].open) close[p](false);
 }
@@ -1820,7 +1833,8 @@ export function paintPanels() {
         [dom.btnNotes, state.notes.open], [dom.btnTaskboard, state.taskboard.open],
         [dom.btnDrafts, state.drafts.open], [dom.btnSched, state.sched.open],
         [dom.btnSettings, state.settings.open], [dom.btnAnalytics, state.analytics.open],
-        [dom.btnHooks, state.hooks.open], [dom.btnSkills, state.skills.open]]) {
+        [dom.btnHooks, state.hooks.open], [dom.btnSkills, state.skills.open],
+        [dom.btnMcp, state.mcp.open], [dom.btnSubagents, state.subagents.open]]) {
         btn.classList.toggle('on', on);
         btn.setAttribute('aria-pressed', String(on));
     }
@@ -1901,6 +1915,54 @@ export function showSkills(on) {
     if (on) {
         if (state.skills.file && state.skills.file.dirty) renderSkills();
         else loadSkills();
+    } else if (state.live.open) {
+        renderLive();
+        if (state.current) termPane.refit();
+    } else if (state.current) {
+        termPane.refit();
+    }
+    rememberView();
+}
+
+// ── MCP servers ─────────────────────────────────────────────────────────
+//
+// Every MCP server Claude Code and Codex load (web/mcp/page.js). Re-read on the
+// way in, like Skills; an edit in progress is kept while the panel is closed.
+
+export function showMcp(on) {
+    if (!on && state.mcp.open && !mcpMayLeave()) return;
+    state.mcp.open = on;
+    if (on) closeOtherPanels('mcp');
+    paintPanels();
+    syncBoardWatch();
+    syncTaskboardWatch();
+    if (on) {
+        if (state.mcp.form && state.mcp.form.dirty) renderMcp();
+        else loadMcp();
+    } else if (state.live.open) {
+        renderLive();
+        if (state.current) termPane.refit();
+    } else if (state.current) {
+        termPane.refit();
+    }
+    rememberView();
+}
+
+// ── subagents ───────────────────────────────────────────────────────────
+//
+// Claude Code's `.claude/agents/*.md` (web/subagents/page.js), the Skills
+// page's pattern pointed at files.
+
+export function showSubagents(on) {
+    if (!on && state.subagents.open && !subagentsMayLeave()) return;
+    state.subagents.open = on;
+    if (on) closeOtherPanels('subagents');
+    paintPanels();
+    syncBoardWatch();
+    syncTaskboardWatch();
+    if (on) {
+        if (state.subagents.file && state.subagents.file.dirty) renderSubagents();
+        else loadSubagents();
     } else if (state.live.open) {
         renderLive();
         if (state.current) termPane.refit();
@@ -4874,6 +4936,8 @@ dom.btnDash.addEventListener('click', () => showDash(!state.dash.open));
 dom.btnAnalytics.addEventListener('click', () => showAnalytics(!state.analytics.open));
 dom.btnHooks.addEventListener('click', () => showHooks(!state.hooks.open));
 dom.btnSkills.addEventListener('click', () => showSkills(!state.skills.open));
+dom.btnMcp.addEventListener('click', () => showMcp(!state.mcp.open));
+dom.btnSubagents.addEventListener('click', () => showSubagents(!state.subagents.open));
 dom.dashRefresh.addEventListener('click', () => loadDash({ refresh: true }));
 
 dom.btnNotes.addEventListener('click', () => showNotes(!state.notes.open));
@@ -5020,6 +5084,8 @@ const VIEWS = {
     // and Ctrl+1's close-everything go through here like the rest.
     'view.hooks': (on) => showHooks(on),
     'view.skills': (on) => showSkills(on),
+    'view.mcp': (on) => showMcp(on),
+    'view.subagents': (on) => showSubagents(on),
 };
 
 export function showView(command) {
@@ -5085,6 +5151,8 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.analytics.open) { showAnalytics(false); return; }
     if (e.key === 'Escape' && state.hooks.open) { showHooks(false); return; }
     if (e.key === 'Escape' && state.skills.open) { showSkills(false); return; }
+    if (e.key === 'Escape' && state.mcp.open) { showMcp(false); return; }
+    if (e.key === 'Escape' && state.subagents.open) { showSubagents(false); return; }
     if (e.key === 'Escape' && state.notes.open) { showNotes(false); return; }
     if (e.key === 'Escape' && state.drafts.open) { showDrafts(false); return; }
     // Schedules was missing from this ladder — Escape closed the other four
@@ -5425,6 +5493,8 @@ function restoreView(q) {
     const an = q.get('view') === 'analytics';
     const hk = q.get('view') === 'hooks';
     const sk = q.get('view') === 'skills';
+    const mc = q.get('view') === 'mcp';
+    const sa = q.get('view') === 'subagents';
     const sx = q.get('view') === 'search';
     if (q.get('view') === 'live' || q.get('live') === '1' || q.get('focus') === '1') showLive(true);
     if (dash) showDash(true);
@@ -5435,6 +5505,8 @@ function restoreView(q) {
     if (an) showAnalytics(true);
     if (hk) showHooks(true);
     if (sk) showSkills(true);
+    if (mc) showMcp(true);
+    if (sa) showSubagents(true);
     if (sx) showSearch(true);
     if (q.get('focus') === '1') setFocus(true);
 

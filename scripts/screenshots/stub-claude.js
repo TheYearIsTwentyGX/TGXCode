@@ -12,6 +12,10 @@
 //   permission  a turn blocked on a `can_use_tool` request (the approval card)
 //   plan        the same, for ExitPlanMode (a plan waiting for approval)
 //   question    the same, for AskUserQuestion
+//   elicitation an MCP server asking for input (`control_request {subtype:
+//               "elicitation"}`), the MCP form card
+//
+// `claude mcp list` answers with made-up statuses, for the MCP page.
 //
 // Which one a session gets is read from the JSON file named by
 // TGXCODE_STUB_SCRIPT: `{ "<session id>": { kind, … } }`. Anything the file does
@@ -27,6 +31,16 @@ const argv = process.argv.slice(2);
 // starts an interactive session to read the quota. Neither needs an answer.
 if (argv.includes('--version') || argv[0] === '-v') {
     console.log('2.1.322 (Claude Code)');
+    process.exit(0);
+}
+if (argv[0] === 'mcp' && argv[1] === 'list') {
+    console.log('Checking MCP server health…\n');
+    console.log('github: npx -y @modelcontextprotocol/server-github - ✔ Connected');
+    console.log('linear: https://mcp.linear.app/mcp (HTTP) - ! Needs authentication');
+    console.log('postgres: uvx mcp-server-postgres - ⊘ Disabled for this project (re-enable via /mcp)');
+    console.log('playwright: npx @playwright/mcp@latest --headless - ✔ Connected');
+    console.log('sentry: https://mcp.sentry.dev/mcp (HTTP) - ✘ Failed to connect — HTTP 401');
+    console.log('claude.ai Calendar: https://calendar.example/mcp (HTTP) - ✔ Connected');
     process.exit(0);
 }
 if (!argv.includes('--input-format')) process.exit(0);
@@ -64,6 +78,10 @@ function turn() {
     if (mine.kind === 'permission') return ask(mine.tool, mine.input, mine.toolUseId);
     if (mine.kind === 'plan') return ask('ExitPlanMode', { plan: mine.plan }, mine.toolUseId);
     if (mine.kind === 'question') return ask('AskUserQuestion', { questions: mine.questions }, mine.toolUseId);
+    if (mine.kind === 'elicitation') {
+        return out({ type: 'control_request', request_id: `elicit-${Date.now()}`,
+            request: { subtype: 'elicitation', ...mine.request } });
+    }
 }
 
 readline.createInterface({ input: process.stdin }).on('line', (line) => {

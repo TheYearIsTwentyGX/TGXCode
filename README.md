@@ -36,6 +36,13 @@ count in the title bar is how many things are waiting on a human.
 **Answers without a terminal.** Permission prompts, plans and multiple-choice
 questions surface as cards. Approve a plan, approve it with a note, or send it
 back with what to change — and pick the permission mode the work continues in.
+When an MCP server asks for input mid-call, its form is a card too, rather than
+being cancelled unseen.
+
+**MCP servers and subagents, edited in place.** One page lists every MCP server
+Claude Code and Codex load (yours, the project's, the plugins'), with secrets masked,
+status on request, an on/off switch per project and Import from pasted JSON. Another
+edits `.claude/agents` — name, description, tools, model and prompt.
 
 **Work that hands itself on.** Sessions can see each other, message each other,
 and pass work along with enough context to resume it. An agent that notices
@@ -172,7 +179,20 @@ full size.
 <a href="docs/screenshots/diff-comments.png"><img src="docs/screenshots/diff-comments.png" alt="Review comments being written on a diff"></a><br>
 <sub><b>Review comments.</b> Comment on lines of a diff and send them all to the agent as one message.</sub>
 </td>
-<td valign="top"></td>
+<td valign="top">
+<a href="docs/screenshots/elicitation.png"><img src="docs/screenshots/elicitation.png" alt="An MCP server's form as a card above the composer"></a><br>
+<sub><b>MCP input.</b> An MCP server asking for something mid-call gets a form, not a silent cancel.</sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<a href="docs/screenshots/mcp.png"><img src="docs/screenshots/mcp.png" alt="The MCP servers page"></a><br>
+<sub><b>MCP servers.</b> Claude Code's and Codex's, by scope, with status, a per-project switch and secrets masked.</sub>
+</td>
+<td valign="top">
+<a href="docs/screenshots/subagents.png"><img src="docs/screenshots/subagents.png" alt="A subagent open in its editor"></a><br>
+<sub><b>Subagents.</b> <code>.claude/agents</code> as a form: description, tools, model and prompt.</sub>
+</td>
 </tr>
 </table>
 
@@ -484,6 +504,8 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/later.js` | `/api/later`, and the wire shape and validation `POST /api/sessions/:id/later` shares |
 | `bridge/routes/snippets.js` | `/api/snippets` and `/api/snippet-groups` |
 | `bridge/routes/skills.js` | `/api/skills` — the Skills page's list, files, create, copy, delete, search and import. Local callers only |
+| `bridge/routes/mcp-servers.js` | `/api/mcp-servers` — the MCP page's lists, status, add, edit, remove, switch and import. Local callers only |
+| `bridge/routes/subagents.js` | `/api/subagents` — the Subagents page's list, file, create, edit, copy and delete. Local callers only |
 | `bridge/routes/templates.js` | `/api/templates`, validated through drafts' `draftFields`, and `resolve`, which fills a template's placeholders |
 | `bridge/routes/schedules.js` | `/api/schedules` |
 | `bridge/routes/dashboard.js` | `/api/dashboard` and `/api/prs` |
@@ -599,6 +621,10 @@ Two rules worth knowing before you send a patch:
 | `bridge/hook-scripts.js` | The scripts hooks run — which paths the Hooks page may open, and writing one whole without losing its executable bit |
 | `bridge/hook-sources.js` | Hooks from outside the settings files — enabled plugins' `hooks.json`, and skills and agents with `hooks:` frontmatter |
 | `bridge/skills.js` | Every skill on disk for Claude Code and Codex — the roots, which are read-only and why, and reading, writing, creating, copying and trashing one |
+| `bridge/mcp-servers.js` | Every MCP server Claude Code and Codex load — read from `~/.claude.json`, `.mcp.json`, plugins and Codex's `config/read`, written through `claude mcp` and Codex's `config/value/write`, masked on the way out, health from `claude mcp list` |
+| `bridge/subagents.js` | Claude Code's `.claude/agents/*.md` — roots, reading, a frontmatter edit that rewrites only the keys that changed, create, copy, trash |
+| `bridge/elicitation.js` | An MCP server's request for input as an ask: both runtimes' requests flattened to fields, and an answer checked against them |
+| `bridge/trash.js` | Moving a skill, subagent or removed MCP entry into a trash directory under the cache instead of deleting it |
 | `bridge/skill-import.js` | Importing a skill: `npx skills find` parsed into results, a source fetched into staging, the hashed preview manifest, and an install that refuses unless the staged bytes are still what was shown, and refuses a red skill without `confirmedRisk` |
 | `bridge/skill-safety.js` | The 0–100 safety score of a skill being imported, from its hooks, pre-approved tools, scripts, binaries and size, with the weights in its header |
 | `bridge/jsonfile.js` | Reading and writing one small JSON file: the size cap, the BOM, the atomic write, the stamp |
@@ -709,6 +735,9 @@ Two rules worth knowing before you send a patch:
 | `web/hooks/script.js` | The script under a command hook, opened, edited or created in place |
 | `web/hooks/recipes.js` | Ready-made hooks (and their scripts) that drop into the draft |
 | `web/skills/page.js` | The Skills page — the rail by runtime and scope, the file editor with stamp and 409, New skill, copy a read-only skill, delete to trash |
+| `web/mcp/page.js` | The MCP page — the rail by runtime and scope with status dots, the server form with masked values kept, the on/off switch, Import JSON with its preview, Check status |
+| `web/subagents/page.js` | The Subagents page — the form (name, description, tools, model, system prompt), the Source view, stamp and 409, New, copy a plugin's, delete to trash |
+| `web/transcript/elicitation.js` | The MCP input card in the ask dock: the server's form as native controls, or its link with an explicit Open, answered Submit, Decline or Cancel |
 | `web/skills/import.js` | The import view on that page — search via `npx skills find`, a source box, the preview with its Safety section and files by folder, the target, and Install with a full-screen confirm for a red skill |
 | `web/settings/updates.js` | The Updates group — where the shell looks for a build, what it found, Restart to update, and Build update |
 | `web/settings/memory.js` | The Memory group — the CLAUDE.md and AGENTS.md files — and the full-height dialog on the same file |
@@ -818,6 +847,7 @@ Two rules worth knowing before you send a patch:
 | `web/css/settings.css` | Settings — its groups, the shortcut table, Claude Code's settings and memory files, project commands, the snippet editor and dialogs |
 | `web/css/hooks.css` | The Hooks page and its editor. Right after `settings.css`, whose controls the editor is built from and overrides |
 | `web/css/skills.css` | The Skills page and its import view |
+| `web/css/mcp.css` | The MCP and Subagents pages' additions to the Skills look, and the elicitation card |
 | `web/css/narrow.css` | The narrow-desktop-window `@media` block, which reaches into several areas and so comes after the transcript, composer, dialogs, boards and Settings it overrides — but before `viewers.css`, `colours.css` and `preview.css`, so a narrow override for those loses to them at equal specificity. Not phone CSS |
 | `web/css/viewers.css` | The right-click menu and the diff viewer's re-theming of `vendor/diff2html.css`, which is linked before every file here so no `!important` is needed |
 | `web/css/colours.css` | Project colours across the surfaces above, and Wispr Flow transforms. Late because it overrides them |

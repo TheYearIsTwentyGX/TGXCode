@@ -64,7 +64,9 @@ const WAKE_WORDS = {
 
 /** An ask's kind, as a wake reason. */
 function askReason(kind) {
-    if (kind === 'question') return 'question';
+    // An MCP server's form is a question in all but who asks; the reasons are a
+    // documented list (docs/api.md, `session-settle`), so it is not a new one.
+    if (kind === 'question' || kind === 'elicitation') return 'question';
     if (kind === 'plan') return 'plan';
     return 'ask';
 }

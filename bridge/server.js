@@ -507,6 +507,15 @@ function remoteRefusal(pathname, method) {
     if (pathname === '/api/skills' || pathname.startsWith('/api/skills/')) {
         return 'skills can only be managed on the machine they live on';
     }
+    // The same for MCP servers — their entries hold tokens, masked or not, and a
+    // write decides what every later session may run — and for subagents, whose
+    // bodies are instructions a model follows.
+    if (pathname === '/api/mcp-servers' || pathname.startsWith('/api/mcp-servers/')) {
+        return 'MCP servers can only be managed on the machine they are configured on';
+    }
+    if (pathname === '/api/subagents' || pathname.startsWith('/api/subagents/')) {
+        return 'subagents can only be managed on the machine they live on';
+    }
     // Merging is a write to GitHub as the user, and nothing a phone can take back.
     // Turning autopilot on stays open; docs/remote.md says why the two differ.
     if (pathname === '/api/autopilot/merge') {
@@ -902,6 +911,8 @@ const ROUTES = [
     require('./routes/phone-installs'),
     require('./routes/preview'),
     require('./routes/skills'),
+    require('./routes/mcp-servers'),
+    require('./routes/subagents'),
     sudoRoutes,
     secretRoutes,
     require('./routes/push'),
@@ -1635,7 +1646,13 @@ function filed(row) {
     // deadline rides along so the phone can say when it will be denied.
     const r = row.requestId && row.sessionId ? pool.get(row.sessionId) : null;
     const pending = r && r.pendingPermission;
-    push.fromRow(row, { holdUntil: pending && pending.id === row.requestId ? pending.holdUntil || null : null });
+    const mine = pending && pending.id === row.requestId;
+    push.fromRow(row, {
+        holdUntil: mine ? pending.holdUntil || null : null,
+        // An MCP server's form is the person's to fill in even on a worker, so
+        // it is pushed although an orchestrator takes the worker's other asks.
+        personal: !!(mine && pending.kind === 'elicitation'),
+    });
     broadcast('notification', {
         ...row,
         read: reads.isRead(row),

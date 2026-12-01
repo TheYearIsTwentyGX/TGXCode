@@ -110,6 +110,7 @@ const runtimes = require('./runtimes');
 const { toolDisplayName } = require('./tool-name');
 const hostClient = require('./host-client');
 const secrets = require('./secrets');
+const elicitation = require('./elicitation');
 
 // The Claude adapter's helpers, re-exported below for the callers that imported
 // them from here before the adapter existed: bridge/routes and the tests.
@@ -190,6 +191,9 @@ const MAX_AUTO_DENIES = 2;
  * them apart by text — they mean the same thing.
  */
 function noWindowReason(kind) {
+    if (kind === 'elicitation') {
+        return 'No TGXCode window was open to answer this, so the MCP server\u2019s request was cancelled.';
+    }
     return kind === 'tool'
         ? 'No TGXCode window was open to approve this, so it was denied.'
         : `No TGXCode window was open to answer this, so ${
@@ -200,6 +204,7 @@ function noWindowReason(kind) {
 function waitingLabel(ask) {
     return ask.kind === 'plan' ? 'Waiting for you: a plan to approve'
         : ask.kind === 'question' ? 'Waiting for you: a question'
+        : ask.kind === 'elicitation' ? `Waiting for you: ${ask.input && ask.input.server || 'an MCP server'} asks for input`
         : `Waiting for you: ${ask.displayName}`;
 }
 
@@ -1235,7 +1240,19 @@ class Runner extends EventEmitter {
             return;
         }
 
-        if (this.tools.alwaysAllow.has(ask.tool)) {
+        // An MCP server's request for input that no card can draw (a form
+        // nested deeper than MCP allows, Codex's device verification): declined
+        // on the spot and said out loud, rather than a card with half a form.
+        if (kind === 'elicitation' && ask.input && ask.input.unsupported) {
+            this._respondPermission(ask, { behavior: 'deny', elicitation: { action: 'decline' } });
+            this.emit('notice', {
+                level: 'warn', kind: 'elicitation_unsupported',
+                text: `${ask.input.server} asked for input TGXCode cannot show (${ask.input.unsupported}), so it was declined.`,
+            });
+            return;
+        }
+
+        if (kind !== 'elicitation' && this.tools.alwaysAllow.has(ask.tool)) {
             this._respondPermission(ask, { behavior: 'allow' });
             return;
         }
@@ -1264,8 +1281,12 @@ class Runner extends EventEmitter {
         // Unless something may yet bring somebody: a push endpoint is registered,
         // or the setting says to wait regardless. Then the card goes up with a
         // deadline, and the same denial comes when it passes — see _holdExpired.
+        //
+        // An elicitation is never the orchestrator's to answer — it is a form
+        // for a person, often asking for something only they know — so a worker's
+        // is held or cancelled by the same rules as anybody's.
         let holdUntil = null;
-        if (!this.hasViewer() && !this.delegated()) {
+        if (!this.hasViewer() && !(this.delegated() && kind !== 'elicitation')) {
             // The kind, so a category turned off in Settings (no push will
             // come for it) is not held for one — bridge/push.js, holdMs.
             const ms = Number(this.askHoldMs(kind)) || 0;
@@ -1346,6 +1367,7 @@ class Runner extends EventEmitter {
         this._autoDenies = 0;   // somebody is here; the spin guard can reset
 
         if (ask.followUp) return this._answerFollowUp(ask, decision, extra);
+        if (ask.kind === 'elicitation') return this._answerElicitation(ask, decision, extra);
         if (ask.kind !== 'tool') return this._answerConversation(ask, decision, extra);
 
         if (decision === 'deny') {
@@ -1447,6 +1469,28 @@ class Runner extends EventEmitter {
     }
 
     /**
+     * Answer an MCP server's request for input (bridge/elicitation.js).
+     *
+     *   allow             accept, with `content` checked against the form first;
+     *                     a bad answer is `invalid` (400) and the card stays up
+     *   deny              decline — the person said no
+     *   deny + cancel     cancel — the person put it away without choosing
+     */
+    _answerElicitation(ask, decision, { content, action } = {}) {
+        if (decision === 'deny' || action === 'decline' || action === 'cancel') {
+            const how = action === 'cancel' ? 'cancel' : 'decline';
+            this._respondPermission(ask, { behavior: 'deny', elicitation: { action: how } });
+            this._clearPermission(how === 'cancel' ? 'dismissed' : 'declined');
+            return { ok: true };
+        }
+        const checked = elicitation.validate(ask.input, content === undefined && ask.input.mode === 'url' ? {} : content);
+        if (!checked.ok) return { ok: false, invalid: true, error: checked.error };
+        this._respondPermission(ask, { behavior: 'allow', elicitation: { action: 'accept', content: checked.content } });
+        this._clearPermission('answered');
+        return { ok: true };
+    }
+
+    /**
      * Answer an ask that nothing is blocked on (`followUp`) by sending the next
      * turn — the plan card and the async question card of a runtime that has no
      * request behind either (docs/plans/23-codex.md, Phase 3). The card is drawn
@@ -1534,11 +1578,11 @@ class Runner extends EventEmitter {
      * that lists exist. `answers` is a question's, as _answerConversation built
      * it.
      */
-    _respondPermission(ask, { behavior, message, updatedInput, allowSession = false, choice, answers = null }) {
+    _respondPermission(ask, { behavior, message, updatedInput, allowSession = false, choice, answers = null, elicitation: el = null }) {
         // Before the write, for _flushQueue's reason.
         this._markAnswered(ask.id);
         if (choice === undefined || choice === null) choice = choiceFor(ask, behavior, { allowSession });
-        const line = this.adapter.answer(ask, { behavior, message, updatedInput, allowSession, choice, answers });
+        const line = this.adapter.answer(ask, { behavior, message, updatedInput, allowSession, choice, answers, elicitation: el });
         // Null for an ask answered by the next turn rather than on the wire.
         if (line) this._write(line);
     }
@@ -1593,7 +1637,7 @@ class Runner extends EventEmitter {
     _holdExpired(id) {
         const ask = this.pendingPermission;
         if (!ask || ask.id !== id || !ask.holdUntil) return;
-        if (this.hasViewer() || this.delegated()) {
+        if (this.hasViewer() || (this.delegated() && ask.kind !== 'elicitation')) {
             delete ask.holdUntil;
             this._saveNote();
             this.emit('status', this.status());
@@ -2483,7 +2527,7 @@ function choiceFor(ask, behavior, { allowSession = false, strict = false } = {})
 function publicAsk(ask) {
     return {
         requestId: ask.id,
-        // 'tool' | 'plan' | 'question'. Which card the UI draws — the plan and
+        // 'tool' | 'plan' | 'question' | 'elicitation'. Which card the UI draws — the plan and
         // the questions themselves are already in `input`.
         kind: ask.kind || 'tool',
         tool: ask.tool,

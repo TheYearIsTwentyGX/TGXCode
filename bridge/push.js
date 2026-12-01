@@ -440,7 +440,7 @@ class Push {
      * which is the existing rule for what interrupts somebody: every ask and
      * failure, and a finished turn only past half a minute.
      */
-    fromRow(row, { holdUntil = null } = {}) {
+    fromRow(row, { holdUntil = null, personal = false } = {}) {
         if (!row || !row.loud) return false;
         const kind = ROW_KIND[row.type];
         if (!kind) return false;
@@ -448,6 +448,7 @@ class Push {
             kind, event: row.type, sessionId: row.sessionId, requestId: row.requestId || null,
             title: row.title, project: row.project, summary: row.summary,
             key: row.requestId ? `ask:${row.requestId}` : `row:${row.id}`, holdUntil,
+            ...(personal && { personal: true }),
         });
     }
 
@@ -464,7 +465,8 @@ class Push {
         if (!s[KIND_GATE[n.kind] || 'other']) return false;
         if (!this.pushesFor(n.sessionId || null)) return false;
         // An orchestrator answers its workers' asks; buzzing you for each is noise.
-        if (n.kind === 'ask' && n.sessionId && this.delegated(n.sessionId)) return false;
+        // Not an MCP form (`personal`), which only the person can fill in.
+        if (n.kind === 'ask' && !n.personal && n.sessionId && this.delegated(n.sessionId)) return false;
         if (n.key) {
             if (this._seen.has(n.key)) return false;
             this._seen.add(n.key);

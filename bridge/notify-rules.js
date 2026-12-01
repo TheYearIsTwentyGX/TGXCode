@@ -44,7 +44,8 @@ const CATEGORY = {
 
 const ASK_CATEGORY = {
     tool: 'permissions', plan: 'permissions', sudo: 'permissions', secret: 'permissions',
-    question: 'questions',
+    // An MCP server's form is a question for you, whoever asks it.
+    question: 'questions', elicitation: 'questions',
 };
 
 const DEFAULTS = Object.freeze({

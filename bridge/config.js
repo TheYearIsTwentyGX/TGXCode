@@ -111,6 +111,18 @@ const CLAUDE_SETTINGS_LOCAL_FILE = 'settings.local.json';
 const USER_CLAUDE_DIR = path.join(HOME, CLAUDE_DIR);
 const USER_CLAUDE_SETTINGS = path.join(USER_CLAUDE_DIR, CLAUDE_SETTINGS_FILE);
 
+// Where Claude Code itself keeps its user-level configuration when somebody set
+// `CLAUDE_CONFIG_DIR`: that directory stands in for `~/.claude`, and its
+// `.claude.json` for `~/.claude.json`. Honoured only by the modules that manage
+// files Claude Code reads from there (bridge/mcp-servers.js, bridge/subagents.js)
+// — which is correct behaviour, and also how a test or a dev bridge points them
+// at scratch files without moving HOME, which the worktree guard refuses.
+// Everything else above keeps reading `~/.claude`, as it always has.
+const CLAUDE_CONFIG_HOME = process.env.CLAUDE_CONFIG_DIR
+    ? path.resolve(process.env.CLAUDE_CONFIG_DIR) : USER_CLAUDE_DIR;
+const CLAUDE_JSON = process.env.CLAUDE_CONFIG_DIR
+    ? path.join(CLAUDE_CONFIG_HOME, '.claude.json') : path.join(HOME, '.claude.json');
+
 // Settings an administrator sets, which override every file a user can write.
 // Overridable by environment for one reason only: without it the read-only
 // scope is untestable, and a scope nobody can test is a scope that is wrong the
@@ -392,6 +404,7 @@ module.exports = {
     SETTINGS_FILE, SETTINGS_LOCAL_FILE, USER_TGX_DIR, USER_PREFS_FILE,
     CLAUDE_DIR, CLAUDE_SETTINGS_FILE, CLAUDE_SETTINGS_LOCAL_FILE,
     USER_CLAUDE_DIR, USER_CLAUDE_SETTINGS, MANAGED_CLAUDE_SETTINGS,
+    CLAUDE_CONFIG_HOME, CLAUDE_JSON,
     CLAUDE_REMOTE_SETTINGS, CLAUDE_POLICY_LIMITS,
     CLAUDE_MEMORY_FILE, USER_CLAUDE_MEMORY, CODEX_MEMORY_FILE, CODEX_MEMORY_OVERRIDE,
     VERBS_DIR, USER_VERBS_DIR,

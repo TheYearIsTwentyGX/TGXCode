@@ -981,6 +981,11 @@ async function handle(req, res, url, pathname, seg, who) {
                 answers: body.answers && typeof body.answers === 'object' ? body.answers : null,
                 feedback: typeof body.feedback === 'string' ? body.feedback : '',
                 mode: PERMISSION_MODES.includes(body.mode) ? body.mode : null,
+                // An elicitation's form values, checked against its fields by the
+                // runner, and `cancel` for "put it away without choosing".
+                content: body.content && typeof body.content === 'object' && !Array.isArray(body.content)
+                    ? body.content : undefined,
+                action: body.action === 'cancel' || body.action === 'decline' ? body.action : undefined,
             });
             // 409 rather than 500: losing the race with another window is an
             // ordinary outcome, not a failure. 400 for an answer the ask could

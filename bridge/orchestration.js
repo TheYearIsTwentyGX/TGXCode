@@ -611,6 +611,17 @@ function askText(p) {
 function onPermissionRequest(p) {
     const o = store.orchestratorOf(p.sessionId);
     if (!o) return;
+    // An MCP server's form is the person's to fill in, never a model's: the
+    // orchestrator is told the worker is waiting on them, with nothing to answer.
+    if (p.kind === 'elicitation') {
+        const i = p.input || {};
+        file(o.id, {
+            workerId: p.sessionId, kind: 'update',
+            text: `Waiting on the person: the MCP server ${i.server || ''} asked them for input`
+                + `${i.message ? ` ("${String(i.message).slice(0, 200)}")` : ''}. Only they can answer it.`,
+        });
+        return;
+    }
     file(o.id, {
         workerId: p.sessionId,
         kind: p.kind === 'plan' ? 'plan' : p.kind === 'question' ? 'ask' : 'permission',

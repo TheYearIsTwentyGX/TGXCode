@@ -102,6 +102,7 @@ const { TOOL, KINDS, toolEvent, scriptOf, contextOf, taskNameOf } = require('../
 const codexSkills = require('../../codex/skills');
 const hookLog = require('../../codex/hook-log');
 const { describeTool } = require('./tools');
+const elicitation = require('../../elicitation');
 const { withVerdict } = require('../../codex/review');
 
 let bridgeVersion = '0.0.0';
@@ -610,8 +611,19 @@ class CodexAdapter {
                 return [{ type: 'ask', uninteractive: false, ask: { ...base,
                     kind: 'question', tool: 'request_user_input', displayName: 'Question',
                     input: { questions: questionsFrom(p.questions), ...(p.isBlocking === false && { blocking: false }) } } }];
+            case 'mcpServer/elicitation/request': {
+                // An MCP server asking the person for input (bridge/elicitation.js).
+                // It used to fall to the default below, -32601, unseen.
+                const input = elicitation.normalize({
+                    server: p.serverName, message: p.message || p.description, mode: p.mode,
+                    url: p.url, elicitationId: p.elicitationId, schema: p.requestedSchema, title: p.title,
+                });
+                return [{ type: 'ask', uninteractive: false, ask: { ...base,
+                    kind: 'elicitation', tool: 'elicitation', toolUseId: null,
+                    displayName: elicitation.displayName(input), input } }];
+            }
             default:
-                // Elicitations, dynamic tool calls, token refreshes: a client we are
+                // Dynamic tool calls, token refreshes: a client we are
                 // not. Turned away with -32601 so Codex stops waiting.
                 return [{ type: 'request', id: msg.id, method: msg.method }];
         }
@@ -872,11 +884,15 @@ class CodexAdapter {
      * The answer on the wire. Null for a followUp ask, which is answered by the
      * next turn instead, and writes nothing.
      */
-    answer(ask, { behavior, choice, answers }) {
+    answer(ask, { behavior, choice, answers, elicitation: el }) {
         if (ask.followUp) return null;
         this.answered.add(ask.id);
         const id = ask.rpcId !== undefined ? ask.rpcId
             : /^\d+$/.test(ask.id) ? Number(ask.id) : ask.id;
+        if (ask.kind === 'elicitation') {
+            const action = elicitation.actionOf({ behavior, elicitation: el });
+            return { id, result: { action, content: action === 'accept' && el && el.content ? el.content : null } };
+        }
         if (ask.kind === 'question') {
             return { id, result: { answers: Object.fromEntries((behavior === 'allow' && answers || [])
                 .filter(a => a.id != null).map(a => [a.id, { answers: a.answers }])) } };

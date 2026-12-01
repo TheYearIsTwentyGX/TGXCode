@@ -222,6 +222,7 @@ const { toolDisplayName } = require('../../tool-name');
 const { ATTACHMENT_NOTE_HEAD, attachmentNoteLine } = require('../../attachments');
 const sudo = require('../../sudo');
 const secrets = require('../../secrets');
+const elicitation = require('../../elicitation');
 const { ASKS, describeTool } = require('./tools');
 
 const { CLAUDE_BIN } = cfg;
@@ -557,6 +558,22 @@ function argv(o) {
     return args;
 }
 
+/** An `elicitation` control request as the runner holds it: an ask of its own kind. */
+function elicitationAsk(msg) {
+    const req = msg.request || {};
+    const input = elicitation.normalize({
+        server: req.mcp_server_name, message: req.message, mode: req.mode, url: req.url,
+        elicitationId: req.elicitation_id, schema: req.requested_schema, order: req.property_order,
+        title: req.title, displayName: req.display_name,
+    });
+    return {
+        id: msg.request_id, kind: 'elicitation', tool: 'elicitation',
+        displayName: elicitation.displayName(input), input, secrets: null,
+        toolUseId: null, description: typeof req.description === 'string' ? req.description.slice(0, 1000) : null,
+        reason: null, blockedPath: null, agentId: null, askedAt: Date.now(),
+    };
+}
+
 /** A `can_use_tool` request as the runner holds it. */
 function askFrom(msg) {
     const req = msg.request || {};
@@ -664,10 +681,15 @@ function usageLimit(info, failed, detail) {
 function read(msg) {
     switch (msg.type) {
         case 'control_request': {
-            // Only `can_use_tool` is ours to act on. Anything else is a newer
-            // CLI expecting a client we are not, and is answered with an error
-            // so it stops waiting on us.
+            // `can_use_tool` and `elicitation` are ours to act on. Anything else
+            // is a newer CLI expecting a client we are not, and is answered with
+            // an error so it stops waiting on us. (An elicitation answered that
+            // way became `{action: "cancel"}` — every one, unseen — which is why
+            // it is an ask now; bridge/elicitation.js.)
             const req = msg.request || {};
+            if (req.subtype === 'elicitation') {
+                return [{ type: 'ask', ask: elicitationAsk(msg), uninteractive: false }];
+            }
             if (req.subtype !== 'can_use_tool') {
                 return [{ type: 'request', id: msg.request_id, method: req.subtype }];
             }
@@ -827,7 +849,12 @@ class ClaudeAdapter {
     // No Claude ask carries `decisions`, so `choice` is always null here. A
     // question's answers go back in its input, keyed by question text, one string
     // each; the tool result echoes them to the model.
-    answer(ask, { behavior, message, updatedInput, allowSession, answers }) {
+    answer(ask, { behavior, message, updatedInput, allowSession, answers, elicitation: el }) {
+        if (ask.kind === 'elicitation') {
+            const action = elicitation.actionOf({ behavior, elicitation: el });
+            const response = { action, ...(action === 'accept' && el && el.content ? { content: el.content } : {}) };
+            return { type: 'control_response', response: { subtype: 'success', request_id: ask.id, response } };
+        }
         if (behavior === 'allow' && answers) {
             updatedInput = { ...ask.input,
                 answers: Object.fromEntries(answers.map(a => [a.question, a.answers.join(', ')])) };
