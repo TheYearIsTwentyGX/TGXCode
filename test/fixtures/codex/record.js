@@ -16,8 +16,8 @@
 // replay stub, `stub.js`, plays the `recv` lines back to a client that sends the
 // same `send` lines, which is what test/codex-rpc.test.js does.
 //
-// The cwd is always a fresh directory under /tmp and never this repo: a turn can
-// run commands and write files. `--home` points CODEX_HOME somewhere else, which
+// The cwd is always a fresh directory under /tmp (`…/work`, in a directory of its
+// own) and never this repo: a turn can run commands and write files. `--home` points CODEX_HOME somewhere else, which
 // is how the signed-out fixtures were recorded without touching ~/.codex; the
 // signed-in ones need the home that `codex login` wrote to.
 //
@@ -119,7 +119,12 @@ class Recording {
         this.lines = [];
         this.t0 = Date.now();
         this.threads = new Map();   // threadId → rollout path
-        this.cwd = fs.mkdtempSync(path.join('/tmp', `codex-fixture-${name}-`));
+        // The cwd has a parent of its own, so a turn that looks upwards (0.174.0's
+        // reviewer runs `find .. -name AGENTS.md`) sees an empty directory rather
+        // than everything else in /tmp, other sessions' scratch paths included.
+        this.root = fs.mkdtempSync(path.join('/tmp', `codex-fixture-${name}-`));
+        this.cwd = path.join(this.root, 'work');
+        fs.mkdirSync(this.cwd);
         const env = { ...process.env };
         if (home) env.CODEX_HOME = home;
         this.codexHome = home || process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
@@ -276,7 +281,7 @@ class Recording {
             console.error(`  thread ${id}: ${path.relative(process.cwd(), dest)}`);
             n++;
         }
-        if (!keep) fs.rmSync(this.cwd, { recursive: true, force: true });
+        if (!keep) fs.rmSync(this.root, { recursive: true, force: true });
         else console.error(`  cwd kept: ${this.cwd}`);
     }
 }

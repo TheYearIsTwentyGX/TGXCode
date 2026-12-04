@@ -1179,7 +1179,7 @@ export async function loadCodexVersion({ fresh = false } = {}) {
     }
 }
 
-/** "0.172.0 up to (not including) 0.173.0". */
+/** "0.172.0 up to (not including) 0.175.0". */
 const testedRange = (t) => (t ? `${t.min} up to, not including, ${t.below}` : '—');
 
 function renderCodexVersion() {

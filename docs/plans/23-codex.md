@@ -8,7 +8,7 @@
 `bridge/codex/*`, new `test/codex-*.test.js`
 
 > Roadmap. Phases 0–3 are done: the JSON-RPC client is in `bridge/codex/`, the
-> schema in `docs/codex-schema/0.172.0/`, the recordings in
+> schema in `docs/codex-schema/0.174.0/` (with 0.172.0's beside it), the recordings in
 > `test/fixtures/codex/`, the runtime seam in `bridge/runtimes/`, Codex sessions
 > are listed and read through `bridge/runtimes/codex/transcript.js`, and they are
 > started and driven through `bridge/runtimes/codex/process.js`. Phase 4's
@@ -36,7 +36,8 @@ then checked against a live 0.160.1 on a ChatGPT Free account, by driving
 `codex app-server` directly; *Measured on 0.160.1* near the end records what
 that showed. Phase 0 installed 0.172.0 (2026-11-26, twelve minors on) and
 measured again, recording each scenario as a replay fixture; *Measured on
-0.172.0* records what changed. Where a measurement contradicted the research,
+0.172.0* records what changed. The first upgrade pass, to 0.174.0 (2026-12-04),
+re-recorded them; *Measured on 0.174.0* records what moved. Where a measurement contradicted the research,
 the measurement wins and the section has been changed to match.
 
 ## What Codex offers a client like this one
@@ -818,6 +819,28 @@ they affect; this is the index.
 | Does `review/start` take a `custom` target in review mode? (2026-11-28) | Yes, fixture `review`. Instructions naming `<mb>..<head>` and `git show <head>:<path>`, with nothing checked out: `enteredReviewMode`, the reviewer's `git diff`, `exitedReviewMode {review}` with a `[P1]` finding, and the same text as the last `agentMessage`. The `turn/started` id differs from the reply's and `turn/completed`'s (`rootTurnId`). On disk, `EnteredReviewMode` carries `target` (not `review`) and `ExitedReviewMode` the structured `review_output`. The reviewer itself runs in a child thread with a rollout of its own (`source: {subagent: "review"}`, `parent_thread_id` the reviewed thread), which the index already files under its parent and never lists. |
 | Does Codex send the thread id on MCP `tools/list`? (2026-11-28) | No. A probe server got `tools/list` with `_meta: {progressToken: 0}` and nothing else, once per process start; `tools/call` carries `threadId` and `x-codex-turn-metadata.thread_id`. So anything read at listing time has to be keyed by what the bridge knew at spawn. |
 
+## Measured on 0.174.0
+
+Measured on 2026-12-04 in the first upgrade pass, with 0.174.0 installed into a
+scratch npm prefix and named by `TGXCODE_CODEX_BIN`, against a scratch
+`CODEX_HOME` holding a copy of `auth.json`, on the same ChatGPT Free account.
+Every fixture was re-recorded; a dev bridge on 0.174.0 then ran a plain turn, a
+second message, a command approval, stop, a mode change, fork, the plan card, the
+question card, the tgxcode MCP tools, the quota, the version pill, and a best-of-N
+group with one Claude and one Codex attempt. A second dev bridge on 0.172.0 ran the
+same approval and mode change after the fix below. The tested range is now
+`>=0.172.0 <0.175.0`.
+
+| Question | Answer |
+|---|---|
+| What changed in the surface? | Little. `ServerNotification` and `ServerRequest` are identical, so protocol.js's lists did not move, and no method TGXCode calls changed its params or reply. New client methods `account/voiceSettings/read` and `/write`. `DynamicToolCallResponse` became a union (content items, `structuredContent`, or `errorMessage`), and `item/tool/call` gained `supportedResultFormat`; TGXCode refuses that request, so neither matters yet. Optional fields added: `imageMetadata` on the `imageGeneration` item, `promptWellbeingResults` on `AgentMessageModeration`, `durationMs` on `mcpServer/startupStatus/updated`, `onFailure` and `additionalContextLimit` on configured hooks, `sizeBytes` on `fs/getMetadata`, `connectorId` on `mcpServerStatus/list`, `savedSideChatIds` on `thread/delete`. Removed: `Config.client_search_provider`. `thread/guardianReview` now takes a `toolCall` and always returns an assessment. |
+| **Can a replacement process resume a thread at once?** | **No, and this broke every mode, model or effort change.** 0.174.0 refuses `thread/resume` with -32600 "thread <id> already has an active writer" while another app-server still holds the thread; 0.172.0 let it through. The pool retires the old process and starts the new one in the same tick, and the old one takes about a second to exit once it has MCP servers to stop, so the session went to `error`. A bare app-server with no MCP servers exits in ~40 ms and does not show it. The adapter now retries the resume every 250 ms for up to ten seconds while the refusal names a writer, and reports `busy-elsewhere` if it never clears: that is another process holding the thread for real, a `codex` in a terminal most likely. |
+| What does a rollout hold now? | The same line kinds. `turn_context` carries `collaboration_mode` only in plan mode (0.172.0 wrote `{mode: "default"}` on every turn); `modeOf` already read its absence as not-plan. `token_usage_record` gained `model`. |
+| MCP? | `mcp_connection_sharing` and `mcp_shared_repl_cwd` went stable and on. Each server's `startupStatus` now reports `ready` twice, once with `durationMs`. Tool calls still carry the thread id, and a Codex session's `list_sessions` marked itself, so per-call attribution holds. |
+| Features in the settings catalogue? | All still reported. `skill_search` and `command_sessions_world_state` were removed; `concurrent_reasoning_summaries` went stable and on. |
+| The reviewer? | Same `review/start` flow and verdict, but 0.174.0's reviewer runs `find .. -name AGENTS.md`. From a scratch directory directly under `/tmp` that lists the rest of `/tmp`, other sessions' scratch paths included, so the recorder now makes each cwd one level down in a directory of its own. |
+| Approvals, questions, plan, fork, steer, interrupt? | Unchanged in shape: the same `availableDecisions`, the blocking question in plan mode, the async one in default mode, the `plan` item, `forkedFromId` and the parent's rollout by offset. |
+
 ## Still open
 
 1. **Do approvals survive host adoption?** **Yes, measured** on 2026-11-26 with
@@ -833,7 +856,7 @@ they affect; this is the index.
    `rollout/compress`, so nothing compresses a rollout unless asked to. Whether a
    loaded one can be is still unmeasured, and it now matters more, because a
    fork's history lives in its parent's file at a byte offset.
-3. **Is the rollout still the history of record?** Yes on 0.172.0.
+3. **Is the rollout still the history of record?** Yes on 0.172.0 and 0.174.0.
    `thread_history_1.sqlite` has `thread_items` and `thread_turns`, but each row
    carries a `rollout_ordinal`, and `thread_history_projection_state` records a
    `next_rollout_byte_offset` per thread: the database is built from the rollout,
@@ -854,11 +877,12 @@ they affect; this is the index.
    *under development* and off, and `code_mode_host` *stable* and on, so it is
    probably the second, or the model's metadata; which one, and whether a
    thread `config` can turn it off, was not tried.
-6. **Is `clientUserMessageId` echoed?** The adapter sends the runner's uuid on
-   every `turn/start` and `turn/steer`, and the schema has `clientId` on the
-   `userMessage` item. Whether Codex fills it in was not checked; nothing depends
-   on it yet, and the transcript reader could use it to match a queued chip to its
-   line.
+6. **Is `clientUserMessageId` echoed?** **Yes, measured** on 0.172.0 and
+   0.174.0. The adapter sends the runner's uuid on every `turn/start` and
+   `turn/steer`, and it comes back as the `userMessage` item's `clientId` on the
+   wire and as `client_id` in the rollout (the recorder's `plain`, which sends the
+   adapter's own `turn/start`, shows both). Nothing depends on it yet; the
+   transcript reader could use it to match a queued chip to its line.
 7. **Does a `collaborationMode` replace the thread's `developerInstructions`?**
    The schema says it "takes precedence over model, reasoning_effort, and
    developer instructions if set", which is why the adapter sends one only around

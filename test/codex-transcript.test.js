@@ -50,6 +50,11 @@ const FIX = path.join(__dirname, 'fixtures', 'codex');
 const fixture = (name) => path.join(FIX, `${name}.rollout.jsonl`);
 const linesOf = (name) => fs.readFileSync(fixture(name), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
 const eventsOf = (name) => reader.buildEvents(linesOf(name)).events;
+// What changes with every recording (a scratch cwd's random suffix, the thread id,
+// the version) is read from the fixture's own session_meta, so re-recording on an
+// upgrade does not mean editing literals here.
+const metaOf = (name) => linesOf(name).find(e => e.type === 'session_meta').payload;
+const FCA_CWD = metaOf('file-change-approval').cwd;
 /** The `item/completed` items a recording received, by item id. */
 function wireItems(name) {
     const out = new Map();
@@ -78,7 +83,7 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
     const cmd = items.fromRollout([...disk.values()].find(i => i.type === 'CommandExecution'));
     assert.strictEqual(cmd.type, 'commandExecution');
     assert.strictEqual(cmd.command, '/bin/bash -lc \'cat notes.txt\'', 'argv joined the way the wire writes it');
-    assert.strictEqual(cmd.cwd, '/tmp/codex-fixture-file-change-approval-AFdPme', 'file:// URL read as a path');
+    assert.strictEqual(cmd.cwd, FCA_CWD, 'file:// URL read as a path');
     assert.strictEqual(cmd.aggregatedOutput, 'first line\n');
     assert.strictEqual(cmd.exitCode, 0);
     assert.strictEqual(typeof cmd.durationMs, 'number');
@@ -86,7 +91,7 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
 
     const fc = items.fromRollout([...disk.values()].find(i => i.type === 'FileChange'));
     assert.deepStrictEqual(fc.changes, [{
-        path: '/tmp/codex-fixture-file-change-approval-AFdPme/notes.txt',
+        path: `${FCA_CWD}/notes.txt`,
         kind: { type: 'update', move_path: null },
         diff: '@@ -1 +1,2 @@\n first line\n+second line\n',
     }], 'an object keyed by path on disk, the wire\'s array after');
@@ -159,14 +164,16 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
 {
     const m = reader.scanMeta(fixture('steer'));
     assert.strictEqual(m.runtime, 'codex');
-    assert.strictEqual(m.sessionId, '01a218ff-efe6-7420-bd48-302e090a92e7', 'from session_meta');
-    assert.strictEqual(m.cwd, '/tmp/codex-fixture-steer-ZsU1WR');
+    assert.strictEqual(m.sessionId, metaOf('steer').id, 'from session_meta');
+    assert.match(m.cwd, /^\/tmp\/codex-fixture-steer-/);
+    assert.strictEqual(m.cwd, metaOf('steer').cwd);
     assert.strictEqual(m.projectCwd, m.cwd);
     assert.strictEqual(m.userMessages, 2, 'the prompt and the steer; not <environment_context>');
     assert.strictEqual(m.firstPrompt, 'Use the shell to run exactly: sleep 8 — then reply with just the word done.');
     assert.ok(m.lastPrompt.startsWith('Change of plan'));
     assert.strictEqual(m.model, 'gpt-6-luna');
-    assert.strictEqual(m.version, '0.172.0');
+    assert.match(m.version, /^0\.\d+\.\d+$/);
+    assert.strictEqual(m.version, metaOf('steer').cli_version);
     assert.strictEqual(m.originator, 'tgxcode');
     assert.strictEqual(m.permissionMode, 'dontAsk', 'never + workspace-write, D5 read backwards');
     assert.strictEqual(m.toolCalls, 1);
@@ -177,7 +184,7 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
     assert.strictEqual(reader.scanMeta(fixture('plain')).permissionMode, 'auto', 'on-request, auto_review');
     assert.strictEqual(reader.scanMeta(fixture('command-approval')).permissionMode, 'manual', 'untrusted');
     assert.strictEqual(reader.scanMeta(fixture('interrupt')).permissionMode, 'dontAsk', 'never, workspace-write');
-    assert.strictEqual(reader.scanMeta(fixture('fork.1')).forkedFrom, '01a218f9-8893-7253-a2ab-8922b522cc48');
+    assert.strictEqual(reader.scanMeta(fixture('fork.1')).forkedFrom, metaOf('fork.0').id);
     assert.strictEqual(reader.scanMeta(path.join(TMP, 'missing.jsonl')), null);
     ok('scanMeta reads the row off session_meta, turn_context and the person\'s own messages');
 }
@@ -209,10 +216,18 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
     assert.deepStrictEqual(tool.result, { text: '', exitCode: 0, interrupted: false });
     assert.ok(!ev.some(e => e.kind === 'tool' && e.name === 'exec'), 'the code-mode script is not a row');
 
-    const failed = eventsOf('plan').find(e => e.name === 'exec_command');
-    assert.strictEqual(failed.status, 'error', 'a non-zero exit is an error, as a failing Bash is');
-    assert.strictEqual(failed.result.exitCode, 1);
-    assert.strictEqual(failed.result.text, '/tmp/codex-fixture-plan-fENXk0\n', 'the output survives the failure');
+    // Which command fails is the model's choice, so look for one rather than naming it.
+    const commands = fs.readdirSync(FIX).filter(f => f.endsWith('.rollout.jsonl'))
+        .flatMap(f => eventsOf(f.slice(0, -'.rollout.jsonl'.length)))
+        .filter(e => e.kind === 'tool' && e.name === 'exec_command');
+    for (const c of commands) {
+        assert.strictEqual(c.status, c.result.exitCode === 0 ? 'ok' : 'error',
+            'a non-zero exit is an error, as a failing Bash is');
+    }
+    const failed = commands.find(c => c.result.exitCode > 0 && c.result.text);
+    assert.ok(failed, 'some recording has a command that failed with output');
+    assert.strictEqual(failed.status, 'error');
+    assert.ok(failed.result.text.length > 0, 'the output survives the failure');
     ok('a command row: the script, its output and its exit code, from item_completed');
 }
 
@@ -220,14 +235,14 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
     const ev = eventsOf('file-change-approval');
     const patch = ev.find(e => e.name === 'apply_patch');
     assert.deepStrictEqual(patch.input.changes, [{
-        path: '/tmp/codex-fixture-file-change-approval-AFdPme/notes.txt', kind: 'update', movePath: null,
+        path: `${FCA_CWD}/notes.txt`, kind: 'update', movePath: null,
         diff: '@@ -1 +1,2 @@\n first line\n+second line\n',
     }]);
     assert.strictEqual(patch.status, 'ok');
     assert.ok(patch.result.text.includes('Updated the following files'), 'what apply_patch printed');
 
     const rows = changes.summarize(changes.fromEvents(ev, { runtime: 'codex' }),
-        { root: '/tmp/codex-fixture-file-change-approval-AFdPme' });
+        { root: FCA_CWD });
     assert.deepStrictEqual(rows.map(r => [r.relPath, r.added, r.deleted, r.toolId]),
         [['notes.txt', 1, 0, patch.id]], 'one file, counted off its diff; the cat is not an edit');
     const twice = changes.fromEvents(ev, { runtime: 'codex' });
@@ -258,7 +273,7 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
 {
     const ev = eventsOf('plan');
     const plan = ev.find(e => e.name === 'plan');
-    assert.ok(plan.input.plan.startsWith('## Add a scratch-space README'));
+    assert.match(plan.input.plan, /^#+ .*scratch[ -]space readme/im, 'the plan item\'s markdown, heading first');
     assert.ok(!ev.some(e => e.kind === 'assistant' && e.text.includes('<proposed_plan>')),
         'the plan is not repeated as a message');
     ok('a plan item is a plan row, and the copy in the last message is dropped');
@@ -283,7 +298,10 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
     assert.deepStrictEqual(patch.result.answers, { 'Which colour do you prefer?': 'Red' });
 
     const async = eventsOf('request-user-input-default').filter(e => e.kind === 'assistant');
-    assert.ok(async.some(e => e.text === 'Colour preference\n- Red\n- Blue'), 'the async question is drawn from its item');
+    // The title is the model's words; the item on disk says which it chose.
+    const asked = linesOf('request-user-input-default').map(e => e.payload && e.payload.item)
+        .find(i => i && i.type === 'AgentMessage' && i.delivery === 'async').questions[0];
+    assert.ok(async.some(e => e.text === `${asked.title}\n- Red\n- Blue`), 'the async question is drawn from its item');
     ok('the blocking question is a question row with its answer; the async one is a message');
 }
 

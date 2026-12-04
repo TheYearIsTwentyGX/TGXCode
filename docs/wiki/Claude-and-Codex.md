@@ -30,9 +30,9 @@ codex login
 ```
 
 The bridge looks for `codex` on `PATH`, or wherever `TGXCODE_CODEX_BIN` points. It's tested
-against Codex 0.172.x. Another version still runs, with an "untested" pill. If Codex is
-installed but signed out, the quota popover says so, and a Codex session fails to start with
-that reason.
+against Codex 0.172.x through 0.174.x. Another version still runs, with an "untested" pill.
+If Codex is installed but signed out, the quota popover says so, and a Codex session fails
+to start with that reason.
 
 To start a Codex session, flip the **Agent** switch in *Start a session* to Codex. The model
 list changes to Codex's models.

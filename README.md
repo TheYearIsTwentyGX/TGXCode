@@ -32,7 +32,7 @@ switch, and the same cards for permissions, plans and questions. Claude Code is
 required. Codex is optional; install it and sign in, and it is there:
 
 ```bash
-npm i -g @openai/codex   # tested against 0.172.x; another version gets an "untested" pill, not a refusal
+npm i -g @openai/codex   # tested against 0.172–0.174; another version gets an "untested" pill, not a refusal
 codex login
 ```
 
@@ -336,7 +336,7 @@ is specific about which parts it uses:
 |---|---|
 | node | The bridge. `bridge/launch.sh` finds an nvm-managed one if it is not on `PATH`. |
 | `claude` | The point. On `PATH`, or named by `TGXCODE_CLAUDE_BIN`. Sessions run as `claude -p`, which Anthropic's plan terms group with the Agent SDK for billing; see [`docs/manual.md`](docs/manual.md) §Notes and limits for what its help article said on 2026-11-30. |
-| `codex` *(optional)* | Codex sessions. On `PATH`, or named by `TGXCODE_CODEX_BIN`, and signed in with `codex login`. Tested against 0.172.x; see [`bridge/codex/README`](bridge/codex/README) for upgrading. |
+| `codex` *(optional)* | Codex sessions. On `PATH`, or named by `TGXCODE_CODEX_BIN`, and signed in with `codex login`. Tested against 0.172.x through 0.174.x; see [`bridge/codex/README`](bridge/codex/README) for upgrading. |
 | `bash` | `launch.sh`, the terminal pane, `restart-bridge.sh`. |
 | `util-linux` — `script`, `stty` | The pty. There is no node-pty here and no native modules; `script(1)` *is* the terminal. |
 | `iproute2` — `ss` | Which process holds a dev server's port. |
@@ -670,7 +670,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/runtimes/claude/tools.js` | Claude Code's tool names as tables: which are plans and questions, which edit files, which are always allowed, and what to call one in progress |
 | `bridge/codex/` | Talking to Codex: a JSON-RPC 2.0 client for `codex app-server` (`rpc.js`), the spawn and handshake (`client.js`), and the method lists and tested version range (`protocol.js`) — Phase 0 of docs/plans/23-codex.md. A conversation's app-server is the runner's (`bridge/runtimes/codex/process.js`); `client.js` serves an app-server outside one. Its README says which Codex it was tested against and how to upgrade; the schema it was written from is in `docs/codex-schema/` |
 | `bridge/codex/models.js` | `GET /api/models?runtime=codex`: Codex's `model/list`, asked of a short-lived app-server and cached, so no Codex model is ever written down |
-| `bridge/codex/plan.js` | Codex's checklist (`update_plan`) read out of its on-disk forms — on 0.172.0 only the code-mode `exec` script that called it — as TodoWrite's list, so the checklist panel and the boards take it unchanged |
+| `bridge/codex/plan.js` | Codex's checklist (`update_plan`) read out of its on-disk forms — on 0.172.0 and 0.174.0 only the code-mode `exec` script that called it — as TodoWrite's list, so the checklist panel and the boards take it unchanged |
 | `bridge/codex/skills.js` | The slash palette for a Codex session: `skills/list` asked of a short-lived app-server per directory and cached, and the lookup that turns a chosen `/name` into Codex's skill input |
 | `bridge/codex/items.js` | Codex's thread items as tool events — one table of item kinds, with the rollout's on-disk form (PascalCase, snake_case, `file://` cwd) translated to the wire's in front of it, so the rollout reader and the live adapter share it |
 | `bridge/host.js` | The session host: owns `claude`'s pipes so a turn outlives a bridge restart. A dumb relay, on purpose |

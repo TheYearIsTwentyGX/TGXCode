@@ -254,7 +254,7 @@ const RECORDED = 'The sole change replaces addition with subtraction, breaking t
         assert.deepStrictEqual(parsed.findings.map(f => [f.severity, f.title, f.line]),
             [['critical', 'Preserve addition in add()', 2]]);
         assert.match(parsed.findings[0].file, /math\.js$/);
-        assert.match(parsed.summary, /replaces addition with subtraction/);
+        assert.match(parsed.summary, /subtract/i, 'the summary is the model\'s own words; it names the bug');
         const mixed = prReviews.parseReview('Two things.\n\n- [P2] Racy cache — a.js:4-6\n  why\n- [P3] Name — b.js:1\n  nit');
         assert.deepStrictEqual(mixed.findings.map(f => f.severity), ['warning', 'note']);
         assert.strictEqual(mixed.verdict, 'CONCERNS', 'no VERDICT line: read off the priorities');
