@@ -1,16 +1,16 @@
 # TGXCode
 
-**A desktop console for the Claude Code sessions running on your machine.**
+**A desktop console for the coding agents running on your machine: Claude Code and Codex.**
 
-Claude Code is a terminal tool, and a terminal holds one session at a time. Once
-you are running several — a refactor here, a review there, a nightly job you
+Claude Code and Codex are terminal tools, and a terminal holds one session at a time.
+Once you are running several — a refactor here, a review there, a nightly job you
 started and forgot — the question stops being *what is this agent doing* and
 becomes *which of these needs me*. TGXCode answers that one.
 
 It lists every session on disk, renders each as a proper conversation with
 syntax-highlighted code and collapsible tool calls, and lets you send messages
 or start new work. Sessions you started in a terminal appear here too and stream
-as they go — TGXCode reads the same transcripts Claude Code writes, so there is
+as they go — TGXCode reads the same transcripts the CLIs write, so there is
 no separate world and nothing to opt into.
 
 <p align="center">
@@ -25,107 +25,185 @@ invented projects.</sub></p>
 > opinionated about workflow, and it assumes Linux (or WSL2). Issues and patches
 > welcome; treat the version number as decoration.
 
+## Claude Code and Codex
+
+The two run side by side: one rail, one board, one Start dialog with an **Agent**
+switch, and the same cards for permissions, plans and questions. Claude Code is
+required. Codex is optional; install it and sign in, and it is there:
+
+```bash
+npm i -g @openai/codex   # tested against 0.172.x; another version gets an "untested" pill, not a refusal
+codex login
+```
+
+A Codex session gets the same queue, worktrees, schedules, orchestrator workers,
+skills and PR review as a Claude one, and the quota pill shows its meter beside
+Claude's. Codex spend is counted in tokens, not dollars, and the Subagents editor
+is Claude Code's alone. The design is in
+[`docs/plans/23-codex.md`](docs/plans/23-codex.md).
+
 ---
 
 ## What it gives you
 
-**A board instead of a pile.** Four columns over every session: what is blocked
-on you, what is working, what has been suggested, and what has gone quiet. The
-count in the title bar is how many things are waiting on a human.
+The short version, in the order you meet it. The full tour — every pane, every
+setting, and the reasoning behind the ones that are not obvious — is in
+**[`docs/manual.md`](docs/manual.md)**.
+
+### Running agents
+
+**Start it the way you want.** The Start dialog takes a directory, the agent,
+model, effort and permission mode. It can put the session in a fresh worktree,
+fill it from a saved template or one of the project's open GitHub issues, or hold
+it back as a draft or a schedule. An issue's text goes in as quoted data, never as
+instructions.
 
 **Answers without a terminal.** Permission prompts, plans and multiple-choice
 questions surface as cards. Approve a plan, approve it with a note, or send it
 back with what to change — and pick the permission mode the work continues in.
-When an MCP server asks for input mid-call, its form is a card too, rather than
-being cancelled unseen.
+An MCP server asking for input mid-call gets its form as a card too, not a silent
+cancel, and [`sudo`](docs/manual.md#approving-sudo) and
+[secrets](docs/manual.md#secrets) are asked for the same way, so the agent never
+sees the password.
 
-**MCP servers and subagents, edited in place.** One page lists every MCP server
-Claude Code and Codex load (yours, the project's, the plugins'), with secrets masked,
-status on request, an on/off switch per project and Import from pasted JSON. Another
-edits `.claude/agents` — name, description, tools, model and prompt.
+**A queue that reaches the turn at its next step.** Write while an agent is busy
+and the message waits above the composer. The next time the agent runs a tool,
+the turn reads it after that step, the way a terminal does. Reorder, edit or drop
+anything still waiting, right up until the turn reads it.
+([More](docs/manual.md#the-send-queue-holds-messages-back-on-purpose))
+
+**Send later** holds a message until an hour you pick, and an agent can ask to be
+woken later itself, or once the usage limit resets.
+
+### Keeping track
+
+**A board instead of a pile.** Four columns over every session: what is blocked
+on you, what is working, what has been suggested, and what has gone quiet. The
+title bar counts what is waiting on a human, and `Alt+N` walks to the next one —
+an ask first, then a turn you have not read. **Live** shows every running session,
+with its asks answerable in place. Notifications are set per kind: never, in the
+background, or always.
+
+**Finished work tidies itself.** A session whose pull requests all merge or close
+is *settled*: archived, with a note saying why, until a new message brings it
+back. Any session can be snoozed until a time or until it needs you.
+([More](docs/manual.md#finished-sessions-settle-and-any-session-can-be-snoozed))
+
+**Quota and cost, at a glance.** The quota pill shows Claude's 5-hour and weekly
+windows and Codex's meter, with the pace you are on and when you would hit the
+limit. Analytics gives tokens and API-equivalent cost by day, project, model and
+session. Daily totals outlive Claude Code deleting old transcripts, so a 90-day
+range is still whole.
+
+### Reviewing their work
+
+**What actually changed.** Per session: every file it touched, or only what the
+latest turn did, with files to tick off as viewed. Per project: every directory
+with uncommitted work and every open pull request, linked back to the session
+that raised it. PR status — draft, approved, checks failing, conflicting, merged —
+sits on the session title.
+
+**Review the diff, then send it back.** Click a line in a session's diff, or drag
+across several, and say what should change. The comments collect as chips and go
+to the agent as one message, each citing its file and lines.
+
+**Take the files back to before a turn.** Every turn TGXCode runs leaves a
+snapshot of the working tree under hidden `refs/tgxcode/` refs, which never touch
+your branch, index or stash and are never pushed. *Restore files to before this
+turn* shows the diff first, flags files something else changed, and takes an undo
+checkpoint before writing. *Restore and branch from here* goes on to Edit and
+branch from that turn.
+
+**Reviews you can act on.** The nightly pull-request review leaves a verdict chip
+beside each PR, with *Fix this* and *Fix all*. The Reviews pane lists the code
+reviews a session ran, with their findings.
+
+**Dev servers, found not configured.** When a session brings a port up it appears
+as a chip. One click shows its page — in the window's own
+[browser preview](docs/manual.md#the-browser-preview), or in
+[DevBrowser](https://github.com/TheYearIsTwentyGX/dev-browser) — and one more
+stops the server.
+
+### Worktrees
+
+**Worktrees that arrive ready to build.** A worktree the app makes gets the
+gitignored files your `.worktreeinclude` names (`.env` and friends), ten ports of
+its own as `TGXCODE_WORKTREE_PORT`, and your `.tgxcode/worktree.json` setup
+command, which the session's first message waits for. The janitor, on a project's
+⋮ menu, removes the ones that are merged, clean and unused.
+([More](docs/manual.md#worktrees-that-arrive-ready))
+
+**Run it several ways, keep the best.** *Run 3 ways* starts one prompt on several
+agents and models — Claude Opus, Claude Sonnet, Codex — each in its own worktree
+from the same commit. **Compare** lays them side by side (state, lines changed,
+cost, turns), and **Keep this one** archives the rest and removes their clean
+worktrees, keeping the branches.
+([More](docs/manual.md#run-it-several-ways-keep-the-best))
+
+### Orchestration and tasks
 
 **Work that hands itself on.** Sessions can see each other, message each other,
 and pass work along with enough context to resume it. An agent that notices
 something outside its brief files it as a suggested task with the prompt already
-written, and you start it with one click. Tasks can wait on each other and say what
-"done" means; one waiting on unfinished work is greyed until it is ready.
+written, and you start it with one click. Tasks can wait on each other and say
+what "done" means. ([More](docs/manual.md#suggested-follow-ups))
 
-**A queue that reaches the turn at its next step.** Write while an agent is busy
-and the message waits above the composer; the next time the agent runs a tool, the
-running turn reads it after that step, the way a terminal does. Reorder, edit or
-drop anything still waiting — and drop or reword a handed message right up until
-the turn reads it.
+**Orchestrators.** Make a session an orchestrator and it spawns and steers worker
+sessions toward a goal. Its page shows what needs you, the task queue, each
+worker's stage, and the order their pull requests should merge in.
+([More](docs/manual.md#and-they-can-hand-each-other-work))
 
-**What actually changed.** Per project: every directory with uncommitted work and
-every open pull request, linked back to the session that did it. PR status —
-draft, approved, checks failing, conflicting, merged — sits on the session title.
-Turn on **Auto-fix** for a PR and the session that raised it is woken when checks
-fail, a review arrives or the branch conflicts, at most three times; **Merge when
-ready** sits beside it.
+### Automation
 
-**Review the diff, then send it back.** Click a line in a session's diff, or drag
-across several, and say what should change. The comments collect as chips beside
-the transcript and go to the agent as one message, each citing its file and lines,
-queued behind a turn that is still running. Switch the list to *Since your last
-message* to review only what the latest turn did, and tick files off as viewed.
+**Sessions on a clock, or on an event.** A schedule starts a session on a cron —
+a nightly review of open pull requests, a catch-up on a branch's new commits — or
+when a pull request is opened, readied, labelled or merged, or when something
+calls its `/fire` URL. Its runs land in their own fold of the rail, and a
+Deliveries list says what arrived and why it did or did not run.
+([More](docs/manual.md#schedules-can-start-on-an-event))
 
-**Take the files back to before a turn.** Every turn TGXCode runs, Claude or
-Codex, leaves a snapshot of the working tree under hidden `refs/tgxcode/` refs.
-They never touch your branch, index or stash, and `git push` never sends them.
-*Restore files to before this turn*, on a turn's row or its rail tick, shows the
-diff first. It flags files something else changed, and takes an undo checkpoint
-before writing anything. *Restore and branch from here* restores the files and
-starts Edit and branch from that turn.
-
-**Start from an issue.** The New session dialog lists the project's open GitHub
-issues. Picking one writes the first message, names a worktree and asks for
-`Closes #N` on the PR; what the issue says goes in as quoted data, not instructions.
-
-**What it would have cost.** Tokens and API-equivalent cost by day, project,
-model and session. Claude Code deletes transcripts after 30 days by default;
-TGXCode keeps their daily totals, so a 90-day range still has its first two months,
-and says which days those are.
-
-**Worktrees that arrive ready to build.** A worktree the app makes gets the
-gitignored files your `.worktreeinclude` names (`.env` and friends), ten ports of
-its own as `TGXCODE_WORKTREE_PORT`, and your `.tgxcode/worktree.json` setup command,
-which the session's first message waits for. A failed setup is reported, never
-blocking.
-
-**Run it several ways, keep the best.** Pick *Run 3 ways* in Start a session and
-give each attempt its own agent and model: Claude Opus, Claude Sonnet, Codex. Each
-starts in its own worktree from the same commit, and they fold into one group in the
-rail. **Compare** lays them side by side (state, lines changed, cost, turns), and
-**Keep this one** archives the rest and removes the worktrees that have nothing
-uncommitted, keeping their branches.
+**PR autopilot.** Turn on **Auto-fix** for a pull request and the session that
+raised it is woken when checks fail, a review arrives or the branch conflicts, at
+most three times. **Merge when ready** sits beside it.
 
 **A ceiling on unattended spend.** Give a schedule, an orchestrator's workers or
 any session a budget: API-equivalent dollars for Claude, tokens for Codex. Past it
-the turn is stopped and you are notified, on the phone too. On a subscription the
-dollar figure is list price, not a bill, and the app says so.
+the turn is stopped and you are told, on the phone too. On a subscription the
+dollar figure is list price, not a bill. ([More](docs/manual.md#budgets-for-unattended-work))
 
-**Dev servers, found not configured.** When a session brings a port up it appears
-as a chip; one click shows its page — in the window's own browser preview, or in
-[DevBrowser](https://github.com/TheYearIsTwentyGX/dev-browser), as Settings says —
-and one more shuts the server down.
+**Scripts can drive it.** `bin/tgx` lists sessions, sends to one, starts one,
+fires a schedule or raises a notification from a shell, with `--json` and exit
+codes. ([Install it](#after-installing))
 
-**Sessions on a clock, or on an event.** Nightly review of open pull requests, a
-catch-up on a branch's new commits — scheduled work that starts itself and lands in
-its own fold of the rail rather than burying the conversation you wanted. A schedule
-can also start when a pull request is opened, readied, labelled or merged, or when
-something calls its `/fire` URL, with a Deliveries list saying what arrived and why
-it did or did not run.
+### The phone
 
 **A phone, when you are not at the desk.** A native Android client speaks the
 same API, and pairing is a link you copy or a QR code you scan from Settings. It
-can watch, send, and answer permissions and plans; it deliberately
-cannot open a terminal, stop the bridge, or run anything unsandboxed. **Push**, over
-an ntfy topic or UnifiedPush with no Firebase, tells it (or any phone running ntfy)
-when something is waiting, and an ask then waits ten minutes for you rather than
-being denied because no window was open.
+can watch, send, and answer permissions and plans; it deliberately cannot open a
+terminal, stop the bridge, or run anything unsandboxed. **Push**, over ntfy or
+UnifiedPush with no Firebase, says when something is waiting, and an ask then
+waits ten minutes for you rather than being denied because no window was open.
+([More](docs/manual.md#on-a-phone))
 
-The full tour — every pane, every setting, and the reasoning behind the ones that
-are not obvious — is in **[`docs/manual.md`](docs/manual.md)**.
+### Settings and editors
+
+**Both CLIs' configuration, in place.** Settings covers the app, Claude Code's own
+settings files, Codex's `config.toml`, and the memory files (`CLAUDE.md`,
+`AGENTS.md`). Four pages of their own:
+
+- **Hooks** — what runs when, from every settings file, plugin and skill, with
+  ready-made recipes.
+- **Skills** — Claude Code's and Codex's. Edit one, or import one behind a preview
+  that scores its risk from its hooks, pre-approved tools, scripts and binaries.
+- **MCP servers** — every one either CLI loads (yours, the project's, the
+  plugins'), with secrets masked, status on request, an on/off switch per project
+  and Import from pasted JSON.
+- **Subagents** — `.claude/agents` as a form: name, description, tools, model and
+  prompt.
+
+**Snippets, templates and project commands.** Canned messages with
+`{{placeholders}}`, sessions kept for reuse, and the buttons a project declares in
+`.tgxcode/commands.json`.
 
 ## A look around
 
@@ -202,9 +280,9 @@ full size.
    the shell                                Linux
    ┌───────────────────┐                    ┌──────────────────────────────┐
    │ TGXCode           │  HTTP + SSE        │ bridge  (node, no deps)      │
-   │ (Electron)        │ ─────────────────► │   • indexes ~/.claude        │
+   │ (Electron)        │ ─────────────────► │   • indexes ~/.claude, Codex │
    │                   │  127.0.0.1:45888   │   • tails transcripts        │
-   │ a window, and     │                    │   • runs `claude`            │
+   │ a window, and     │                    │   • runs `claude`, `codex`   │
    │ nothing else      │                    │   • serves web/              │
    └───────────────────┘                    └──────────┬───────────────────┘
             │                                          │
@@ -213,7 +291,8 @@ full size.
                                                        ▼
    ┌───────────────────┐                    ┌──────────────────────────────┐
    │ DevBrowser        │ ◄───────────────── │ claude -p --input-format     │
-   │ 127.0.0.1:45777   │  open tab :5006    │        stream-json …         │
+   │ 127.0.0.1:45777   │  open tab :5006    │   stream-json …, or          │
+   │                   │                    │ codex app-server             │
    └───────────────────┘                    └──────────────────────────────┘
 ```
 
@@ -224,11 +303,12 @@ live in WSL2. That works because WSL can run with `networkingMode=mirrored`, so
 The arrow is the same HTTP either way, which is why there is one app and not two.
 
 **The split matters more than the platform.** All the real work happens in the
-**bridge**, a dependency-free Node process: it reads `~/.claude/projects` at
-native speed, spawns `claude` with the right environment, and serves the UI. The
-**Electron shell** is about 200 lines that start the bridge and point a window at
-it, and there is exactly one thing it does that the page cannot do for itself —
-raise the window when you click a notification.
+**bridge**, a dependency-free Node process: it reads `~/.claude/projects` and
+Codex's rollouts at native speed, spawns `claude` and `codex app-server` with the
+right environment, and serves the UI. The **Electron shell** starts the bridge and
+points a window at it, and adds only what a page cannot do for itself: raise the
+window when you click a notification, draw the titlebar, update itself, and let
+an agent drive the browser preview.
 
 Three things follow:
 
@@ -251,7 +331,8 @@ is specific about which parts it uses:
 | | For |
 |---|---|
 | node | The bridge. `bridge/launch.sh` finds an nvm-managed one if it is not on `PATH`. |
-| `claude` | The whole point. On `PATH`, or named by `TGXCODE_CLAUDE_BIN`. Sessions run as `claude -p`, which Anthropic's plan terms group with the Agent SDK for billing; see [`docs/manual.md`](docs/manual.md) §Notes and limits for what its help article said on 2026-11-30. |
+| `claude` | The point. On `PATH`, or named by `TGXCODE_CLAUDE_BIN`. Sessions run as `claude -p`, which Anthropic's plan terms group with the Agent SDK for billing; see [`docs/manual.md`](docs/manual.md) §Notes and limits for what its help article said on 2026-11-30. |
+| `codex` *(optional)* | Codex sessions. On `PATH`, or named by `TGXCODE_CODEX_BIN`, and signed in with `codex login`. Tested against 0.172.x; see [`bridge/codex/README`](bridge/codex/README) for upgrading. |
 | `bash` | `launch.sh`, the terminal pane, `restart-bridge.sh`. |
 | `util-linux` — `script`, `stty` | The pty. There is no node-pty here and no native modules; `script(1)` *is* the terminal. |
 | `iproute2` — `ss` | Which process holds a dev server's port. |
@@ -345,7 +426,8 @@ source ~/.bashrc && nvm install --lts
 ```
 
 **5. Claude Code, logged in.** Install it, then run `claude` once to
-authenticate. It has to be on `PATH`, or named by `TGXCODE_CLAUDE_BIN`.
+authenticate. It has to be on `PATH`, or named by `TGXCODE_CLAUDE_BIN`. For Codex
+as well, `npm i -g @openai/codex` and `codex login`.
 
 **6. GitHub, logged in.** `gh auth login` — pull requests, the dashboard and
 `npm run land` all go through it.
@@ -422,28 +504,25 @@ three places — copy them across before the first launch:
 |---|---|
 | `~/.tgxcode/` | Settings, and the spinner's verbs |
 | `~/.local/share/tgxcode/` | Schedules, snippets, drafts, the API token and the rest of the bridge's state — everything but the `host-*.sock` sockets |
-| `~/.claude/projects/` | The transcripts — every session the rail shows |
+| `~/.claude/projects/` | Claude Code's transcripts |
+| `~/.codex/sessions/` | Codex's, if you use it (`$CODEX_HOME/sessions`) |
 
 ## Getting around
 
 | | |
 |---|---|
-| **Left rail** | Every session on disk, grouped by project, sorted by when *you* last wrote; the project cards can be ordered four ways, and *Hide finished* drops sessions whose PRs have all landed. A session whose PRs merge or close is **settled** (archived, with a note saying why) on its own, on by default and undone by a new message; the clock button **snoozes** one until a time or until it needs you. A green dot means the transcript moved in the last 90 seconds. |
-| **Conversation** | Your turns and Claude's, with a collapsible block per tool call; edits render as diffs. |
-| **Task board** | `Ctrl+2` — four columns over everything outstanding. |
-| **Dashboard** | Uncommitted work and open pull requests, per project. |
-| **Composer** | Sends to the session, resuming it in place. `@` mentions another running session. |
-| **Snippets** | Canned messages with `{{placeholders}}`, pinnable to buttons of their own. |
+| **Left rail** | Every session on disk, Claude and Codex alike, grouped by project and sorted by when *you* last wrote. A dot marks a turn you have not read; *Hide finished* drops sessions whose PRs have all landed. |
+| **Conversation** | Your turns and the agent's, with a collapsible block per tool call; edits render as diffs. Side panes hold what it changed, its checklist, its reviews and its images. |
+| **Boards** | Tasks, Live, Dashboard, History, Drafts, Schedules, Settings and Analytics, on `Ctrl+2`–`Ctrl+9`; `Ctrl+1` is back to the conversation. |
+| **Composer** | Sends to the session, resuming it in place. `/` completes commands and skills; `@` tags a file or another running session. |
+| **Command palette** | `Ctrl+K` — sessions, views and actions in one fuzzy list. |
 
-Shortcuts: `Enter` send, `Ctrl+1`–`Ctrl+9` switch panes, `Ctrl+F` find, `Ctrl+K`
-filter, `Ctrl+N` new session, ``Ctrl+` `` terminal, `Ctrl+P` / `Ctrl+M` cycle
-permission mode and model, `Alt+↑` / `Alt+↓` the previous or next session,
-`Alt+PgUp` / `Alt+PgDn` your previous or next message, `Alt+N` the next session
-needing you (an ask first, then a turn you have not read), `Esc` back out. Nearly all are rebindable.
-
-**[`docs/manual.md`](docs/manual.md) is the real documentation** — the panes in
-full, the settings, permissions, notifications, scheduling, and the rules that
-are easier to read than to infer.
+Shortcuts: `Enter` send, `Ctrl+Shift+K` filter the rail, `Ctrl+Shift+F` search
+every transcript, `Ctrl+F` find, `Ctrl+N` new session, ``Ctrl+` `` terminal,
+`Ctrl+P` / `Ctrl+M` cycle permission mode and model, `Alt+↑` / `Alt+↓` the
+previous or next session, `Alt+PgUp` / `Alt+PgDn` your previous or next message,
+`Alt+N` the next session needing you, `Esc` back out. Nearly all are rebindable
+in Settings.
 
 ## Documentation
 
@@ -453,6 +532,7 @@ are easier to read than to infer.
 | [`docs/api.md`](docs/api.md) | The bridge API, written as a contract for other clients |
 | [`docs/remote.md`](docs/remote.md) | Reaching the bridge from a phone, and the local/remote split |
 | [`docs/plans/`](docs/plans) | The design notes features were built from |
+| [`docs/codex-schema/`](docs/codex-schema) | The `codex app-server` schema `bridge/codex/` was written against, one directory per tested version |
 | [`docs/vendoring.md`](docs/vendoring.md) | How a browser library gets into `web/vendor/` without a dependency or a build step, and the rules for Preact UI |
 | [`docs/screenshots/`](docs/screenshots) | The pictures in this README, regenerated by `npm run screenshots` |
 | [`CLAUDE.md`](CLAUDE.md) | Working on this codebase, with or without an agent |
@@ -492,9 +572,9 @@ Two rules worth knowing before you send a patch:
 | `bridge/server.js` | HTTP, the gate every request passes (origin, host, client header, token, `remoteRefusal`), the order the route modules are asked in, static files, and the wiring that hands the modules below their instances |
 | `bridge/http.js` | The plumbing every route shares: a JSON reply, a JSON or binary body, and the `NEXT` a route module returns for a request that is not its own |
 | `bridge/routes/events.js` | `/api/events` and `/api/subscribe`, and the polled `/api/peers`, `/api/overview`, `/api/taskboard` |
-| `bridge/routes/bridge.js` | The process itself: health, shutdown, restart, the installed Claude Code and updating it, `/api/pairing` |
-| `bridge/routes/settings.js` | `/api/prefs`, `/api/keymap`, `/api/spinner/groups`, Claude Code's own settings, both CLIs' memory files, and Codex's settings and hooks |
-| `bridge/routes/notifications.js` | The notification history, marking it read, clearing it |
+| `bridge/routes/bridge.js` | The process itself: health, shutdown, restart, the installed Claude Code and updating it, the installed Codex (`/api/codex-version`), `/api/pairing` |
+| `bridge/routes/settings.js` | `/api/prefs`, `/api/keymap`, `/api/models`, `/api/spinner/groups`, Claude Code's own settings, both CLIs' memory files, and Codex's settings and hooks |
+| `bridge/routes/notifications.js` | The notification history, marking it read, clearing it; `GET /api/attention` and Mark unread |
 | `bridge/routes/push.js` | `/api/push*`: the push endpoints (list, register, remove, test); narrower for a remote caller |
 | `bridge/routes/digest.js` | `GET /api/digest` — gathers the inputs for bridge/digest.js |
 | `bridge/routes/sessions.js` | Sessions as a collection: listing, `addressable`, starting one, `/api/slash-commands`, `/api/file-search`. Asked before `session.js`, which is load-bearing |
@@ -507,8 +587,8 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/mcp-servers.js` | `/api/mcp-servers` — the MCP page's lists, status, add, edit, remove, switch and import. Local callers only |
 | `bridge/routes/subagents.js` | `/api/subagents` — the Subagents page's list, file, create, edit, copy and delete. Local callers only |
 | `bridge/routes/templates.js` | `/api/templates`, validated through drafts' `draftFields`, and `resolve`, which fills a template's placeholders |
-| `bridge/routes/schedules.js` | `/api/schedules` |
-| `bridge/routes/dashboard.js` | `/api/dashboard` and `/api/prs` |
+| `bridge/routes/schedules.js` | `/api/schedules`: the store, Run now, an event trigger's deliveries, and `/fire` |
+| `bridge/routes/dashboard.js` | `/api/dashboard`, `/api/prs` and `/api/pr-owners` |
 | `bridge/routes/analytics.js` | `/api/analytics` and `/api/analytics/sessions/:id` |
 | `bridge/routes/search.js` | `/api/search` — full text across every transcript, with the same test/temp filtering as the list |
 | `bridge/routes/github.js` | `/api/github/*`: account, templates, teams, repo state, name check, publish; repos, resolve, clone-target, clone; issues |
@@ -517,7 +597,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/autopilot.js` | `/api/autopilot` (PR autopilot's toggle and state) and `/api/autopilot/merge` (Merge when ready) |
 | `bridge/routes/pr-reviews.js` | `/api/pr-review` (the nightly review's findings) and `/api/pr-review/fix` (a session on the PR's branch to fix them) |
 | `bridge/routes/quota.js` | `/api/quota` and refreshing it |
-| `bridge/routes/session.js` | One session's conversation: read, delete, send, later, wake, handoff, stop, queue, permission, flags, attachments, suggestions, tasks, subagents |
+| `bridge/routes/session.js` | One session's conversation: read, delete, send, later, wake, handoff, stop, queue, permission, flags, budget, attachments, suggestions, tasks, subagents, images |
 | `bridge/routes/checkpoints.js` | A session's file checkpoints: the list, a restore's preview, and the restore (local only) |
 | `bridge/routes/session-workspace.js` | One session's directory: dev servers, changes, diff, pull requests, reveal, open-file, its terminal, and the code reviews it ran |
 | `bridge/routes/commands.js` | A project's commands, their runs, and the editor's view of the files that declare them |
@@ -564,6 +644,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/spend-index.js` | Tokens and API-equivalent cost per session, project and day, read incrementally from `message.usage` and cached; Codex sessions in tokens only, from their rollouts, kept apart |
 | `bridge/spend-history.js` | Closed days frozen per transcript in `STATE_DIR/spend-history.json`, so spend survives Claude Code deleting old transcripts; merged between bridges, read only for files that are gone |
 | `bridge/budget.js` | Per-session spending caps for unattended work (`STATE_DIR/budgets.json`): API-equivalent USD for Claude, tokens for Codex; checked as spend is re-read, soft-stops the turn and files one notice per trip |
+| `bridge/tool-name.js` | A tool's name as a person reads it, for strings the bridge composes (the activity line, approval and notification text); the same function as `web/tool-name.js`, and `test/tool-name.test.js` fails if they disagree |
 | `bridge/pricing.js` | API list prices per model, and the cost of one message's usage |
 | `bridge/search-index.js` | Per-session full-text index of what you and Claude said (and, clipped, tool calls), built incrementally like the turn index and in the background a slice at a time; the query and its snippets |
 | `bridge/transcript.js` | What the bridge imports to read a transcript: re-exports the Claude reader and the modules below, and `readerFor(runtime)` picks a reader |
@@ -654,7 +735,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/schedule-triggers.js` | What else may start a schedule — pull request events and `/fire` — its filters, the event ids that dedup it, the prompt that keeps event data quoted, and the trigger and delivery stores beside `schedules.json` |
 | `bridge/untrusted.js` | Text from somebody other than the user (a PR body, an issue, an API payload) wrapped for a prompt: nonce markers, quoted, defanged, `@path` mentions neutralised |
 | `bridge/pr-gate.js` | A pull-request schedule's GitHub side — what is due, its range, the sweep's budget, and posting the review. A `test` schedule never posts |
-| `bridge/mcp.js` | The tools this app gives a session: offer the next piece of work, find the other sessions, hand one of them a fact, search and take up suggested tasks, schedule a session, install an APK on the phone, read the agent brief's sections, open a page in the preview |
+| `bridge/mcp.js` | The tools this app gives a session: offer the next piece of work, find the other sessions, hand one of them a fact, search and take up suggested tasks, schedule a session or wake itself later, install an APK on the phone, ask for a secret, read the agent brief's sections, open a page in the preview, and an orchestrator's tools for its workers (and a worker's for reporting back) |
 | `bridge/mcp-calls.js` | An MCP tool call read the same way from a Claude `mcp__<server>__<tool>` block and a Codex `{server, tool}` item, and `parseSuggestion`, which makes a suggestion card of either |
 | `bridge/preview-agent.js` | An agent driving the preview, the bridge's half: the endpoint a window registered (a 0600 file per port) and the `preview-open` handshake |
 | `bridge/preview-mcp.js` | The `preview` MCP server: Playwright MCP, run against a relay that finds the window's current endpoint on every connection |
@@ -674,7 +755,6 @@ Two rules worth knowing before you send a patch:
 | `scripts/build.js` | `npm run build` — `install.ps1` from WSL, electron-builder on Linux |
 | `scripts/release.js` | `npm run release:local` — build the Windows shell without closing the app, and publish it to the updates folder; `--info` prints what a build would be |
 | `scripts/win.js` | Helpers for reaching the Windows side from WSL |
-| `bin/tgx` | The `tgx` shell command: the HTTP API with the token and client headers, finding the port and refusing the everyday one from a worktree; `--json` and exit codes |
 | `scripts/restart-bridge.sh` | `npm run restart` — restart the everyday bridge onto new code, and the nightly cron's entry point |
 | `scripts/land.sh` | `npm run land` — merge a worktree's PR, fast-forward the main checkout, restart the bridge if `bridge/` changed |
 | `scripts/screenshots/index.js` | `npm run screenshots` — an isolated demo bridge (temporary HOME and state, a free port, never 45888, no real `claude`), Playwright's Chromium, and the images written to `docs/screenshots/`. Scans what is on the page for anything private before it keeps a picture |
@@ -687,6 +767,7 @@ Two rules worth knowing before you send a patch:
 | `scripts/import-spinner-verbs.js` | Rebuilds the verb catalogue from upstream |
 | `scripts/quota-statusline.py` | Claude Code's status line, harvesting the quota percentages on the way past |
 | `scripts/install-quota-statusline.js` | Points `~/.claude/settings.json` at that script, and refuses to clobber one you already have |
+| `bin/tgx` | The `tgx` shell command: the HTTP API with the token and client headers, finding the port and refusing the everyday one from a worktree; `--json` and exit codes |
 | `web/` | The UI. No build step: edit a file and refresh |
 | `web/app.js` | Everything not yet moved out of it: the event stream, the rail's data, the panel machinery the boards open and close through, and the boot and event wiring that calls every module's `wire*()` at the point its listeners always registered. Imports the modules below |
 | `web/api.js` | `get`, `post`, `patch`, `put`, `del`, `postFile` — the fetch wrappers every call to the bridge goes through, and the CSRF header they send |
@@ -735,10 +816,10 @@ Two rules worth knowing before you send a patch:
 | `web/hooks/script.js` | The script under a command hook, opened, edited or created in place |
 | `web/hooks/recipes.js` | Ready-made hooks (and their scripts) that drop into the draft |
 | `web/skills/page.js` | The Skills page — the rail by runtime and scope, the file editor with stamp and 409, New skill, copy a read-only skill, delete to trash |
+| `web/skills/import.js` | The import view on that page — search via `npx skills find`, a source box, the preview with its Safety section and files by folder, the target, and Install with a full-screen confirm for a red skill |
 | `web/mcp/page.js` | The MCP page — the rail by runtime and scope with status dots, the server form with masked values kept, the on/off switch, Import JSON with its preview, Check status |
 | `web/subagents/page.js` | The Subagents page — the form (name, description, tools, model, system prompt), the Source view, stamp and 409, New, copy a plugin's, delete to trash |
-| `web/transcript/elicitation.js` | The MCP input card in the ask dock: the server's form as native controls, or its link with an explicit Open, answered Submit, Decline or Cancel |
-| `web/skills/import.js` | The import view on that page — search via `npx skills find`, a source box, the preview with its Safety section and files by folder, the target, and Install with a full-screen confirm for a red skill |
+| `web/settings/window.js` | The Window group: *Use system titlebar*, kept by the shell rather than in `settings.json`, and drawn only in the desktop app |
 | `web/settings/updates.js` | The Updates group — where the shell looks for a build, what it found, Restart to update, and Build update |
 | `web/settings/memory.js` | The Memory group — the CLAUDE.md and AGENTS.md files — and the full-height dialog on the same file |
 | `web/settings/codex-config.js` | The Codex group, shown where Codex is installed: one key saved per change |
@@ -758,6 +839,7 @@ Two rules worth knowing before you send a patch:
 | `web/transcript/image-viewer.js` | The full-size preview behind a tool result's image, with Copy and Save — and, opened from the Images pane, a step through each place it appeared and Jump to message |
 | `web/transcript/images.js` | The Images pane beside the transcript: every image in the chat once each, as a thumbnail grid with a ×N for repeats |
 | `web/transcript/approvals.js` | A blocked turn — the permission card, the plan pane and the question dock — and answering it |
+| `web/transcript/elicitation.js` | The MCP input card in the ask dock: the server's form as native controls, or its link with an explicit Open, answered Submit, Decline or Cancel |
 | `web/transcript/sudo.js` | The sudo card at the foot of the log: the exact command, as whom and where, the Bash command it is part of, a password field sent once and cleared |
 | `web/transcript/secret.js` | The secret card: the name an agent asked for, why, and a masked field sent once and cleared |
 | `web/transcript/review.js` | Reviewing a plan or a question after the fact |
@@ -792,12 +874,12 @@ Two rules worth knowing before you send a patch:
 | `web/new-session/` | The Start-a-session dialog. Same top-level rule as `composer/` |
 | `web/new-session/dialog.js` | Opening and closing it, the working-directory box, the values Start and Save send, and its first-message box (`newC`) |
 | `web/new-session/issues.js` | "From an issue…": the issue list and what picking one fills in |
+| `web/new-session/ways.js` | "Run N ways" in Start a session: one runtime and model per attempt |
 | `web/new-session/picker.js` | The Recent and Browse tabs over one directory, and the New-folder row |
 | `web/github/publish.js` | The Publish to GitHub dialog, opened from the project ⋮ menu and from Start-a-session |
 | `web/github/clone.js` | The Clone from GitHub dialog, opened from Start-a-session |
 | `web/worktrees.js` | The worktree janitor dialog, opened from the project ⋮ menu and a dashboard project heading. Removing one safe row takes one click; Remove all safe asks first, in the dialog. Each worktree's port block and last setup result, with Run / Rerun setup |
 | `web/attempts.js` | The Compare attempts dialog: each attempt's state, diffstat since the shared base, cost and turns, with Keep this one |
-| `web/new-session/ways.js` | "Run N ways" in Start a session: one runtime and model per attempt |
 | `web/new-session/templates.js` | The template picker, its placeholder boxes, Save as…, and the dialog's edit-a-template mode |
 | `web/new-session/recent.js` | The recent-directories menu on the New button's split half |
 | `web/new-session/trigger.js` | The schedule picker that composes cron, the event-trigger and gate fields, and the Start, Save-draft and Schedule buttons |
@@ -805,6 +887,7 @@ Two rules worth knowing before you send a patch:
 | `web/term-pane.js` | The app's side of the terminal pane: the one `TerminalPane`, open per session, its height and head, and the shell/run tabs |
 | `web/markdown.js` | The transcript's markdown renderer |
 | `web/pr-refs.js` | A `#151` in a message: whose PR it is (hover card) and the chat that raised it (click) |
+| `web/pr-resolve.js` | Whose PR a `#151` is: the rule `web/pr-refs.js` acts on, consulting only the repositories this conversation is about — pure, tested by `test/pr-owners.test.js` |
 | `web/pr-autopilot.js` | The Auto-fix chip beside a PR and its panel (the toggle, attempts, last wake, Merge when ready) — on the board and under the conversation header |
 | `web/pr-review.js` | The nightly review's verdict chip beside a PR, its findings, and the Fix this / Fix all buttons — on the board and under the conversation header |
 | `web/highlight.js` | The syntax highlighter behind it |
@@ -830,6 +913,7 @@ Two rules worth knowing before you send a patch:
 | `web/orch-picker.js` | Send to orchestrator: the picker over `GET /api/orchestrators` (live ones first, running and queued counts) and the call that hands a draft, or the Start dialog's fields, to one as a `task` inbox item. Used by the Drafts board, the draft editor, the Start dialog and Ctrl+K — whose row is offered only when that same list is non-empty |
 | `web/orchestrator-page.js` | The orchestrator page, what an orchestrator opens onto: goal, progress and usage; what needs you (its open decisions, answerable there); tasks you handed it that it has not started, with Take back; a stage matrix of the workers; the merge order; a drawer per worker with its ask, steps and progress; and a resizable split with the real conversation beside it |
 | `web/orchestrator-model.js` | What the page says, worked out from the payload — each worker's stage and what it is doing, the progress strip, Needs you, the merge order, the usage meters: pure, and tested by `test/orchestrator-view.test.js` and `test/orchestrator-page.test.js` |
+| `web/rail-nav.js` | The pure half of the rail's Collapse/Expand all and the keyboard walks (next or previous session or turn), which stop at the ends rather than wrap |
 | `web/rail.js` | The sessions rail, drawn with Preact — keyed by session and by group, so an update keeps the rows it did not change. The first surface moved off `app.js`'s rebuild-everything rendering, and the pattern for the next |
 | `web/css/` | The stylesheets, by area — once one `styles.css`, split along its section headers so a surface can be worked on without loading the rest. `index.html` links them in the order below, which *is* the cascade: in that order they concatenate back to the old file section for section, so moving a rule between files moves it in the cascade too |
 | `web/css/base.css` | The `:root` tokens (palette, radii, fonts, timings), the resets, the top bar and its menus, and the quota pill. First, because every other file reads its variables |
@@ -852,13 +936,15 @@ Two rules worth knowing before you send a patch:
 | `web/css/viewers.css` | The right-click menu and the diff viewer's re-theming of `vendor/diff2html.css`, which is linked before every file here so no `!important` is needed |
 | `web/css/colours.css` | Project colours across the surfaces above, and Wispr Flow transforms. Late because it overrides them |
 | `web/css/preview.css` | The browser preview pane |
-| `web/css/search.css` | The Search transcripts panel. Last in the cascade and self-contained, reading only the shared tokens |
+| `web/css/orchestrator.css` | An orchestrator's page — overview, splitter, conversation column, worker drawer — and the one line it leaves above the composer elsewhere |
+| `web/css/search.css` | The Search transcripts panel. Self-contained, reading only the shared tokens |
 | `web/css/digest.css` | The while-you-were-away card (web/digest.js), from existing tokens only |
-| `web/css/pr-autopilot.css` | The Auto-fix chip and its panel (web/pr-autopilot.js), from existing tokens only. Right after pr-review.css, whose popover host it shares |
 | `web/css/templates.css` | The template rows in the Start-a-session dialog. Layout only, pending the dialog restyle |
+| `web/css/pr-review.css` | The nightly review's verdict chip and its findings, under a dashboard row or the conversation header |
+| `web/css/pr-autopilot.css` | The Auto-fix chip and its panel (web/pr-autopilot.js), from existing tokens only. Right after pr-review.css, whose popover host it shares |
 | `web/css/reviews.css` | The Reviews pane, the code-review findings dialog and Settings › Code reviews, from existing tokens only. After pr-review.css, whose finding rows it reuses |
 | `web/css/images.css` | The Images pane's grid and the image preview's occurrence stepper, from existing tokens only. After reviews.css |
-| `web/css/palette.css` | The command palette |
+| `web/css/palette.css` | The command palette. Last in the cascade |
 | `web/vendor/` | The libraries worth not writing — xterm; diff2html for the diff viewer; and `preact.js`, htm's standalone build (Preact 10 + hooks + htm in one ESM file) for components written without JSX; and `qrcode.js`, the QR encoder behind the pairing code. Checked-in prebuilt bundles, not a `node_modules` |
 | `app/main.js` | The Electron shell, and the rules for what a preview `<webview>` may load |
 | `app/preload.js` | The page's only doors into the shell: raise the window, the preview's two clipboard writes, the titlebar's colours, drag and frame setting, and agent control of the preview |
