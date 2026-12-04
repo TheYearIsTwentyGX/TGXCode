@@ -1,0 +1,1 @@
+These pages are written in [`docs/wiki/`](https://github.com/TheYearIsTwentyGX/TGXCode/tree/main/docs/wiki) and published from there, so an edit made here is replaced by the next publish. To change a page, open a pull request. For the exact rules, see the [manual](https://github.com/TheYearIsTwentyGX/TGXCode/blob/main/docs/manual.md).
