@@ -501,9 +501,27 @@ session running at `high` does take it back — the next message starts a proces
 without the flag. The transcript does not record effort, so a session you open
 with nothing running shows `inherit` until its process reports otherwise.
 
-**Steer now gets a message in front of the agent at once.** The hand-over above
-waits for a tool to *start* and is read when it *ends*, so while the model only
-writes, or through one ten-minute build, a correction waits with the rest. While a
+When a message cannot wait for the next step, Steer now (below) interrupts the turn
+and sends it first.
+
+Rows in the rail carry a `+N queued` badge, so a session you queued work for and
+walked away from says so from the outside.
+
+**One chip is one tab stop.** The obvious markup — a text button plus *Edit* plus
+*×* on every row — puts `Shift+Tab` out of the composer on the drop button of the
+last message, which is both surprising and the one control there you would least
+like to hit blind. So the row itself is the focusable thing, its buttons are out
+of the tab order, and everything they do has a key on the row: `Enter` to reword,
+`Esc` to drop, `Space` to read it in full. The two you want mid-turn — *I said
+that wrong* and *never mind* — are the unmodified keys. Dropping from the keyboard
+moves the focus to the row that took the dropped one's place, or to the composer
+if that was the last one, because focus falling to the body would leave the next
+`Esc` closing something else entirely.
+
+### Steer now gets a message in front of the agent at once
+
+The send queue hands a message over when a tool *starts*, and it is read when
+that tool *ends*, so while the model only writes, or through one ten-minute build, a correction waits with the rest. While a
 turn runs the composer offers **Steer now** beside *Queue* (`Ctrl+Shift+Enter`,
 rebindable under *Shortcuts*), and every chip offers it too. It ends the turn with
 the same soft interrupt Stop sends — the running tool is cancelled, the process
@@ -545,20 +563,6 @@ The cases that are not just "interrupt and send":
 - **A message Claude gives back is re-sent under a new id.** The CLI silently
   ignores a message whose id it has seen before, so a reclaimed message sent under
   its old one simply never ran. Found by the live check, not the stub.
-
-Rows in the rail carry a `+N queued` badge, so a session you queued work for and
-walked away from says so from the outside.
-
-**One chip is one tab stop.** The obvious markup — a text button plus *Edit* plus
-*×* on every row — puts `Shift+Tab` out of the composer on the drop button of the
-last message, which is both surprising and the one control there you would least
-like to hit blind. So the row itself is the focusable thing, its buttons are out
-of the tab order, and everything they do has a key on the row: `Enter` to reword,
-`Esc` to drop, `Space` to read it in full. The two you want mid-turn — *I said
-that wrong* and *never mind* — are the unmodified keys. Dropping from the keyboard
-moves the focus to the row that took the dropped one's place, or to the composer
-if that was the last one, because focus falling to the body would leave the next
-`Esc` closing something else entirely.
 
 ### And Send later holds one until an hour you choose
 

@@ -43,7 +43,9 @@ The app doesn't decide what to show based on which agent a session runs. Each se
 what it can do, and a control the agent can't use is hidden. Today a Codex session:
 
 - **can** do plans, questions, approvals, the send queue (a message sent mid-turn is steered
-  into the running turn), images, fork and *Edit and branch* from an earlier turn, the
+  into the running turn), Steer now (see
+  [Sending, queueing and steering](Sending-Queueing-and-Steering#steer-now) for the one
+  difference), images, fork and *Edit and branch* from an earlier turn, the
   session checklist, slash commands, schedules, orchestrator workers and the PR gate;
 - **can't** take part in messages between live sessions (`@`-mentioning a running session),
   and has no scratchpad;
