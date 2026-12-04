@@ -176,6 +176,41 @@ function heldIsSkipped(host, premise = async () => true) {
         ok('a reservation survives until its owner releases it');
     }
 
+    // --- two at once -------------------------------------------------------
+    // Two worktrees prepared together, or two project runs started together.
+    // The reservation used to be recorded only after the probe had answered, so
+    // both calls found the port unreserved and both were given it.
+    {
+        const slow = async (port) => {
+            await new Promise(r => setTimeout(r, 20));
+            return !taken.has(port);
+        };
+        const both = (opts) => Promise.all(
+            ['run-a', 'run-b'].map(who => ports.allocate({ ...range, probe: slow, ...opts }, who)));
+        const drop = ([a, b]) => { ports.release(a, 'run-a'); ports.release(b, 'run-b'); };
+
+        let got = await both();
+        assert.deepStrictEqual(got, [base, base + 1]);
+        drop(got);
+        got = await both({ prefer: [base + 3] });
+        assert.deepStrictEqual(got, [base + 3, base], 'a shared preference goes to one of them');
+        drop(got);
+        got = await both({ hi: base });
+        assert.deepStrictEqual(got, [base, null], 'and the last port to only one');
+        drop(got);
+        ok('two allocations made together get different ports');
+
+        // A port that was only being asked about is not left held.
+        taken.add(base);
+        assert.strictEqual(await allocated({ ...range, hi: base, probe: slow }), null);
+        taken.clear();
+        await assert.rejects(ports.allocate(
+            { ...range, probe: async () => { throw new Error('no ss'); } }, 'run-a'), /no ss/);
+        assert.strictEqual(await allocated({ ...range, hi: base }), base);
+        assert.deepStrictEqual(ports.reserved(), []);
+        ok('a probe that says no, or throws, leaves the port to the next caller');
+    }
+
     // --- the memory --------------------------------------------------------
     assert.strictEqual(ports.rememberedPort('nobody'), null);
     ports.remember('a b', base);

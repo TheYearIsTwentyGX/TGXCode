@@ -10,10 +10,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
-const net = require('net');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
+const { freePort } = require('./free-port');
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tgx-issues-')));
 process.on('exit', () => {
@@ -206,12 +206,6 @@ async function withGh() {
     }
     ok('no gh, or no login, hides the picker with a reason');
 }
-
-const freePort = () => new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.on('error', reject);
-    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
-});
 
 const call = (port, p, headers = {}) => new Promise((resolve, reject) => {
     http.get({ host: '127.0.0.1', port, path: p, headers }, (res) => {

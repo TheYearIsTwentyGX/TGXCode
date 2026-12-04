@@ -90,6 +90,38 @@ function runIn(cwd, command) {
     ports.releaseBlock(path.join(home, 'deny'));
     ok('a block containing a denylisted port is skipped');
 
+    // --- two at once -------------------------------------------------------------
+    {
+        const slow = async () => { await new Promise(r => setTimeout(r, 5)); return true; };
+        const range = { lo: 30000, hi: 30029, denylist: null, probe: slow };
+        const [x, y, z] = ['x', 'y', 'x'].map(n => path.join(home, `together-${n}`));
+        const [bx, by, bz] = await Promise.all([x, y, z].map(d => ports.allocateBlock(d, range)));
+        assert.deepStrictEqual([bx.base, by.base], [30000, 30010], 'two worktrees, two blocks');
+        assert.strictEqual(bz.base, bx.base, 'one worktree asked twice gets one block');
+        assert.strictEqual(ports.blockFor(x).base, bx.base);
+        ports.releaseBlock(x);
+        ports.releaseBlock(y);
+        ok('allocations made together never share a block');
+
+        // An allocate() over the same ports must not slip in mid-probe.
+        const [block, port] = await Promise.all([
+            ports.allocateBlock(x, range),
+            ports.allocate({ lo: 30000, hi: 30029, denylist: null, probe: slow,
+                avoid: [] }, 'run-a'),
+        ]);
+        assert.ok(port < block.base || port >= block.base + block.count,
+            `port ${port} is inside the block at ${block.base}`);
+        ports.release(port, 'run-a');
+        ports.releaseBlock(x);
+        ok('nor does a single port come out of a block being probed');
+
+        await assert.rejects(ports.allocateBlock(x,
+            { ...range, probe: async () => { throw new Error('no ss'); } }), /no ss/);
+        assert.strictEqual((await ports.allocateBlock(x, range)).base, 30000);
+        ports.releaseBlock(x);
+        ok('a failed allocation holds nothing and does not stall the next');
+    }
+
     // --- in use pushes it on, and two worktrees never share --------------------
     const holder = await listen(base + 3);
     const a = await ports.allocateBlock(wtA, { lo: base, hi: base + 29 });

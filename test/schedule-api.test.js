@@ -17,10 +17,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
-const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { freePort } = require('./free-port');
 
 const ROOT = path.join(__dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tgx-sched-api-'));
@@ -52,14 +52,6 @@ fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho "stub gh: offline" >&2\n
 
 let pass = 0;
 const ok = (name) => { pass++; console.log(`  ok  ${name}`); };
-
-function freePort() {
-    return new Promise((resolve, reject) => {
-        const s = net.createServer();
-        s.on('error', reject);
-        s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
-    });
-}
 
 let PORT = 0;
 let TOKEN = '';
