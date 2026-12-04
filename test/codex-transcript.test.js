@@ -144,7 +144,7 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
     // because a rollout is Codex's store and Codex deletes it.
     const caps = runtimes.capabilitiesOf('codex');
     assert.deepStrictEqual(caps, { fork: true, branchFromTurn: true, planMode: true, askUser: true,
-        peers: false, tasks: true, scratchpad: false, slashCommands: true, steer: true, images: true,
+        peers: false, tasks: true, scratchpad: false, slashCommands: true, steer: true, steerNow: true, images: true,
         allowForSession: false, send: true, delete: false, updateCheck: true });
     assert.ok(Object.isFrozen(caps));
     assert.ok(runtimes.readable('codex') && runtimes.known('codex'), 'read, and run');

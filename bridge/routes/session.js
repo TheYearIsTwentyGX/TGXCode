@@ -87,6 +87,16 @@ function init(deps) {
     spend = deps.spend || null;
 }
 
+/**
+ * What a Steer now came to, for the wire: `steered` is how (`interrupted`,
+ * `killed`, `denied`, `queued` or `sent`), `merged` whether it joined a steering
+ * message already waiting, and `held` why the queue cannot go yet (or null).
+ */
+function steeredOut(steered, status) {
+    return { steered: steered.how, merged: !!steered.merged,
+        held: status.queue.some(q => q.id === steered.entry.id) ? (status.held || null) : null };
+}
+
 /** A session's budget for the wire (bridge/budget.js), from spend-index's cache: no IO. */
 function budgetOf(sessionId) {
     if (!budgets) return null;
@@ -493,6 +503,15 @@ async function handle(req, res, url, pathname, seg, who) {
                 }
             }
 
+            // Steer now (Runner#steer): interrupt the running turn and make this
+            // the next one. It acts on the live conversation, so it means nothing
+            // alongside a copy — and a fork with it would interrupt the original
+            // for a message sent somewhere else.
+            const steer = body.steer === true;
+            if (steer && (body.fork || fromUuid)) {
+                return send(res, 400, { error: 'steer cannot be combined with fork or fromUuid' });
+            }
+
             const summary = index.summary(sessionId);
             if (!summary) return send(res, 404, { error: 'session not found' });
             if (readOnly(res, sessionId, 'send')) return;
@@ -555,7 +574,10 @@ async function handle(req, res, url, pathname, seg, who) {
                 fork: !!body.fork,
                 branch,
             });
-            const entry = r.send(text, files);
+            // Awaited when steering: the interrupt is a round trip, and what it
+            // came to (`steered`) is the answer.
+            const steered = steer ? await r.steer(text, files) : null;
+            const entry = steered ? steered.entry : r.send(text, files);
             // Which of the two happened matters to the caller: a message that is
             // still queued is safe on this side and will be handed back if the
             // process dies, so the UI only has to hold on to one that went out.
@@ -563,6 +585,7 @@ async function handle(req, res, url, pathname, seg, who) {
             return send(res, 200, {
                 ok: true, id: entry.id, cwd, fork: !!body.fork, status,
                 queued: status.queue.some(q => q.id === entry.id),
+                ...(steered && steeredOut(steered, status)),
             });
         }
 
@@ -944,6 +967,26 @@ async function handle(req, res, url, pathname, seg, who) {
                 if (!r) return send(res, 200, { ok: true, dropped: [] });
                 const dropped = await r.clearQueue();
                 return send(res, 200, { ok: true, dropped, status: r.status() });
+            }
+
+            // Steer now with a message that is already waiting: the chip's action.
+            // Open to a remote caller, as sending is; it changes no mode.
+            if (req.method === 'POST' && qid && seg[5] === 'steer') {
+                if (!r) return send(res, 404, { error: 'nothing is queued for this session' });
+                if (readOnly(res, sessionId, 'send')) return;
+                if (!r.queue.some(q => q.id === qid)) {
+                    return send(res, 404, { error: 'no waiting message with that id' });
+                }
+                const steered = await r.promote(qid);
+                // Handed to the running turn, and read before the CLI would give
+                // it back: there is nothing left to move.
+                if (!steered) return send(res, 409, { error: 'that message has already been sent' });
+                const status = r.status();
+                return send(res, 200, {
+                    ok: true, id: steered.entry.id, status,
+                    queued: status.queue.some(q => q.id === steered.entry.id),
+                    ...steeredOut(steered, status),
+                });
             }
 
             if (req.method === 'POST' && qid === 'reorder') {

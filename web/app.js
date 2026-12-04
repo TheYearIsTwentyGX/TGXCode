@@ -3880,6 +3880,11 @@ export function applyRunner(s) {
     // joins the queue rather than going anywhere, and that is worth admitting
     // before the click, not after.
     dom.btnSend.textContent = busy && !state.agent ? 'Queue' : 'Send';
+    // And the other thing a message can do while a turn runs: end it and go
+    // next. Idle there is nothing to interrupt, and Send already goes at once.
+    dom.btnSteer.hidden = !busy || Boolean(state.agent) || !can('steerNow');
+    dom.btnSteer.title = keys.hint(`Interrupt ${agentOf().name} and send this now, ahead of anything queued`,
+        'composer.steer');
     paintPinTitles(busy && !state.agent);
     applyQueue(s);
 
@@ -3943,6 +3948,7 @@ function paintLock() {
         // while deciding, and the fork carries whatever is in it.
         enableSend(false);
         dom.btnSend.textContent = 'Send';
+        dom.btnSteer.hidden = true;
         return;
     }
 
@@ -4251,6 +4257,7 @@ for (const log of [dom.log, dom.agentLog]) {
 }
 
 dom.btnSend.addEventListener('click', () => sendMessage());
+dom.btnSteer.addEventListener('click', () => sendMessage({ steer: true }));
 
 // Paste, drop and the paperclip are wired where the composers are built, beside
 // wireComposer — see web/composer/slash.js and wireSlash() below.
@@ -4474,6 +4481,14 @@ window.addEventListener('beforeunload', () => {
     if (state.current) saveDraft(state.current.sessionId, dom.input.value);
 });
 dom.input.addEventListener('keydown', (e) => {
+    // Steer now, before Enter's own reading of the key: its default chord is
+    // Ctrl+Shift+Enter, which enterSends would otherwise take as Ctrl+Enter.
+    // Idle it is a Send, so the chord is never a dead key.
+    if (!e.isComposing && keys.match(e) === 'composer.steer') {
+        e.preventDefault();
+        sendMessage({ steer: true });
+        return;
+    }
     if (!enterSends(e)) return;
     e.preventDefault();
     sendMessage();

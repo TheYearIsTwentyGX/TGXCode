@@ -377,6 +377,11 @@ function asyncQuestionsFrom(qs) {
     }));
 }
 
+// How long an interrupt waits for the id of a turn we have just started. The
+// reply to `turn/start` normally takes well under a second; this is the margin
+// for a slow one before the runner falls back to ending the process.
+const TURN_ID_WAIT_MS = 3000;
+
 class CodexAdapter {
     /**
      * @param {{rpc: Function, notify?: Function}} host  `notify(obj)` writes a line
@@ -392,6 +397,9 @@ class CodexAdapter {
         this.items = new Map();      // item id -> the item as it started, for a file-change card
         this.threadId = null;
         this.turnId = null;
+        // Interrupts waiting to learn the id of a turn we have asked for and not
+        // yet been told about. See interrupt().
+        this._turnWaiters = [];
         this.version = null;
         this.cwd = null;
         this.model = null;           // what the thread runs; plan mode has to name it
@@ -528,6 +536,8 @@ class CodexAdapter {
         if (mine) {
             this.own.delete(msg.id);
             if (mine.kind === 'start') {
+                // Either way an interrupt waiting on this turn's id has its answer.
+                setImmediate(() => this._turnKnown());
                 if (ok) {
                     if (result.turn && result.turn.id) this.turnId = result.turn.id;
                     // Which Codex turn this message started: a person's message in
@@ -649,6 +659,7 @@ class CodexAdapter {
 
             case 'turn/started':
                 if (p.turn && p.turn.id) this.turnId = p.turn.id;
+                if (this.turnId) this._turnKnown();
                 this.current = { plan: null, text: '', error: null };
                 return [{ type: 'thinking' }];
 
@@ -911,7 +922,20 @@ class CodexAdapter {
         return { id: ev.id, error: { code: -32601, message: `tgxcode does not handle ${ev.method}` } };
     }
 
-    async interrupt() {
+    async interrupt({ waitMs = TURN_ID_WAIT_MS } = {}) {
+        // A `turn/start` of ours not yet answered: the turn exists, or is about
+        // to, and only its id is missing. Stop or Steer now pressed a moment after
+        // a send lands here, and falling straight through to a kill for want of
+        // an id that is milliseconds away cost the process for nothing. So wait
+        // for the reply, briefly. A start that was refused ended its own turn
+        // (see _reply), and then there is nothing left to interrupt.
+        if (!this.turnId && this._startPending()) {
+            await new Promise((resolve) => {
+                const timer = setTimeout(resolve, waitMs);
+                this._turnWaiters.push(() => { clearTimeout(timer); resolve(); });
+            });
+            if (!this.turnId && !this._startPending()) return {};
+        }
         // Without a turn id there is nothing to name. Not a refusal — that would
         // turn interrupts off for every session in the pool — so the runner falls
         // back to ending the process, which a resume recovers from.
@@ -925,6 +949,15 @@ class CodexAdapter {
             }
             throw err;
         }
+    }
+
+    _startPending() {
+        for (const o of this.own.values()) if (o.kind === 'start') return true;
+        return false;
+    }
+
+    _turnKnown() {
+        for (const f of this._turnWaiters.splice(0)) f();
     }
 
     // Codex cannot take back a steered message.

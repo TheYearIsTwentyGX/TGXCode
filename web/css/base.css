@@ -383,7 +383,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
    transition: this is the most frequent motion in the app and it should be
    instant. Compact controls only — a full-width row shrinking by 3% reads as
    the row moving, not as being pressed. */
-:is(.btn, .btn-send, .bar-btn, .icon-btn, .mini, .perm-btn, .tb-btn, .lbtn, .seg-btn,
+:is(.btn, .btn-send, .btn-steer, .bar-btn, .icon-btn, .mini, .perm-btn, .tb-btn, .lbtn, .seg-btn,
     .more-btn, .dash-btn, .quota-pill, .db-status):active:not(:disabled):not(.bar-more-menu *) {
     scale: 0.97;
 }

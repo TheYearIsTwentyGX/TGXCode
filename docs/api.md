@@ -798,6 +798,7 @@ written today, as long as the client reads the flags.
 | `scratchpad` | the per-session scratch directory (`GET /api/sessions/:id/scratchpad`) |
 | `slashCommands` | the slash palette (`GET /api/slash-commands`) |
 | `steer` | a message sent while a turn runs is handed to that turn (`handed` on a queue entry) rather than waiting for it to end |
+| `steerNow` | **Steer now**: `steer: true` on `POST …/send` and `POST …/queue/:qid/steer` interrupt the running turn and send the message next, ahead of the queue (§*Steer now*). Distinct from `steer`, which is the hand-over at the next tool step |
 | `images` | images attached to a turn reach the model inline |
 | `allowForSession` | the "allow always" answer on a tool ask (`decision: "allow-always"`) |
 | `send` | **any message at all**: the composer, `POST …/send`, `…/later`, `…/wake`, `…/handoff`, `…/attachments`. False means the session can only be read — draw no composer, no Edit-and-resend, no queue, no mode or model picker |
@@ -806,7 +807,7 @@ written today, as long as the client reads the flags.
 
 - **Every flag is `true` for `"claude"`**, `send`, `delete` and `updateCheck` included. For
   **`"codex"`**: `fork`, `branchFromTurn`, `planMode`, `askUser`, `tasks`,
-  `slashCommands`, `steer`, `images` and `send` are `true` (`fork`, `branchFromTurn`,
+  `slashCommands`, `steer`, `steerNow`, `images` and `send` are `true` (`fork`, `branchFromTurn`,
   `tasks` and `slashCommands` since Phase 4 of the Codex work; before it they were
   `false`); `peers` and `scratchpad` are `false` because Codex has no equivalent;
   `allowForSession` is `false` because a Codex tool ask carries its own `decisions`
@@ -2726,6 +2727,10 @@ while the focus is in an `<input>`, `<textarea>`, `<select>` or editable element
 in the terminal, or on a widget that has already answered the key (a queued
 message moves itself with `Alt+Up`), because Alt and an arrow belong to the field
 there.
+`composer.steer` (`Ctrl+Shift+Enter`, Steer now) is local the other way: it acts
+only in the composer, which it steers with, and on a focused queue chip, which it
+promotes, and does nothing anywhere else. While it is bound to its default,
+Ctrl+Shift+Enter is not also a Ctrl+Enter send.
 
 `attention.next` (**`Alt+N`**, "Next needing you") opens the session that has waited
 longest for you: the first entry of `GET /api/attention`'s `asks`, then of its `unread`,
@@ -5206,14 +5211,15 @@ down from:
 |---|---|
 | `sessionId`, `model`, `permissionMode`, `cwd` | strings or null |
 | **`runtime`** | string — the CLI this session runs on: `"claude"` or `"codex"`. See §*`runtime` and `capabilities`* |
-| **`capabilities`** | **object** of booleans — `{fork, branchFromTurn, planMode, askUser, peers, tasks, scratchpad, slashCommands, steer, images, allowForSession, send, delete, updateCheck}`, all `true` for `"claude"`; a missing flag means true. Same object as on `GET /api/sessions/:id`; see §*`runtime` and `capabilities`* |
+| **`capabilities`** | **object** of booleans — `{fork, branchFromTurn, planMode, askUser, peers, tasks, scratchpad, slashCommands, steer, steerNow, images, allowForSession, send, delete, updateCheck}`, all `true` for `"claude"`; a missing flag means true. Same object as on `GET /api/sessions/:id`; see §*`runtime` and `capabilities`* |
 | **`agent`** | **object** `{name: string, product: string, resume: [string] \| null}` — what to call this CLI (`"Codex"`/`"Codex"`, `"Claude"`/`"Claude Code"`) and the argv that resumes one of its sessions, id appended; see §*`runtime` and `capabilities`* |
 | `effort` | string or null — the `--effort` the process was started with, `null` for none. **Only here**: the transcript does not record it, so no session summary carries it, and a session with no process has nothing to report |
 | `state` | `"stopped"`, `"starting"`, `"idle"`, `"busy"` or `"error"` |
 | `activity`, `verb`, `detail` | strings or null — see below |
 | `error`, `errorKind` | strings or null |
 | `queued` | number — how many messages are waiting, handed-over ones included |
-| **`queue[]`** | **array of objects** — `{id, text, at, attachments[], handed}`, the messages themselves, because the composer draws a chip per entry and needs the `id` to cancel or reorder it. `attachments` is metadata only; the base64 is read at flush time and never travels here. **`handed`** bool — see below |
+| **`queue[]`** | **array of objects** — `{id, text, at, attachments[], handed, steer}`, the messages themselves, because the composer draws a chip per entry and needs the `id` to cancel or reorder it. `attachments` is metadata only; the base64 is read at flush time and never travels here. **`handed`** bool — see below. **`steer`** bool — put at the front by Steer now: it goes out as the next turn once the interrupted one ends. At most one, and always `queue[0]` (§*Steer now*). Absent from a bridge older than Steer now; read absent as `false` |
+| **`held`** | **string or null** — why the queue cannot be sent even when nothing is running: `"budget"` (the session's budget is spent; raise or clear it), `"setup"` (a prepared worktree's setup step is still running) or `"move"` (an orchestrator is moving the session when this turn ends). `null` when nothing holds it, and always `null` with an empty queue. A client showing a queue should say this next to it, so a message that cannot go yet does not look like one that was lost. The brief pause the checkpoint gate takes before a turn is not reported. Not on the narrow `runner` of list rows |
 
 | **`pendingPermission`** | **object or null** — the whole ask, same shape as `permission-request` |
 | **`sudoAsk`** | **object or null** — a `sudo -A` waiting on a password, same shape as `sudo-ask` (§*Approving sudo*). Separate from `pendingPermission`, and both can be set at once |
@@ -5682,9 +5688,10 @@ unknown session. **Refused remotely** (`403 {error, remote: true}`).
 
 ### `POST /api/sessions/:id/send`
 
-`{text, attachments?, model?, effort?, permissionMode?, fork?, fromUuid?}` →
+`{text, attachments?, model?, effort?, permissionMode?, fork?, fromUuid?, steer?}` →
 `{ok, id, cwd, fork, status, queued}`, where `id` is the id of the message and
-`status` is a whole runner status object, not a word.
+`status` is a whole runner status object, not a word. With **`steer: true`** the answer
+also carries `steered`, `merged` and `held` — see §*Steer now* below.
 
 **Always send `permissionMode`.** An absent one normalises to `auto`, which means
 omitting it does not mean "leave it alone" — it means "set it to auto", and would
@@ -5776,6 +5783,62 @@ Codex refusing the cut (a turn still in progress, an id it does not know) is a
 `send-failed` with `kind: "branch-refused"`, as above. A session whose `fork` or
 `branchFromTurn` capability is false is refused `409 {error, capability: "fork" |
 "branchFromTurn", runtime}` before any of this.
+
+#### Steer now: `steer: true`
+
+**Interrupt the running turn and send this message next**, ahead of anything queued.
+What a plain send cannot do: a message sent mid-turn is handed to the CLI only when the
+next tool *starts* and read when that tool round *ends* (see *A queued message can land
+inside the running turn* under the `runner-status` fields), so during a long tool call or while the model only writes, it
+waits. A steer ends the turn the way `POST …/stop` does, with the soft interrupt — a
+running tool is cancelled, the process is kept — and then sends the message as the next
+turn. **Unlike Stop, the queue is not handed back**: everything else stays queued
+behind the steering message, in order. The interrupted turn is never sent again. Same
+validation as any send (the mode refusal, attachments, read-only); the capability is
+`steerNow`. The phone may steer exactly as it sends.
+
+The answer adds three fields:
+
+| Field | Type |
+|---|---|
+| **`steered`** | **string** — what happened: `"interrupted"` (the turn is ending; the message is `queue[0]` with `steer: true` until it goes out, then it leaves the queue like any turn), `"denied"` (a card was waiting on you, and the message answered it — below; it is not queued and is not sent as a turn), `"killed"` (the interrupt did not land, so the process was ended and a fresh one resumed the session with the queue, steering message first), `"sent"` (nothing was running; it went out at once, as Send would) or `"queued"` (nothing was running and the queue is held or the process is still starting; `held` says which) |
+| **`merged`** | **bool** — `true` when a steering message was already waiting at the front and this one was **appended to it** (a blank line between, attachments added). Two steers before the first is written are one turn, after one interrupt. `id` is then the waiting message's |
+| **`held`** | **string or null** — `status.held` when the steering message is still queued, else `null`. Say it: a steer that cannot go yet must not look like one that did nothing |
+
+What decides the outcome:
+
+- **A card waiting on you** (`pendingPermission`). On Claude, a tool, plan or question card
+  is **turned down with the message as the reason** — the CLI's own "no, do this
+  instead"; the model reads it at once, inside the same turn, and nothing is interrupted.
+  A tool card says `The user turned this down and said: <text>`, a question card `The user
+  did not answer and said instead: <text>`, and a plan card is just the text, as Revise
+  sends it. `permission-resolved` has `outcome: "steered"`. A message **with
+  attachments**, an elicitation card, or any Codex card is declined instead (Codex's
+  decline carries no words), and then the turn is interrupted as usual. A Codex plan or
+  question card that waits for the next turn (`followUp`) is superseded, as typing past
+  it is.
+- **Plan mode is left alone**: the steering turn runs in the mode the session is in.
+- **Holds still hold.** A spent budget, a worktree's setup step and an orchestrator's
+  pending move all keep the queue back, steering message included; the turn running, if
+  any, is still interrupted. A checkpointed session snapshots before the steering turn as
+  before any other.
+- **A worker steered by the user**: the steering message goes ahead of whatever its
+  orchestrator queued, which stays queued behind it. The orchestrator's inbox gets a
+  `note` saying what the user said, and a card it was about to answer is settled
+  `by: "user"`.
+- **Messages already handed to the CLI** (`handed: true`) are taken back by the interrupt
+  and keep their places behind the steering message; one the turn had already read is in
+  the transcript and is not sent again.
+- **Codex** is interrupted with `turn/interrupt` and the message sent with `turn/start`
+  (not `turn/steer`, which is read only after a running command finishes). A steer a
+  moment after a send waits up to three seconds for Codex to name the turn before
+  falling back.
+- **No prefix is added to the text.** Both CLIs already record the interruption in what
+  the model reads next.
+
+`steer: true` with `fork` or `fromUuid` is `400 {error: "steer cannot be combined with
+fork or fromUuid"}`, checked before the session is looked up. To steer with a message
+already in the queue, use `POST /api/sessions/:id/queue/:qid/steer`.
 
 ### `POST /api/drafts`
 
@@ -8019,7 +8082,9 @@ reconnects after a restart finds it on `runner.pendingPermission` as before.
 
 `outcome` values on `permission-resolved`: `allow`, `allow-always`, `deny`,
 `answered`, `dismissed`, `declined`, `plan-approved`, `plan-approved-note`, `plan-rejected`,
-`auto-denied`, `superseded`, `stopped`, `cancelled`, `abandoned`. `declined` is an
+`auto-denied`, `superseded`, `stopped`, `steered`, `cancelled`, `abandoned`. `steered` is a
+card answered by Steer now: for Claude, turned down with the user's message as the reason
+(the model reads it at once); otherwise declined before the turn was interrupted. `declined` is an
 elicitation the person said no to; an elicitation put away with `action: "cancel"` is
 `dismissed`, and one accepted is `answered`.
 
@@ -8631,7 +8696,8 @@ mode but `ask` only reads.
 | `POST /api/sessions/:id/stop` | `{hard?}` | `{ok, how, dropped[]}` — see below |
 | `POST /api/sessions/:id/restart` | `{force?}` | `{ok, restarted, status}` — replace the live process with a fresh `--resume`; see below |
 | `GET/DELETE /api/sessions/:id/queue[/:qid]` | | inspect, drop one, clear. Dropping one answers `{ok, removed, status}`, or `409` if the message has already been sent — including a `handed` one the running turn read first. Clearing answers `{ok, dropped[]}` with only what was actually dropped, so a handed message that lost that race stays out of the list |
-| `POST /api/sessions/:id/queue/reorder` | `{ids}` | |
+| `POST /api/sessions/:id/queue/reorder` | `{ids}` | A `handed` message and a `steer` one keep their places at the front, whatever `ids` says |
+| `POST /api/sessions/:id/queue/:qid/steer` | `{}` | **Steer now with a waiting message** (§*Steer now*): it moves to the front and the running turn is interrupted. Answers `{ok, id, status, queued, steered, merged, held}`, the same fields as a steer through `/send`. `404 {error}` with no live process or no waiting message with that id; `409 {error: "that message has already been sent"}` for a `handed` one the running turn read before the CLI would give it back. Read-only sessions (`send` false) are refused as `/send` is. Open to a remote caller, like sending |
 | `POST /api/sessions/:id/flags` | `{pinned?, archived?, test?, title?, removeWorktree?, snooze?, autoSettle?}` | `title` is a string to name the session or `null`/`""` to clear the name; it is trimmed, whitespace runs become one space, and it is cut to 200 characters. The name is the bridge's own and is never written to the transcript, so Claude Code's `/resume` does not see it. **`snooze`** is `{until: number|null}` (epoch ms in the future, or null for "until something happens") to snooze, or `null` to wake; `400` for a past, non-numeric or missing `until`, **`409`** for a session that is (or with this call's `archived` would be) archived, and nothing is written on either. **`autoSettle`** is `"never"` or `null`; anything else is `400`. Archiving by hand clears `snoozed` and `settled`; pinning keeps a snooze. Answers `{ok, sessionId, pinned, archived, test, title, titleSource, snoozed, settled, autoSettle, runsStopped}` — `archived` is what the row now shows, which for a Codex thread archived by Codex can be `true` with no `archived` flag set (§*Codex archived threads*) — **`title` is the name the session now shows**, not the flag: after a clear it is the transcript's or schedule's title again. The name is set when `titleSource` is `"user"`. **`removeWorktree: true`** (only with `archived: true`; `400` otherwise) is *Archive with worktree*: after archiving, the worktree the session is in is removed if the janitor judges it safe with **this session left out** of the live-session test — an idle process of its own is shut down first, a busy one refuses as `live-session` — after the project's approved cleanup command. The answer then carries **`worktree`** `{path: string\|null, removed: boolean, branch?, branchDeleted?, branchKept?, cleanup?: Step, code?: string, reasons?: string[], error?: string}`, the shape and codes of a `POST /api/worktrees/remove` result (`not-a-worktree` for a session in none). The archive stands whatever the removal answer. **Refused to remote callers** with `403 {error, remote: true}` before anything is archived, even for an unknown id |
 | `GET /api/sessions/:id/suggestions` | | `{sessionId, suggestions}` — the decisions alone. `GET /api/suggestions?session=` is the offers *and* the decisions |
 | `POST /api/sessions/:id/suggestions/:toolUseId` | `{status, startedId?, via?, note?, ifOpen?}` | `status` of `started`, `completed`, `dismissed`, or absent to undo. `completed` keeps the earlier `startedId`/`via` when none is sent. `note` is a string capped at 500 characters. `ifOpen: true` turns the write into a claim: it gets `409 {error, status, startedId}` when a decision is already recorded, and, for `status: "started"`, the start route's `409 {error, status, blocked: true, waitingOn, cycle}` when the task is `blocked`, unless `force: true` is sent too. A write without `ifOpen` is never refused for being blocked |

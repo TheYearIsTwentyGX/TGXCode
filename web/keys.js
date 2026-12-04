@@ -41,6 +41,7 @@ const FALLBACK = {
         { id: 'turn.next', group: 'Sessions', label: 'Next message you sent', default: 'Alt+PageDown' },
         { id: 'turn.prev', group: 'Sessions', label: 'Previous message you sent', default: 'Alt+PageUp' },
         { id: 'attention.next', group: 'Sessions', label: 'Next needing you', default: 'Alt+N' },
+        { id: 'composer.steer', group: 'Composer', label: 'Steer now (interrupt and send)', default: 'Ctrl+Shift+Enter' },
         { id: 'composer.snippets', group: 'Composer', label: 'Snippets', default: 'Ctrl+Slash' },
         { id: 'composer.permissionMode', group: 'Composer', label: 'Cycle permission mode', default: 'Ctrl+P' },
         { id: 'composer.permissionModePrev', group: 'Composer', label: 'Cycle permission mode backwards', default: 'Ctrl+Shift+P' },

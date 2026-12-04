@@ -23,6 +23,7 @@ import { openSessionSoon } from '../transcript/conversation.js';
 import { branchFor, cancelBranch } from './branch.js';
 import { enter } from '../motion.js';
 import { syncComposerFind } from './find.js';
+import { agentOf } from '../capabilities.js';
 
 // ── composer ─────────────────────────────────────────────────────────────
 
@@ -56,6 +57,7 @@ export const autoGrow = () => { grow(dom.input, 38, 220); syncComposerFind(); };
  */
 export function enableSend(on) {
     dom.btnSend.disabled = !on;
+    if (dom.btnSteer) dom.btnSteer.disabled = !on;
     dom.btnSnippets.disabled = !on;
     // Drawn by Preact, so turned off by a render that reads dom.btnSend rather
     // than by writing to its buttons.
@@ -132,7 +134,7 @@ export function clearPendingSend() {
 
 export async function sendMessage(opts = {}) {
     const { text: override = null, canned = false } = opts;
-    let { fork = false } = opts;
+    let { fork = false, steer = false } = opts;
     const text = override != null ? override : dom.input.value.trim();
     // Attachments only ride on a message that came out of the box. A canned send — a
     // snippet that sends itself, a follow-up card — must not walk off with a screenshot
@@ -149,6 +151,9 @@ export async function sendMessage(opts = {}) {
     const branch = canned ? null : branchFor(sessionId);
     if (branch && branch.first) return branchAsNewSession(text, files, opts);
     if (branch) fork = true;
+    // A branch is a copy, and there is nothing running in a copy to interrupt:
+    // the edited turn goes there as an ordinary send.
+    if (fork) steer = false;
 
     // The lock is a rule, not a disabled button. Greying out the buttons left
     // Enter — and every internal caller, a snippet included — going straight past it
@@ -187,6 +192,8 @@ export async function sendMessage(opts = {}) {
     // the await, and waiting for it is the delay this exists to remove. A fork is
     // left out because the copy gets its own transcript, and this log with it.
     const runner = state.runner;
+    // A steer while a turn runs is a chip until the interrupted turn ends and it
+    // goes out, so it is drawn there and not here; idle, it is a Send.
     const willQueue = Boolean(runner
         && (runner.state === 'busy' || runner.state === 'starting'));
     if (!fork && !willQueue) showPendingSend(sessionId, text, files, previews);
@@ -209,6 +216,8 @@ export async function sendMessage(opts = {}) {
             // The turn to branch from. The bridge works out where to cut from it,
             // and refuses it without `fork`.
             ...(branch ? { fromUuid: branch.uuid } : {}),
+            // Steer now: interrupt the running turn and make this the next one.
+            ...(steer ? { steer: true } : {}),
             model: dom.model.value || null,
             effort: dom.effort.value || null,
             permissionMode: dom.perm.value,
@@ -221,6 +230,7 @@ export async function sendMessage(opts = {}) {
         if (!r.queued && !canned) state.unsent.set(sessionId, text);
         sent = true;
         applyRunner(r.status);
+        if (r.steered) sayHowSteered(r);
         if (!r.queued) {
             state.pinned = true;
             scrollToEnd(false);
@@ -244,6 +254,20 @@ export async function sendMessage(opts = {}) {
         enableSend(Boolean(state.current));
     }
     return sent;
+}
+
+/**
+ * What a Steer now came to, when the chip alone would not say it. An interrupt
+ * needs no words — the turn ends and the steering chip goes out. A card answered
+ * with the message, or a process that had to be restarted, does.
+ */
+export function sayHowSteered(r) {
+    const who = agentOf().name;
+    if (r.steered === 'denied') {
+        toast(`${who} was waiting on you, so your message went in as the answer to that card.`, 'info');
+    } else if (r.steered === 'killed') {
+        toast(`${who} did not answer the interrupt, so its process was restarted. Your message goes first.`, 'warn');
+    }
 }
 
 /**

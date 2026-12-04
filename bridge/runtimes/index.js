@@ -72,6 +72,9 @@ const CLAUDE_CAPABILITIES = Object.freeze({
     // A message sent while a turn runs is handed to that turn, to be read at its
     // next step, rather than waiting for it to end (`handed` on a queue entry).
     steer: true,
+    // Steer now: the running turn is interrupted and a message goes next, ahead
+    // of the queue (`steer: true` on `POST …/send`, `POST …/queue/:qid/steer`).
+    steerNow: true,
     // Images attached to a turn are sent to the model inline.
     images: true,
     // "Allow always" on a tool ask: allowed for the rest of the session.
@@ -113,6 +116,8 @@ const CODEX_CAPABILITIES = Object.freeze({
     // Skills only. Codex removed custom prompts in March 2026.
     slashCommands: true,
     steer: true,
+    // `turn/interrupt` and then `turn/start` — see Runner#_steer.
+    steerNow: true,
     images: true,
     allowForSession: false,
     send: true,

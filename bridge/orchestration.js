@@ -1125,6 +1125,29 @@ function stopKeeping(r, why, opts = {}) {
 }
 
 /**
+ * The user steered a worker (Runner#_steer): what they said went to it ahead of
+ * anything queued, and may well change what it is doing. The orchestrator hears
+ * it as a note, so its picture of that worker stays true. A session that is not
+ * a worker is left alone.
+ */
+function noteSteer(sessionId, text) {
+    const o = store.orchestratorOf(sessionId);
+    if (!o || !text) return null;
+    // An orchestrator's own message promoted from the queue is its own words.
+    if (isOrchestratorMessage(text)) return null;
+    const w = store.worker(o.id, sessionId);
+    const said = text.length > 600 ? `${text.slice(0, 600)}…` : text;
+    return file(o.id, { workerId: sessionId, kind: 'note',
+        text: `The user steered ${w && w.title ? `"${w.title}"` : 'a worker'} directly, interrupting `
+            + `what it was doing to say:\n\n${said}\n\nAnything you had queued for it is still queued behind this.` });
+}
+
+/** Is a move waiting for this session's turn to end? For status()'s `held`. */
+function movePending(sessionId) {
+    return !!store.pendingMove(sessionId);
+}
+
+/**
  * A worker passed its budget (bridge/budget.js): its orchestrator hears it as a
  * note, so it does not wait on a report that is not coming. A session that is
  * not a worker is left alone.
@@ -1838,4 +1861,5 @@ module.exports = {
     fileTask, withdrawTask, list,
     report, noteAutoResume, resume, drainSpawns, moveTo, moveToCheckout, cancelMove, settleMove, usageFor, setSummary, answerDecision, onPrsChanged, checkUsage, checkWakes, rearmPause, armWake, forget, nudge, scheduleNudge, emit, defaultSettings,
     onPermissionRequest, onPermissionResolved, onTurnComplete, onStatus, stopKeeping, noteBudget,
+    noteSteer, movePending,
 };
