@@ -15,7 +15,9 @@
 // while it is answering. The kernel's own listen table is what closes that, and
 // it costs one `ss` sweep for a whole allocate() rather than one per port.
 //
-// The reservation is the second thing. Seconds pass between the bind test closing
+// The reservation is the second thing. (Asking whether a port is free takes an
+// await, so a port is also marked as spoken for while it is being asked about:
+// otherwise two calls made together both find it unreserved.) Seconds pass between the bind test closing
 // its socket and the child calling bind() — bash reads ~/.bashrc, nvm resolves,
 // npm starts — and two commands launched back to back would otherwise be handed
 // the same port. A reservation covers that gap; observe() turns it into a hold
@@ -60,6 +62,9 @@ const RESERVE_MS = 90_000;
 
 /** @type {Map<number, {owner: string, until: number}>} port -> who is holding it */
 const reservations = new Map();
+
+/** Ports some call in this process is asking "is it free?" about right now. */
+const probing = new Set();
 
 // ---------------------------------------------------------------------------
 // Is it free?
@@ -107,6 +112,25 @@ function reservedNow(port, now) {
     return true;
 }
 
+/**
+ * Run `decide` with `wanted` kept from every other allocation in this process.
+ * False, without running it, if any of them is reserved or being asked about.
+ *
+ * The check and the mark happen with no await between them, which is the whole
+ * point. `decide` has to record whatever it takes before it returns, so there is
+ * no gap after the mark comes off either.
+ */
+async function holding(wanted, decide) {
+    const now = Date.now();
+    if (wanted.some(p => probing.has(p) || reservedNow(p, now))) return false;
+    for (const p of wanted) probing.add(p);
+    try {
+        return await decide();
+    } finally {
+        for (const p of wanted) probing.delete(p);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Allocating
 // ---------------------------------------------------------------------------
@@ -151,12 +175,11 @@ async function allocate(
     const allowed = (port) => Number.isInteger(port) && port >= lo && port <= hi
         && !forbidden.has(port) && !(denylist && denylist.has(port));
 
-    const take = async (port) => {
-        if (reservedNow(port, Date.now())) return false;
+    const take = (port) => holding([port], async () => {
         if (!(await free(port))) return false;
         reservations.set(port, { owner, until: Date.now() + RESERVE_MS });
         return true;
-    };
+    });
 
     for (const port of prefer) {
         if (allowed(port) && await take(port)) return port;
@@ -424,38 +447,54 @@ function blockFor(dir) {
     return best;
 }
 
+/** The last block allocation asked for, settled or not. See allocateBlock(). */
+let blockQueue = Promise.resolve();
+
 /**
  * Give the worktree at `dir` a block, or return the one it has.
  *
- * `lo`/`hi`/`size` are for tests. A block is taken only when every port in it
- * is allowed, unclaimed — not in somebody's remembered port, not in another
- * block — and free by isFree() right now.
+ * `lo`/`hi`/`size` are for tests, and so is `probe`, as in allocate(). A block is
+ * taken only when every port in it is allowed, unclaimed — not in somebody's
+ * remembered port, not in another block — and free by isFree() right now.
+ *
+ * One at a time within this process. What a block is checked against is the
+ * memory, which is written only after the probing, so two worktrees prepared
+ * together would both read it without the other's block in it; and two calls for
+ * one directory would each give it a different one.
  *
  * @returns {Promise<{dir, base, count}|null>} null if the range is exhausted
  */
-async function allocateBlock(dir, { lo = BLOCK_RANGE[0], hi = BLOCK_RANGE[1], size = BLOCK_SIZE,
-    denylist = PORT_DENYLIST } = {}) {
+function allocateBlock(dir, opts) {
+    const next = blockQueue.then(() => pickBlock(dir, opts));
+    blockQueue = next.catch(() => {});
+    return next;
+}
+
+async function pickBlock(dir, { lo = BLOCK_RANGE[0], hi = BLOCK_RANGE[1], size = BLOCK_SIZE,
+    denylist = PORT_DENYLIST, probe = null } = {}) {
     const key = blockKeyOf(dir);
     const had = rememberedPort(key);
     if (had != null) return { dir: path.resolve(dir), base: had, count: BLOCK_SIZE };
 
+    const held = probe ? null : await heldPorts();
+    const free = probe || ((port) => isFree(port, held));
     const claimed = new Set(blockPorts());
     for (const [k, port] of claims()) if (!k.startsWith(BLOCK_KEY)) claimed.add(port);
-    const held = await heldPorts();
     const start = Math.ceil(lo / size) * size;
     for (let base = start; base + size - 1 <= hi; base += size) {
-        let ok = true;
-        for (let p = base; p < base + size && ok; p++) {
-            if (RESERVED.has(p) || (denylist && denylist.has(p)) || claimed.has(p)) ok = false;
+        const wanted = Array.from({ length: size }, (_, i) => base + i);
+        if (wanted.some(p => RESERVED.has(p) || (denylist && denylist.has(p)) || claimed.has(p))) {
+            continue;
         }
-        if (!ok) continue;
-        for (let p = base; p < base + size && ok; p++) {
-            if (reservedNow(p, Date.now()) || !(await isFree(p, held))) ok = false;
-        }
-        if (!ok) continue;
-        remember(key, base);
-        flushMemory();
-        return { dir: path.resolve(dir), base, count: size };
+        // Held as a whole, so an allocate() over an overlapping range cannot take
+        // one of these while the others are still being asked about.
+        const taken = await holding(wanted, async () => {
+            for (const p of wanted) if (!(await free(p))) return false;
+            remember(key, base);
+            flushMemory();
+            return true;
+        });
+        if (taken) return { dir: path.resolve(dir), base, count: size };
     }
     return null;
 }

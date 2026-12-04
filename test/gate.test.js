@@ -14,10 +14,10 @@
 
 const http = require('http');
 const fs = require('fs');
-const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { freePort } = require('./free-port');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.argv[2] || 45901);
@@ -82,22 +82,6 @@ function writeTranscript(projects, cwd) {
     const file = path.join(dir, `${SESSION}.jsonl`);
     fs.writeFileSync(file, lines.join('\n') + '\n');
     return file;
-}
-
-/** A port the kernel offers, other than the ones the real instances live on. */
-async function freePort() {
-    for (;;) {
-        const port = await new Promise((resolve, reject) => {
-            const s = net.createServer();
-            s.on('error', reject);
-            s.listen(0, '127.0.0.1', () => {
-                const { port } = s.address();
-                s.close(() => resolve(port));
-            });
-        });
-        // Under WSL's mirrored networking the ephemeral window includes them.
-        if (port !== 45888 && !(port >= 45899 && port <= 45918)) return port;
-    }
 }
 
 /**

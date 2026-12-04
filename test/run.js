@@ -11,12 +11,15 @@
 const { spawn, spawnSync } = require('child_process');
 const http = require('http');
 const path = require('path');
-const net = require('net');
+
+// Not bridge/ports.js: `listen(0)` needs no range and no reservation, and the
+// harness should not depend on the module the suite exercises.
+const { freePort } = require('./free-port');
 
 const ROOT = path.join(__dirname, '..');
 const UNIT = ['auth.test.js', 'temp.test.js', 'recent.test.js', 'pulls.test.js',
     'pr-store.test.js', 'pr-owners.test.js',
-    'taskboard.test.js', 'ports.test.js', 'spinner.test.js', 'changes.test.js',
+    'taskboard.test.js', 'ports.test.js', 'free-port.test.js', 'spinner.test.js', 'changes.test.js',
     'restart.test.js', 'handoff.test.js', 'drafts.test.js', 'later.test.js', 'wakes.test.js', 'pr-autopilot.test.js',
     'snippets.test.js', 'snippet-trigger.test.js', 'caret.test.js', 'diff-comments.test.js', 'composer-find.test.js', 'templates.test.js',
     'notifications.test.js', 'attempts.test.js', 'attempts-route.test.js',
@@ -63,25 +66,6 @@ const given = Number(process.argv[2]);
 if (given === 45888) {
     console.error('45888 is the everyday bridge. Pick another port.');
     process.exit(2);
-}
-
-/**
- * Deliberately not bridge/ports.js, though it looks like the same helper.
- *
- * `listen(0)` asks the kernel, which needs no range, no denylist and no
- * reservation — it is simply better for what this does. And the harness should
- * not depend on the module the suite exercises: a bug in ports.js that stopped
- * the tests from starting would look like a passing run.
- */
-function freePort() {
-    return new Promise((resolve, reject) => {
-        const s = net.createServer();
-        s.on('error', reject);
-        s.listen(0, '127.0.0.1', () => {
-            const { port } = s.address();
-            s.close(() => resolve(port));
-        });
-    });
 }
 
 function health(port) {

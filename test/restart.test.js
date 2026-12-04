@@ -17,10 +17,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const http = require('http');
-const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { freePort } = require('./free-port');
 
 let pass = 0;
 const ok = (name) => { pass++; console.log(`  ok  ${name}`); };
@@ -45,16 +45,6 @@ function git(...args) {
     assert.strictEqual(out.status, 0, `git ${args.join(' ')}: ${out.stderr}`);
     return out.stdout;
 }
-
-/** A port with nothing on it: the kernel picks one, we hand it straight back. */
-const freePort = () => new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.on('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-        const { port } = s.address();
-        s.close(() => resolve(port));
-    });
-});
 
 /** The health JSON of whatever is on `port`, or null if nothing is. */
 const health = (port) => new Promise((resolve) => {
@@ -137,8 +127,7 @@ http.createServer((q, s) => {
 let PORT = 0;
 
 (async () => {
-    PORT = await freePort();
-    assert.notStrictEqual(PORT, 45888, 'never the everyday bridge');
+    PORT = await freePort();      // never one of the real bridges' ports
 
     fs.mkdirSync(path.join(REPO, 'scripts'), { recursive: true });
     fs.mkdirSync(path.join(REPO, 'bridge'), { recursive: true });

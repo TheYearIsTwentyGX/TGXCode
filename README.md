@@ -762,7 +762,7 @@ Two rules worth knowing before you send a patch:
 | `scripts/win.js` | Helpers for reaching the Windows side from WSL |
 | `scripts/restart-bridge.sh` | `npm run restart` — restart the everyday bridge onto new code, and the nightly cron's entry point |
 | `scripts/land.sh` | `npm run land` — merge a worktree's PR, fast-forward the main checkout, restart the bridge if `bridge/` changed |
-| `scripts/screenshots/index.js` | `npm run screenshots` — an isolated demo bridge (temporary HOME and state, a free port, never 45888, no real `claude`), Playwright's Chromium, and the images written to `docs/screenshots/`. Scans what is on the page for anything private before it keeps a picture |
+| `scripts/screenshots/index.js` | `npm run screenshots` — an isolated demo bridge (temporary HOME and state, a free port, never 45888 or the development range, no real `claude`), Playwright's Chromium, and the images written to `docs/screenshots/`. Scans what is on the page for anything private before it keeps a picture |
 | `scripts/screenshots/seed.js` | The demo world: two invented projects as real git repositories with worktrees, the conversations that produced them, an orchestrator with workers, and the pull requests the bridge would have cached. Scans everything it wrote for names, hosts, addresses and secrets, and refuses to go on if one is there |
 | `scripts/screenshots/transcript.js` | Writes a Claude Code transcript for a conversation that never happened — and applies its edits to the real files, so the Changes drawer and the dashboard agree with it |
 | `scripts/screenshots/shots.js` | One entry per picture: how to drive the UI to the state worth showing. The page's paths are rewritten to the demo user's in the DOM before it is captured |

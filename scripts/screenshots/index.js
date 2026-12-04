@@ -42,6 +42,7 @@ const { spawn, execFileSync } = require('child_process');
 const { seed, forbidden } = require('./seed');
 const { shots } = require('./shots');
 const { encode } = require('./png');
+const { freePort } = require('../../test/free-port');
 
 const REPO = path.join(__dirname, '..', '..');
 const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'tgxcode', 'screenshots');
@@ -124,17 +125,6 @@ function setup() {
 // -- small helpers ---------------------------------------------------------
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-function freePort() {
-    return new Promise((resolve, reject) => {
-        const srv = net.createServer();
-        srv.once('error', reject);
-        srv.listen(0, '127.0.0.1', () => {
-            const { port } = srv.address();
-            srv.close(() => resolve(port));
-        });
-    });
-}
 
 /**
  * A free port in a range, tried in order. The demo app's must not be one the
@@ -282,7 +272,6 @@ async function main() {
             standing: { mode: 'extract' },
         }, null, 2));
         const port = await freePort();
-        if (port === 45888) throw new Error('Refusing to use the everyday port.');
         const env = {
             PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', TERM: 'xterm-256color',
             XDG_DATA_HOME: stateBase, XDG_CACHE_HOME: cacheBase, XDG_CONFIG_HOME: path.join(root, 'config'),
