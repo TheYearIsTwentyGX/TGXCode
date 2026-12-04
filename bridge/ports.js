@@ -124,6 +124,10 @@ function reservedNow(port, now) {
  * `skip` is for callers with a port they must never return whatever the socket
  * says — scripts/dev.js and the everyday instance's 45888.
  *
+ * `probe` is `port -> Promise<boolean>`, "is it free", in place of isFree(). It
+ * is for the tests of everything above, which would otherwise be asserting on
+ * which ports this machine happens to have in use while they run.
+ *
  * `denylist` defaults to the config one, which is the right answer for a dev
  * server: nothing declared in a project should come up on 3306 or on the port
  * this bridge is serving. A caller picking a port for something that is *not* a
@@ -134,20 +138,22 @@ function reservedNow(port, now) {
  * @returns {Promise<number|null>} null if the whole range is taken
  */
 async function allocate(
-    { lo, hi, skip = [], denylist = PORT_DENYLIST, prefer = [], avoid = null }, owner) {
+    { lo, hi, skip = [], denylist = PORT_DENYLIST, prefer = [], avoid = null, probe = null },
+    owner) {
     const forbidden = new Set(skip);
     const claimed = avoid instanceof Set ? avoid : new Set(avoid || []);
     // One sweep for the whole call. A port that comes up while we are scanning
     // is the reservation gap all over again, and nothing here can win that race
     // — the bind test is what catches it, and that is per-port.
-    const held = await heldPorts();
+    const held = probe ? null : await heldPorts();
+    const free = probe || ((port) => isFree(port, held));
 
     const allowed = (port) => Number.isInteger(port) && port >= lo && port <= hi
         && !forbidden.has(port) && !(denylist && denylist.has(port));
 
     const take = async (port) => {
         if (reservedNow(port, Date.now())) return false;
-        if (!(await isFree(port, held))) return false;
+        if (!(await free(port))) return false;
         reservations.set(port, { owner, until: Date.now() + RESERVE_MS });
         return true;
     };

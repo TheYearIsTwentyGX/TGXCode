@@ -35,38 +35,43 @@ const { RunPool } = require('../bridge/runs.js');
 let pass = 0;
 const ok = (name) => { pass++; console.log(`  ok  ${name}`); };
 
-// --- scratch ports ---------------------------------------------------------
+// --- sockets ---------------------------------------------------------------
+//
+// This machine is never quiet: other worktrees run bridges and tests, and under
+// WSL's mirrored networking the kernel draws every ephemeral port from a window
+// of only 4,096. So nothing below assumes that a port it has not bound itself is
+// free. The questions about real sockets ask only about a port this process is
+// holding, and retry where they also need a free one; the questions about how
+// allocate() *chooses* answer "is it free?" themselves, through `probe`.
 
-/** A port the kernel is willing to give out right now. */
-function ephemeral() {
-    return new Promise((resolve, reject) => {
-        const s = net.createServer();
-        s.on('error', reject);
-        s.listen(0, '127.0.0.1', () => {
-            const { port } = s.address();
-            s.close(() => resolve(port));
-        });
-    });
-}
+const ATTEMPTS = 50;
 
-/** A run of `n` consecutive ports with nothing on any of them. */
-async function scratchRange(n) {
-    for (let tries = 0; tries < 25; tries++) {
-        const base = await ephemeral();
-        const all = [];
-        for (let i = 0; i < n; i++) all.push(base + i);
-        const free = await Promise.all(all.map(p => ports.isFree(p)));
-        if (free.every(Boolean)) return base;
-    }
-    throw new Error('no run of free ports to test with');
-}
+/**
+ * A port at random from below the window the kernel hands out from.
+ *
+ * Not `listen(0)`: those ports are the contested ones. This file asks about a
+ * port *and its neighbour*, or about one nothing holds on either family, and
+ * inside a busy ephemeral window that setup failed dozens of times running.
+ * Neither listen(0) nor an outgoing connection draws from down here.
+ */
+const candidate = () => 10_000 + Math.floor(Math.random() * 10_000);
 
+/** Listen on `port`. Null if somebody has it already. */
 function hold(port, host) {
     return new Promise((resolve, reject) => {
-        const s = net.createServer(c => c.end());
-        s.on('error', reject);
+        const s = net.createServer(c => { c.on('error', () => {}); c.end(); });
+        s.on('error', e => (e.code === 'EADDRINUSE' ? resolve(null) : reject(e)));
         s.listen(port, host, () => resolve(() => new Promise(r => s.close(r))));
     });
+}
+
+/**
+ * Run `attempt` until it returns true. False means something else on the machine
+ * was in the way of the setup, never that an assertion failed — those throw.
+ */
+async function eventually(what, attempt) {
+    for (let i = 0; i < ATTEMPTS; i++) if (await attempt()) return;
+    throw new Error(`${what}: no usable port in ${ATTEMPTS} tries`);
 }
 
 /** Take a port and hand it straight back, so the next allocate() can have it. */
@@ -76,43 +81,61 @@ async function allocated(opts, owner = 'test') {
     return port;
 }
 
-(async () => {
-    const base = await scratchRange(5);
-    const range = { lo: base, hi: base + 4, denylist: null };
+/** A listener on `host`, and what isFree() and allocate() make of its port. */
+function heldIsSkipped(host, premise = async () => true) {
+    return eventually(`holding a port on ${host}`, async () => {
+        const port = candidate();
+        const drop = await hold(port, host);
+        if (!drop) return false;
+        try {
+            if (!await premise(port)) return false;
+            assert.strictEqual(await ports.isFree(port), false, `held on ${host}`);
+            assert.strictEqual(await allocated({ lo: port, hi: port, denylist: null }), null,
+                'never handed out');
+            const next = await allocated({ lo: port, hi: port + 1, denylist: null });
+            assert.notStrictEqual(next, port, 'never handed out');
+            return next === port + 1;       // null: somebody else has the neighbour
+        } finally {
+            await drop();
+        }
+    });
+}
 
+(async () => {
     // --- an occupied port is never handed out -------------------------------
-    {
-        const drop = await hold(base, '127.0.0.1');
-        assert.strictEqual(await ports.isFree(base), false, 'held on 127.0.0.1');
-        assert.strictEqual(await allocated(range), base + 1, 'skips the held one');
-        await drop();
-        ok('a port held on 127.0.0.1 is not free');
-    }
+    await heldIsSkipped('127.0.0.1');
+    ok('a port held on 127.0.0.1 is not free');
 
     // The regression test. Before the listen table was consulted this returned
     // the held port: bindable() on the wildcard succeeds and 127.0.0.1 answers
     // nothing, so both of the old tests said free.
-    {
-        const drop = await hold(base, '::1');
-        assert.strictEqual(await ports.bindable(base), true,
-            'binding the wildcard alongside a ::1 listener still succeeds — the premise');
-        assert.strictEqual(await ports.isFree(base), false, 'held on ::1');
-        assert.strictEqual(await allocated(range), base + 1, 'skips the ::1 holder');
-        await drop();
-        ok('a port held on ::1 alone is not free either');
-    }
+    //
+    // The premise is that binding the wildcard alongside a ::1 listener still
+    // succeeds. It can only be seen on a port nothing holds on IPv4.
+    await heldIsSkipped('::1', (port) => ports.bindable(port));
+    ok('a port held on ::1 alone is not free either');
+
+    await eventually('a free port', async () => {
+        const port = candidate();
+        return await allocated({ lo: port, hi: port, denylist: null }) === port;
+    });
+    ok('and a port nothing holds is handed out');
+
+    // --- choosing, with the machine taken out of it ------------------------
+    const base = 30000;
+    const taken = new Set();
+    const probe = async (port) => !taken.has(port);
+    const range = { lo: base, hi: base + 4, denylist: null, probe };
 
     // --- prefer ------------------------------------------------------------
     assert.strictEqual(await allocated({ ...range, prefer: [base + 3] }), base + 3);
     ok('a preferred port wins over the bottom of the range');
 
-    {
-        const drop = await hold(base + 3, '127.0.0.1');
-        assert.strictEqual(await allocated({ ...range, prefer: [base + 3] }), base,
-            'an occupied preference is skipped, not waited for');
-        await drop();
-        ok('a preferred port that is taken falls back to the range');
-    }
+    taken.add(base + 3);
+    assert.strictEqual(await allocated({ ...range, prefer: [base + 3] }), base,
+        'an occupied preference is skipped, not waited for');
+    taken.clear();
+    ok('a preferred port that is taken falls back to the range');
 
     assert.strictEqual(await allocated({ ...range, prefer: [base + 40] }), base,
         'outside [lo, hi]');
@@ -128,18 +151,15 @@ async function allocated(opts, owner = 'test') {
 
     // A claim on a port nothing is listening on must not stop a server starting.
     assert.strictEqual(
-        await allocated({ lo: base, hi: base + 1, denylist: null,
-            avoid: new Set([base, base + 1]) }),
+        await allocated({ ...range, hi: base + 1, avoid: new Set([base, base + 1]) }),
         base, 'the whole range claimed: take the first anyway');
     ok('a claimed port is a last resort, not a refusal');
 
     // --- nothing left ------------------------------------------------------
-    {
-        const drops = [await hold(base, '127.0.0.1'), await hold(base + 1, '127.0.0.1')];
-        assert.strictEqual(await allocated({ lo: base, hi: base + 1, denylist: null }), null);
-        for (const drop of drops) await drop();
-        ok('a range with nothing free returns null');
-    }
+    taken.add(base).add(base + 1);
+    assert.strictEqual(await allocated({ ...range, hi: base + 1 }), null);
+    taken.clear();
+    ok('a range with nothing free returns null');
 
     // --- the reservation ---------------------------------------------------
     {
