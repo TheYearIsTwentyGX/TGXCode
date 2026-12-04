@@ -501,6 +501,9 @@ session running at `high` does take it back — the next message starts a proces
 without the flag. The transcript does not record effort, so a session you open
 with nothing running shows `inherit` until its process reports otherwise.
 
+When a message cannot wait for the next step, Steer now (below) interrupts the turn
+and sends it first.
+
 Rows in the rail carry a `+N queued` badge, so a session you queued work for and
 walked away from says so from the outside.
 
@@ -514,6 +517,52 @@ that wrong* and *never mind* — are the unmodified keys. Dropping from the keyb
 moves the focus to the row that took the dropped one's place, or to the composer
 if that was the last one, because focus falling to the body would leave the next
 `Esc` closing something else entirely.
+
+### Steer now gets a message in front of the agent at once
+
+The send queue hands a message over when a tool *starts*, and it is read when
+that tool *ends*, so while the model only writes, or through one ten-minute build, a correction waits with the rest. While a
+turn runs the composer offers **Steer now** beside *Queue* (`Ctrl+Shift+Enter`,
+rebindable under *Shortcuts*), and every chip offers it too. It ends the turn with
+the same soft interrupt Stop sends — the running tool is cancelled, the process
+kept — and sends your message as the next turn (`Runner#steer` in
+`bridge/runner.js`). The difference from Stop and then Send is the queue: Stop
+hands it back to the box, Steer now leaves it queued behind your message, in order.
+The interrupted turn is not sent again, and nothing is put in front of your words —
+both CLIs already tell the model it was interrupted. A steering chip has a purple
+rule and ↯, and the line above the chips says *Interrupting Claude to send this
+next…* until it goes. When it is idle there is nothing to interrupt, and Steer now
+is Send.
+
+The cases that are not just "interrupt and send":
+
+- **A card waiting on you.** Claude is blocked on the answer, so the message *is*
+  the answer: the card is turned down with your words as the reason, which is the
+  CLI's own "no, do this instead", and the model reads them inside the same turn
+  with nothing cancelled. A plan card is revised with them, exactly as *Revise*
+  does. With files attached, on an elicitation, or on Codex, whose decline carries
+  no words, the card is declined and the turn interrupted as usual.
+- **Twice in quick succession.** A second steer before the first has gone out joins
+  it: one interrupt, one turn, your two messages in the order you typed them.
+- **Held.** A spent budget, a worktree's setup step and a pending move keep the
+  queue back whether it steers or not, and the chip line says which, at once — a
+  Steer now that seems to do nothing is the one outcome this must not have.
+- **A worker.** Your message goes ahead of whatever its orchestrator had queued,
+  which stays queued behind it, and the orchestrator gets a note saying what you
+  told it.
+- **An interrupt that does not land.** A process too busy to read its control
+  channel is killed, as Stop would on its second press, and a fresh one resumes
+  the session with your message first and the queue behind it. A newline is
+  written first if the kill tore the transcript's last line, so the next process
+  does not glue your message onto it.
+- **Codex** is interrupted (`turn/interrupt`) and sent a new turn, rather than
+  steered with `turn/steer`, which Codex reads only after a running command ends.
+  A message Codex had already taken into the running turn stays there — it is in
+  what the steering turn reads, but gets no turn of its own — because Codex cannot
+  give an accepted steer back.
+- **A message Claude gives back is re-sent under a new id.** The CLI silently
+  ignores a message whose id it has seen before, so a reclaimed message sent under
+  its old one simply never ran. Found by the live check, not the stub.
 
 ### And Send later holds one until an hour you choose
 

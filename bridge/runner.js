@@ -186,6 +186,34 @@ const CONTROL_TIMEOUT_MS = 8_000;
 const MAX_AUTO_DENIES = 2;
 
 /**
+ * A message the CLI gave back — cancelled from its queue by an interrupt or by
+ * `cancel_async_message`, or lost with the process — made ours again, and given
+ * a **new uuid**. The CLI remembers the uuids it has been handed and silently
+ * ignores a line that repeats one: measured on 2.1.333, a reclaimed message
+ * re-sent under its old uuid got no `queued`, no `started` and no turn, and sat
+ * in flight for good. The uuid is only ever the key between us and one CLI's
+ * queue, so a fresh one costs nothing.
+ */
+function unhand(entry) {
+    entry.handed = false;
+    entry.uuid = randomUUID();
+}
+
+/**
+ * What a card turned down by Steer now tells the model, which reads it at once
+ * in place of the tool's result. A plan's is the text alone, as Revise sends it;
+ * the others say who said it, since a bare sentence in a tool result could be
+ * anybody's.
+ */
+function steerDenial(ask, text) {
+    const said = String(text || '').trim();
+    if (!said) return null;
+    if (ask.kind === 'plan') return said;
+    if (ask.kind === 'question') return `The user did not answer and said instead: ${said}`;
+    return `The user turned this down and said: ${said}`;
+}
+
+/**
  * Why an ask was denied for want of anybody to answer it. One string for the
  * denial on the spot and the one at the end of a hold, so a client cannot tell
  * them apart by text — they mean the same thing.
@@ -355,6 +383,19 @@ class Runner extends EventEmitter {
          * on the next process it starts.
          */
         this.roleOf = opts.roleOf || (() => null);
+        /**
+         * Why this session's queue is held when nothing is running — `budget`,
+         * `setup` or `move` — or null. Reported, never consulted: `holdQueue` is
+         * the gate, and asking it has side effects (the checkpoint gate starts a
+         * snapshot), so status() asks this instead.
+         */
+        this.heldWhy = opts.heldWhy || (() => null);
+        // The interrupt a Steer now sent and is waiting on, so a second steer
+        // joins it rather than sending another. See _steer.
+        this._steering = null;
+        // A steer's interrupt did not land and the process is being killed: the
+        // close handler restarts it with the queue rather than handing it back.
+        this._restartAfterStop = false;
         /** @type {null | {id:string, tool:string, input:object, askedAt:number}} */
         this.pendingPermission = null;
         this._ctlSeq = 0;
@@ -609,7 +650,10 @@ class Runner extends EventEmitter {
             // Whatever was handed over and never started went down with the
             // process's own queue. It is ours again — waiting, and unsent as far
             // as anything after this is concerned, including the next process.
-            for (const q of this.queue) q.handed = false;
+            for (const q of this.queue) {
+                if (q.handed) unhand(q);
+                delete q.reclaim;
+            }
             this._lifecycle = false;
             this._handshaking = false;
             if (this._fatal) {
@@ -624,6 +668,27 @@ class Runner extends EventEmitter {
                 this.lastError = fatal.message;
                 this._handBack(fatal.kind, fatal.message, flight);
                 this._setState('error', null);
+            } else if (this._stopping && this._restartAfterStop) {
+                // A steer whose interrupt did not land, so the process was killed
+                // (`_halt({keepQueue})`). Unlike a Stop, the queue is still wanted:
+                // the steering message at its front and the rest behind it, in
+                // order. `flight` — the turn that was killed — is not among it and
+                // is not re-sent; it is in the transcript already. A fresh process
+                // resumes the session and its first turn is the steering message.
+                this._stopping = false;
+                this._restartAfterStop = false;
+                this._setState('stopped', null);
+                this.emit('exit', code);
+                if (this.queue.length) {
+                    // Killed with SIGKILL, it may have been mid-way through a
+                    // transcript line. The next process appends to the same file,
+                    // and its first line would be glued to the torn one and lost
+                    // with it — the steering message, as it happens. A newline
+                    // first leaves the torn line alone, unreadable on its own.
+                    try { if (this.adapter.sealTranscript) this.adapter.sealTranscript(this.sessionId); } catch { /* best effort */ }
+                    this.start();
+                }
+                return;
             } else if (this._stopping) {
                 this._stopping = false;
                 // Stopping means stopping. `flight` is the turn the user asked to
@@ -817,9 +882,13 @@ class Runner extends EventEmitter {
         // A review is a turn of its own and cannot join a running one, so it waits
         // for idle — and so does everything behind it, or the hand-over would put
         // later messages ahead of it.
+        //
+        // A steering message waits too, and so does everything behind it: it is
+        // going out as the next turn of its own (`_steer`), and handing it to the
+        // turn it is interrupting would have it read by a turn that is ending.
         const waiting = [];
         for (const q of this.queue) {
-            if (q.review) break;
+            if (q.review || q.steer) break;
             if (!q.handed) waiting.push(q);
         }
         if (!waiting.length) return;
@@ -862,6 +931,14 @@ class Runner extends EventEmitter {
             // `result` that went by first. Either way it is working.
             if (this.state !== 'busy') this._work();
             this._queueChanged();
+        } else if (ev.state === 'cancelled' && this.queue[i].reclaim) {
+            // Swept by the interrupt a steer sent (`cancel_queued`), not taken
+            // back by anybody: it is still wanted, ours again, and keeps its
+            // place behind the steering message. See _steer.
+            unhand(this.queue[i]);
+            delete this.queue[i].reclaim;
+            this._queueChanged();
+            this._settleIfDone();
         } else if (ev.state === 'cancelled' || ev.state === 'discarded') {
             this.queue.splice(i, 1);
             this._queueChanged();
@@ -938,6 +1015,132 @@ class Runner extends EventEmitter {
     }
 
     /**
+     * Steer now: get a message in front of the agent at once.
+     *
+     * What `send` cannot do. A message sent mid-turn waits for the next tool to
+     * *start* before it is handed over, and is read only when that tool round
+     * *ends* — so while the model is writing, or through one ten-minute build,
+     * it waits. This ends the running turn the way Stop does, with the soft
+     * interrupt (the running tool is cancelled, the process is kept), and makes
+     * the message the very next turn. Unlike Stop the queue is not handed back:
+     * everything else stays queued behind it, in order.
+     *
+     * Nothing new decides "next". The message goes to the front of `queue`
+     * flagged `steer`, the interrupted turn's `turn-end` empties `inFlight` as
+     * any turn's does — so the interrupted turn is never sent again — and the
+     * flush that follows writes the front of the queue. What this adds is the
+     * order, the interrupt, and these:
+     *
+     *   - **A card waiting on the user is answered, not interrupted.** The CLI
+     *     is blocked on us, and a deny's message is its own "no, do this
+     *     instead": read at once, inside the same turn, nothing cancelled. A
+     *     runtime whose deny carries no words (Codex), an elicitation, or a
+     *     message with files declines the card and interrupts as below.
+     *   - **Messages already handed to the CLI are reclaimed.** Claude's
+     *     interrupt sweeps its own queue (`cancel_queued`); those are marked
+     *     `reclaim` first, and _onLifecycle puts them back in place.
+     *   - **A second steer before the first is written joins it**: one
+     *     interrupt, one turn, the texts in the order typed. After the first has
+     *     gone out, a steer interrupts that turn like any other.
+     *   - **Holds still hold.** A budget, a worktree's setup step, a move or the
+     *     checkpoint gate decides when the front of the queue goes, steering or
+     *     not; `held` in status() says which.
+     *   - **An interrupt that does not land falls through to a kill**, as Stop's
+     *     does — a steer that waits behind a process that is not listening is not
+     *     steering — and the process is restarted with the queue. See the close
+     *     handler.
+     *   - **Idle, it is Send**, at the front of the queue.
+     *
+     * No prefix is put on the text: both CLIs already record the interruption in
+     * what the model reads next, and a prefix would show in the user's own bubble.
+     *
+     * @returns {Promise<{entry:object, how:'interrupted'|'killed'|'denied'|'queued'|'sent', merged:boolean}>}
+     */
+    steer(text, attachments = []) {
+        const entry = { id: `q${++queueSeq}`, uuid: randomUUID(), text, at: Date.now(), attachments };
+        return this._steer(entry);
+    }
+
+    /**
+     * Steer now with a message already waiting: the chip's action. Null when it
+     * is no longer ours to move — gone, or handed over and read before the CLI
+     * would give it back.
+     */
+    async promote(id) {
+        const entry = this.queue.find(q => q.id === id);
+        if (!entry) return null;
+        if (entry.handed && !entry.reclaim) {
+            // In the CLI's queue: it has to come back before it can go first.
+            if (!(await this._withdraw(entry))) return null;
+            unhand(entry);
+        }
+        const i = this.queue.indexOf(entry);
+        if (i >= 0) this.queue.splice(i, 1);
+        if (entry.handed) unhand(entry);
+        delete entry.reclaim;
+        return this._steer(entry);
+    }
+
+    async _steer(entry) {
+        this.lastUsedAt = Date.now();
+        const ask = this.pendingPermission;
+        if (ask && ask.followUp) {
+            // A card the next turn answers (Codex's plan and question): this is
+            // that turn, exactly as typing past it with Send is.
+            this._markAnswered(ask.id);
+            this._clearPermission('superseded');
+        } else if (ask) {
+            const files = entry.attachments || [];
+            const words = this.adapter.denyCarriesMessage && !files.length && ask.kind !== 'elicitation'
+                ? steerDenial(ask, entry.text) : null;
+            this._respondPermission(ask, {
+                behavior: 'deny',
+                message: words || 'The user interrupted to send you a new message.',
+                ...(ask.kind === 'elicitation' && { elicitation: { action: 'decline' } }),
+            });
+            this._clearPermission('steered');
+            if (words) {
+                this._queueChanged();
+                this.emit('steered', { text: entry.text, how: 'denied' });
+                return { entry, how: 'denied', merged: false };
+            }
+        }
+
+        const { placed, merged } = this._placeSteer(entry);
+        let how = null;
+        if (!this.proc) {
+            this.start();
+        } else if (this.state === 'busy') {
+            for (const q of this.queue) if (q.handed) q.reclaim = true;
+            this._queueChanged();
+            if (!this._steering) {
+                this._steering = this._halt({ keepQueue: true })
+                    .finally(() => { this._steering = null; });
+            }
+            how = (await this._steering) === 'hard' ? 'killed' : 'interrupted';
+        } else {
+            this._flushQueue();
+        }
+        if (!how) how = this.queue.includes(placed) ? 'queued' : 'sent';
+        this._queueChanged();
+        this.emit('steered', { text: entry.text, how });
+        return { entry: placed, how, merged };
+    }
+
+    /** Put a steering message at the front, or into the one already there. */
+    _placeSteer(entry) {
+        const lead = this.queue[0];
+        if (lead && lead.steer && !lead.handed) {
+            lead.text = [lead.text, entry.text].filter(Boolean).join('\n\n');
+            lead.attachments = (lead.attachments || []).concat(entry.attachments || []);
+            return { placed: lead, merged: true };
+        }
+        entry.steer = true;
+        this.queue.unshift(entry);
+        return { placed: entry, merged: false };
+    }
+
+    /**
      * Ask the CLI to give back a message handed over mid-turn. True only when it
      * says it did; a build or a moment that cannot answer counts as "too late",
      * which leaves the chip up rather than pretending.
@@ -958,9 +1161,11 @@ class Runner extends EventEmitter {
      */
     reorder(ids) {
         // Handed-over messages are in the CLI's queue in the order they were
-        // written, so they keep their place at the front whatever the drag said.
-        const byId = new Map(this.queue.filter(q => !q.handed).map(q => [q.id, q]));
-        const next = this.queue.filter(q => q.handed);
+        // written, so they keep their place at the front whatever the drag said —
+        // behind a steering message, which is going next whatever it said too.
+        const fixed = (q) => q.handed || q.steer;
+        const byId = new Map(this.queue.filter(q => !fixed(q)).map(q => [q.id, q]));
+        const next = this.queue.filter(fixed);
         for (const id of ids) {
             const entry = byId.get(id);
             if (entry && !next.includes(entry)) next.push(entry);
@@ -991,7 +1196,8 @@ class Runner extends EventEmitter {
     _saveNote() {
         if (!this.proc || !this.proc.hosted) return;
         const entry = (q) => ({ uuid: q.uuid, text: q.text, at: q.at,
-            attachments: q.attachments || [], ...(q.handed && { handed: true }) });
+            attachments: q.attachments || [], ...(q.handed && { handed: true }),
+            ...(q.steer && { steer: true }), ...(q.reclaim && { reclaim: true }) });
         this.proc.note({
             v: 1,
             sessionId: this.sessionId,
@@ -1095,14 +1301,33 @@ class Runner extends EventEmitter {
             this._clearPermission('stopped');
         }
 
+        // Stopping means stopping: the queue goes whichever way the turn ends,
+        // and back to the caller as `dropped`.
+        this.queue.length = 0;
+        // And a steer's kill still on its way down does not get to bring the
+        // process back: there is nothing left for it to send.
+        this._restartAfterStop = false;
+        const how = await this._halt({ hard });
+        return { ok: true, how, dropped };
+    }
+
+    /**
+     * End the running turn: the soft interrupt, falling through to the signal
+     * path when it does not land. Shared by `stop()` and `_steer()`, which differ
+     * only in what becomes of the queue — Stop has emptied it before calling, and
+     * a steer keeps it (`keepQueue`), so a kill is followed by a fresh process
+     * that sends it, steering message first. See the close handler.
+     *
+     * @returns {Promise<'soft'|'hard'>}
+     */
+    async _halt({ hard = false, keepQueue = false } = {}) {
         if (!hard && this.caps.interrupt && !this._interruptTimedOut) {
-            this.queue.length = 0;
             try {
                 await this.adapter.interrupt();
                 // Leave the state alone: the CLI answers an interrupt with a
                 // `result` like any other turn ending, and that is what should
                 // move us back to idle.
-                return { ok: true, how: 'soft', dropped };
+                return 'soft';
             } catch (err) {
                 // Fall through to the signal path either way — this must never
                 // become a way to fail to stop something.
@@ -1128,16 +1353,16 @@ class Runner extends EventEmitter {
         // Awaiting the interrupt gave the process time to exit on its own — a
         // failed interrupt and a dead process look the same from here. There is
         // nothing left to signal.
-        if (!this.proc) return { ok: true, how: 'soft', dropped };
+        if (!this.proc) return 'soft';
 
         this._stopping = true;
-        this.queue.length = 0;
+        if (keepQueue) this._restartAfterStop = true;
         try { this.proc.stdin.end(); } catch { /* already closed */ }
         const proc = this.proc;
         // Give it a moment to exit gracefully, then insist.
         setTimeout(() => { try { proc.kill('SIGKILL'); } catch { /* gone */ } }, 1500).unref();
         try { proc.kill('SIGTERM'); } catch { /* gone */ }
-        return { ok: true, how: 'hard', dropped };
+        return 'hard';
     }
 
     // -- control channel ---------------------------------------------------
@@ -1775,7 +2000,8 @@ class Runner extends EventEmitter {
         // process by it, and it is what the lifecycle frames below are matched on.
         const entry = (q) => ({ id: `q${++queueSeq}`, uuid: q.uuid || randomUUID(),
             text: q.text, at: q.at, attachments: q.attachments || [],
-            ...(q.handed && { handed: true }) });
+            ...(q.handed && { handed: true }),
+            ...(q.steer && { steer: true }), ...(q.reclaim && { reclaim: true }) });
         this.queue = (note.queue || []).map(entry);
         this.inFlight = (note.inFlight || []).map(entry);
         this._lifecycle = !!note.lifecycle;
@@ -1831,7 +2057,10 @@ class Runner extends EventEmitter {
                         const i = this.queue.findIndex(q => q.handed && q.uuid === ev.uuid);
                         if (i < 0) break;
                         if (ev.state === 'started') this.inFlight.push(this.queue.splice(i, 1)[0]);
-                        else if (ev.state === 'cancelled' || ev.state === 'discarded') this.queue.splice(i, 1);
+                        else if (ev.state === 'cancelled' && this.queue[i].reclaim) {
+                            unhand(this.queue[i]);
+                            delete this.queue[i].reclaim;
+                        } else if (ev.state === 'cancelled' || ev.state === 'discarded') this.queue.splice(i, 1);
                         else if (ev.state === 'returned') this.queue[i].handed = false;
                         break;
                     }
@@ -2430,10 +2659,17 @@ class Runner extends EventEmitter {
             // never travels on a status event.
             // `handed` marks one given to the running turn to be read at its next
             // step: still cancellable, no longer reorderable. See _handOver.
+            // `steer` marks the message a Steer now put at the front: it goes out
+            // as the next turn once the interrupted one has ended. See _steer.
             queue: this.queue.map(q => ({
                 id: q.id, text: q.text, at: q.at, attachments: q.attachments || [],
-                handed: !!q.handed,
+                handed: !!q.handed, steer: !!q.steer,
             })),
+            // What is keeping the queue from being sent when nothing is running —
+            // `budget`, `setup` (a prepared worktree's setup step) or `move` — or
+            // null. The pool's `heldWhy`; a steering chip says it at once, so a
+            // Steer now that cannot go yet never looks like one that did nothing.
+            held: this.queue.length ? (this.heldWhy() || null) : null,
             // A window opening onto a session that is already blocked on an ask
             // has to be able to draw the card without having seen the event.
             pendingPermission: this.pendingPermission ? publicAsk(this.pendingPermission) : null,
@@ -2665,6 +2901,9 @@ class RunnerPool extends EventEmitter {
         // And whether a session's queue waits for a move at the end of its turn
         // — `(sessionId, runner) => boolean`. See Runner#_flushQueue.
         this.holdFor = () => false;
+        // And why, in a word, for status() — `(sessionId) => 'budget' | 'setup'
+        // | 'move' | null`. Replaced by the server. See Runner#heldWhy.
+        this.heldWhy = () => null;
         // A model and effort a session must run with whatever a send asks for —
         // `(sessionId) => {model, effort} | null`, either field null for "no
         // say". An orchestrator's own model setting (bridge/orchestration.js):
@@ -2800,6 +3039,7 @@ class RunnerPool extends EventEmitter {
         r.askHoldMs = (kind) => this.askHoldMs(r.sessionId, kind);
         r.roleOf = (id) => this.roleOf(id);
         r.holdQueue = () => this.holdFor(r.sessionId, r);
+        r.heldWhy = () => this.heldWhy(r.sessionId);
         r.on('status', (s) => this.emit('status', s));
         r.on('notice', (n) => this.emit('notice', { sessionId: r.sessionId, ...n }));
         // Quota is account-wide, so this one deliberately does not carry a
@@ -2813,6 +3053,7 @@ class RunnerPool extends EventEmitter {
         r.on('turn-id', (t) => this.emit('turn-id', { sessionId: r.sessionId, ...t }));
         r.on('failed', (f) => this.emit('failed', { sessionId: r.sessionId, ...f }));
         r.on('agent-done', (a) => this.emit('agent-done', a));
+        r.on('steered', (st) => this.emit('steered', { sessionId: r.sessionId, ...st }));
         r.on('stalled', (p) => this.emit('stalled', p));
         // The only route by which the app learns what slash commands a directory
         // has. It arrives once per process start and is worth keeping: a session

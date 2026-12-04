@@ -43,9 +43,10 @@ import { del, get, post } from '../api.js';
 import { dom, toast } from '../dom.js';
 import { clip } from '../format.js';
 import { state } from '../state.js';
-import { agentOf } from '../capabilities.js';
+import { agentOf, can } from '../capabilities.js';
 import { applyRunner, restoreToComposer } from '../app.js';
-import { sendMessage } from './send.js';
+import { sayHowSteered, sendMessage } from './send.js';
+import * as keys from '../keys.js';
 import { flip, grow, morph } from '../motion.js';
 
 // ── send queue ───────────────────────────────────────────────────────────
@@ -92,10 +93,20 @@ export function renderQueue(s) {
         drawQueue();
         return;
     }
+    // A steering message leads, and the line says what is happening to it — or,
+    // when nothing can go yet, why. A Steer now that looks like it did nothing is
+    // the one outcome this must never show.
+    const steering = q[0] && q[0].steer;
+    const held = s && s.held;
     // Once anything is handed over, the honest thing to say is when it will be
     // read, which is sooner than "when this turn finishes".
     const handed = q.some(x => x.handed);
-    dom.queueCount.textContent = handed
+    dom.queueCount.textContent = steering
+        ? (held ? `Steering — held: ${heldWords(held)}`
+            : busy ? `Interrupting ${agentOf().name} to send this next…`
+                : 'Steering — going next')
+        : held ? `${q.length === 1 ? '1 message' : `${q.length} messages`} held: ${heldWords(held)}`
+        : handed
         ? (q.length === 1 ? '1 message, read after the current step'
             : `${q.length} messages, read after the current step`)
         : q.length === 1
@@ -104,6 +115,14 @@ export function renderQueue(s) {
     dom.queueClear.textContent = q.length === 1 ? 'Drop it' : 'Drop all';
 
     drawQueue();
+}
+
+/** Why a queue cannot go yet, said to the person who is waiting on it. */
+function heldWords(why) {
+    if (why === 'budget') return 'this session’s budget is spent. Raise or clear it to send';
+    if (why === 'setup') return 'waiting for the worktree’s setup step';
+    if (why === 'move') return 'the session is moving when this turn ends';
+    return 'waiting to be let go';
 }
 
 /** Is the session on screen waiting for its worktree's setup step? */
@@ -126,7 +145,7 @@ function drawQueue() {
         return;
     }
 
-    const sig = state.queue.map(x => x.id + (x.handed ? '*' : '')).join(',')
+    const sig = state.queue.map(x => x.id + (x.handed ? '*' : '') + (x.steer ? '!' : '')).join(',')
         + '|' + [...state.queueOpen].sort().join(',');
     if (sig === state.queueSig && dom.queueList.children.length === list.length) {
         render(tree, dom.queueList);
@@ -214,17 +233,21 @@ function queueItem(entry, i, total, roving) {
     };
 
     // Handed to the running turn: its place is fixed, so there is nothing to drag.
+    // A steering message too: it goes next whatever the order says.
     const handed = !!entry.handed;
+    const steer = !!entry.steer;
+    const fixed = handed || steer;
     const dragging = !!state.queueDrag && state.queueDrag.id === entry.id;
     // The 📎 is a count, not the names. The chip is one line and the message is
     // what it is for; the point is only that Edit will bring files back with it,
     // so dropping this chip is dropping them too.
     const cls = 'queue-item' + (open ? ' open' : '') + (handed ? ' handed' : '')
-        + (dragging ? ' dragging' : '');
+        + (steer ? ' steer' : '') + (dragging ? ' dragging' : '');
+    const steerable = !steer && can('steerNow');
     return html`<li key=${entry.id} class=${cls} data-id=${entry.id}
-        draggable=${handed ? 'false' : 'true'}
+        draggable=${fixed ? 'false' : 'true'}
         tabindex=${entry.id === roving ? '0' : '-1'}
-        aria-label=${`${handed ? 'Message for the next step' : 'Waiting message'} `
+        aria-label=${`${steer ? 'Steering message, sent next' : handed ? 'Message for the next step' : 'Waiting message'} `
             + `${i + 1} of ${total}: ${clip(entry.text, 80)}`}
         onFocus=${() => {
             if (state.queueFocus === entry.id) return;
@@ -234,7 +257,9 @@ function queueItem(entry, i, total, roving) {
         onKeyDown=${(e) => onChipKey(e, entry, i, toggleOpen)}
         onDragStart=${(e) => onChipDragStart(e, entry)}
         onDragEnd=${onChipDragEnd}>
-        ${handed
+        ${steer
+            ? html`<span class="queue-grip" title=${`Steering: ${agentOf().name}’s turn is interrupted and this goes next`}>↯</span>`
+            : handed
             ? html`<span class="queue-grip" title=${`${agentOf().name} reads this after the current step`}>↳</span>`
             : html`<span class="queue-grip" title="Drag to reorder" aria-hidden="true">⠿</span>`}
         <span class="queue-n">${String(i + 1)}</span>
@@ -244,6 +269,9 @@ function queueItem(entry, i, total, roving) {
             title=${open ? 'Show less' : 'Show the whole message'}
             onClick=${toggleOpen}>${open ? entry.text : clip(entry.text, 110)}</button>
         <div class="queue-acts">
+            ${steerable ? html`<button class="queue-act steer-act" type="button" data-part="steer" tabindex="-1"
+                title=${keys.hint(`Interrupt ${agentOf().name} and send this now`, 'composer.steer')}
+                onClick=${() => steerQueued(entry)}>Steer now</button>` : null}
             <button class="queue-act" type="button" data-part="edit" tabindex="-1"
                 title="Take it out of the queue and back into the box"
                 onClick=${() => editQueued(entry)}>Edit</button>
@@ -255,7 +283,7 @@ function queueItem(entry, i, total, roving) {
 }
 
 function onChipDragStart(e, entry) {
-    if (entry.handed) { e.preventDefault(); return; }
+    if (entry.handed || entry.steer) { e.preventDefault(); return; }
     state.queueDrag = { id: entry.id, order: null };
     e.dataTransfer.effectAllowed = 'move';
     // Firefox ignores a drag with nothing on the transfer.
@@ -294,11 +322,19 @@ function orderOf(order) {
  * | Enter | take it back to the composer to reword |
  * | Esc | drop it |
  * | Space | show the whole message |
+ * | Ctrl+Shift+Enter | steer now: interrupt and send this next (the `composer.steer` binding) |
  *
  * Enter and Esc are the two things you actually want mid-turn — "I said that
  * wrong" and "never mind" — so they are the unmodified keys.
  */
 function onChipKey(e, entry, i, toggleOpen) {
+    // Before Enter's own clause, which would take the chord as Edit.
+    if (keys.match(e) === 'composer.steer') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!entry.steer) steerQueued(entry);
+        return;
+    }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault();
         const dir = e.key === 'ArrowUp' ? -1 : 1;
@@ -397,6 +433,22 @@ async function dropQueued(entry, { fromKeyboard = false, index = 0 } = {}) {
         if (fromKeyboard && !focusChipAt(Math.min(index, state.queue.length - 1))) {
             dom.input.focus();
         }
+    } catch (err) {
+        toast(err.message, 'warn');
+        refreshQueue();
+    }
+}
+
+/**
+ * Steer now with a waiting message: interrupt the turn and send it next, ahead
+ * of the rest. A 409 is a message the running turn already read.
+ */
+async function steerQueued(entry) {
+    if (!state.current) return;
+    try {
+        const r = await post(`/api/sessions/${state.current.sessionId}/queue/${entry.id}/steer`, {});
+        applyRunner(r.status);
+        sayHowSteered(r);
     } catch (err) {
         toast(err.message, 'warn');
         refreshQueue();

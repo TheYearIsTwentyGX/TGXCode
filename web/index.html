@@ -1035,6 +1035,11 @@
                 <div id="later-menu" class="snip-menu later-menu" role="listbox" hidden
                      aria-label="Send later"></div>
               </div>
+              <!-- Steer now: only while a turn runs. Interrupts it and sends the
+                   box as the next turn, ahead of anything queued (Runner#steer).
+                   Beside Queue rather than in a menu, because the moment it is for
+                   is the moment the agent is doing the wrong thing. -->
+              <button id="btn-steer" class="btn-steer" type="button" hidden>Steer now</button>
               <button id="btn-send" class="btn-send" type="button" disabled>Send</button>
               <!-- Canned messages. Each one sends a written instruction like any
                    other message, so the transcript records what was asked for

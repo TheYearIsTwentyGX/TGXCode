@@ -98,6 +98,10 @@ const COMMANDS = [
     // Alt+N rather than cmux's Ctrl+Shift+U: on a Linux desktop that chord is
     // IBus's Unicode entry and never reaches the page from a text field.
     { id: 'attention.next', group: 'Sessions', label: 'Next needing you', default: 'Alt+N' },
+    // Steer now: interrupt the running turn and send the composer's message as
+    // the next one. Ctrl+Enter is Send, so the steer is that chord plus Shift.
+    // In the composer and on a focused queue chip; elsewhere it does nothing.
+    { id: 'composer.steer', group: 'Composer', label: 'Steer now (interrupt and send)', default: 'Ctrl+Shift+Enter' },
     { id: 'composer.snippets', group: 'Composer', label: 'Snippets', default: 'Ctrl+Slash' },
     { id: 'composer.permissionMode', group: 'Composer', label: 'Cycle permission mode', default: 'Ctrl+P' },
     { id: 'composer.permissionModePrev', group: 'Composer', label: 'Cycle permission mode backwards', default: 'Ctrl+Shift+P' },

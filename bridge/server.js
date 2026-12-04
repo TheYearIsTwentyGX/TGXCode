@@ -1302,6 +1302,18 @@ require('./worktree-prep').init({ runs, pool });
         return true;
     };
 }
+// Why a queue is held, in a word, for status()'s `held` — the same three holds
+// as above, asked without the side effects of asking `holdFor` itself.
+pool.heldWhy = (id) => (budgets.isHeld(id) ? 'budget'
+    : require('./worktree-prep').isHeld(id) ? 'setup'
+        : orchestration.movePending(id) ? 'move' : null);
+// A worker the user steered off what it was doing: its orchestrator hears what
+// was said. A steer that interrupted nothing (idle, held) was only a send.
+pool.on('steered', (st) => {
+    if (st.how === 'interrupted' || st.how === 'killed' || st.how === 'denied') {
+        orchestration.noteSteer(st.sessionId, st.text);
+    }
+});
 // And file checkpoints wrap both, outermost, so a message the budget holds is
 // not snapshotted until it can go: the snapshot before a turn is taken while
 // that turn's message waits in the queue. See bridge/checkpoints.js.

@@ -58,6 +58,7 @@ Gotchas:
 
 | Shortcut | Does | Setting id |
 |---|---|---|
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | Steer now (interrupt and send) | `composer.steer` |
 | <kbd>Ctrl</kbd>+<kbd>/</kbd> | Snippets | `composer.snippets` |
 | <kbd>Ctrl</kbd>+<kbd>P</kbd> | Cycle permission mode | `composer.permissionMode` |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Cycle permission mode backwards | `composer.permissionModePrev` |

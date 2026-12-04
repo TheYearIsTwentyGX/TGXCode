@@ -208,6 +208,12 @@
 //   usageLimit(info, failed, detail)
 //                                `{resetsAt, window}` when this turn ended on the
 //                                account's usage limit, else null
+//   denyCarriesMessage           optional, true when a deny's `message` reaches
+//                                the model as words. Steer now answers a card
+//                                that way instead of interrupting (Runner#_steer)
+//   sealTranscript(sessionId)    optional: a process was killed and another is
+//                                about to append to its transcript; end a torn
+//                                last line so the next one is not glued to it
 //
 // Everything below was lifted out of bridge/runner.js unchanged in what it
 // does; the comments that explained it came along.
@@ -903,6 +909,41 @@ class ClaudeAdapter {
     }
 
     usageLimit(info, failed, detail) { return usageLimit(info, failed, detail); }
+
+    // The CLI hands a deny's message to the model in place of the tool result —
+    // its own "No, and tell Claude what to do differently".
+    get denyCarriesMessage() { return true; }
+
+    /**
+     * End a transcript line a killed process tore, before the next process
+     * appends to the same file. A JSONL line cut short by SIGKILL is unreadable
+     * either way; what is worth saving is the line after it, which would
+     * otherwise start on the same line and be lost with it. Every copy under
+     * the projects directory, since a session in a worktree has two.
+     */
+    sealTranscript(sessionId) {
+        let dirs = [];
+        try { dirs = fs.readdirSync(cfg.PROJECTS_DIR); } catch { return 0; }
+        let sealed = 0;
+        for (const d of dirs) {
+            const file = path.join(cfg.PROJECTS_DIR, d, `${sessionId}.jsonl`);
+            let fd;
+            try {
+                fd = fs.openSync(file, 'r+');
+                const { size } = fs.fstatSync(fd);
+                if (!size) continue;
+                const last = Buffer.alloc(1);
+                fs.readSync(fd, last, 0, 1, size - 1);
+                if (last[0] !== 0x0a) {
+                    fs.writeSync(fd, '\n', size);
+                    sealed++;
+                }
+            } catch { /* not here */ } finally {
+                if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ }
+            }
+        }
+        return sealed;
+    }
 }
 
 module.exports = {

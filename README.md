@@ -72,6 +72,9 @@ and the message waits above the composer. The next time the agent runs a tool,
 the turn reads it after that step, the way a terminal does. Reorder, edit or drop
 anything still waiting, right up until the turn reads it.
 ([More](docs/manual.md#the-send-queue-holds-messages-back-on-purpose))
+**Steer now** doesn't wait for a step: it interrupts the turn and sends your message
+next, with the rest of the queue still behind it.
+([More](docs/manual.md#steer-now-gets-a-message-in-front-of-the-agent-at-once))
 
 **Send later** holds a message until an hour you pick, and an agent can ask to be
 woken later itself, or once the usage limit resets.
