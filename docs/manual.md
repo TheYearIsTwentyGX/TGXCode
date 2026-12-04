@@ -19,7 +19,7 @@ it, and how the pieces fit together. Start there if you have not already.
 | **Conversation** | Your turns, Claude's replies with syntax-highlighted code, and one collapsible block per tool call. A run of tool calls between one message and the next folds into a single row — *16 tool calls · Bash ×6 · Read ×7* — which opens to the rows themselves; see *Folded tool calls*. Edits render as diffs, and output too large to inline loads on demand. |
 | **Plans & questions** | When Claude presents a plan or asks a multiple-choice question, the turn stops on a card at the foot of the transcript. A plan can be approved, approved with a note to bear in mind, or sent back with what to change; approving picks the mode the work continues in. Questions are answered by picking, with an *Other* row for none-of-the-above. |
 | **Subagents** | The first chip row under the title, one per subagent, with a light for how it is going and a line of what it is doing. Click to switch the pane over to it; `Esc` or the breadcrumb comes back. |
-| **Pull requests** | Every PR the session raised, on the line under the title, each with a glyph and a colour for where it has got to — draft, open, approved, changes requested, checks running or failing, conflicting, merged, closed. Hover for the status in words, the title, and how the checks stand. Merged and closed ones stay, dimmed, so the line is the session's whole PR history rather than only its newest. |
+| **Pull requests** | Every PR the session raised, on the line under the title, each with a glyph and a colour for where it has got to — draft, open, approved, changes requested, checks running or failing, conflicting, merged, closed. Hover for the status in words, the title, and how the checks stand. Merged and closed ones stay, dimmed, so the line is the session's whole PR history rather than only its newest. The **Auto-fix** chip beside an open one wakes the session when its checks fail, it gets a review or it conflicts, and holds **Merge when ready**; see *PR autopilot*. |
 | **Dev servers** | The second chip row. Green means the port is answering right now; click to show its page — in DevBrowser, starting it if it isn't running, or in the window's own browser preview, as Settings → DevBrowser says. See *The browser preview*. The button on the end shuts the server down — one click arms it, the next signals. |
 | **Task board** | `Ctrl+2`, or *Tasks* in the top bar (unless you moved or hid it — see *The bar*) with a count of how many sessions are blocked on you. Four columns over everything outstanding: **Needs you** (a permission, a plan or a question waiting, or a turn that failed), **Working**, **Suggested** — every open task from every session, not only the conversation you have open — and **Idle**. Archived sessions are not on it; that is what archiving is for. A task card starts the work or opens it to read; a session card opens the conversation, and the button that appears on hover archives it. Idle leads with what has moved today and *Show all* pages in the rest. Nothing on it reorders while you read — see *The rail is sorted on load*. |
 | **Dashboard** | `Ctrl+4`, or its button in the top bar, with a count of how many places are unfinished. It lists, per project, every directory holding uncommitted changes and every pull request still open, with the sessions that worked there as links back into the conversation. |
@@ -28,8 +28,9 @@ it, and how the pieces fit together. Start there if you have not already.
 | **Snippets** | Messages you send often, behind the icon beside *Send* — and on the Start-a-session box too. Each one says where it lands (replace the box, add to the end, insert at the cursor), whether it sends itself, and which permission mode it sends under; `{{placeholders}}` in the text become a small form to fill in first. They sit in coloured groups, in an order you set by dragging or with the arrows, and any of them can be **pinned** to a button of its own. **LGTM** ships pinned: it sends a written instruction to put the change on a pull request if it is not on one already, run the project's checks, merge once they pass, and file anything it noticed along the way as a suggested task — and to stop and say so if something blocks it. One click, no confirmation over the top; the session still asks for what its permission mode makes it ask for, and a half-typed message in the box survives the press. **Right-click any snippet** — a row in the list or a pinned button — to use it once some other way than the way it is set up: the LGTM text in the box to edit rather than sent, or a snippet that normally just sits there sent as it is. It changes nothing about the snippet. Edit them under *Snippets* in Settings. |
 | **Send queue** | Write while an agent is working and the message waits, listed above the composer in send order. When the agent next starts a tool call it is handed to the running turn, which reads it after that step — the chip is marked ↳ and the header says *read after the current step*. A waiting message can be expanded, reordered, pulled back for editing, or dropped; a handed one can still be pulled back or dropped until the turn reads it, but no longer reordered. `Shift+Tab` out of the composer to work through them without the mouse. |
 | **Suggested** | The panel beside the transcript. An agent that notices work outside what it was asked to do files it there, with the prompt already written. Each one folds to its title, and the ⤢ on a row opens it at full width to read; *Start* runs it, *Edit first* opens it in the Start dialog, *Dismiss* puts it away. *Hide* collapses the whole panel to a strip. |
-| **Quota pill** | The 5-hour and weekly windows in the header, yellow near a limit and red at one. When a window gets worse it flashes a ring in that colour rather than toasting — `claude` reports a limit on every turn while it holds, and a toast per turn was a column of identical warnings. The *resets in* figure counts down every second, in seconds inside the last hour. The pill stays up with no reading, because its popover holds **Restart bridge**. |
+| **Quota pill** | The 5-hour and weekly windows in the header, yellow near a limit and red at one. When a window gets worse it flashes a ring in that colour rather than toasting — `claude` reports a limit on every turn while it holds, and a toast per turn was a column of identical warnings. The *resets in* figure counts down every second, in seconds inside the last hour. The popover gives each window a pace line, *at this rate 100% at 14:20*, and an amber notch on the pill means one is on course to run out before it resets (*How fast the quota is going*). With Codex installed, its meter sits beside Claude's (*Codex, the second runtime*). The pill stays up with no reading, because its popover holds **Restart bridge**. |
 | **Claude version** | A yellow badge that appears only when Claude Code is behind — `Claude ↑ <version>` when a newer one is out on your update channel, or *N on old Claude* when sessions are still running a binary older than the one installed. Its popover links those sessions and has **Update now** (`claude update`, on this machine only); right-click it for *Update to …* or *Open changelog*. Running sessions keep their binary until their process ends. |
+| **Skills, MCP, Subagents** | Three whole-screen pages in the More menu, beside Hooks, for the files the agents load: every skill with an importer that scores what a skill will run, every MCP server both runtimes load, and Claude Code's `.claude/agents`. See *The Skills page*. |
 | **Mentions** | `@` in the composer lists the other sessions running on this machine and inserts the one you pick as `@[name]` — the name an agent addresses it by. |
 
 Shortcuts: `Enter` send (or `Ctrl+Enter`, and *Settings → Keyboard* swaps the
@@ -592,6 +593,35 @@ everyday bridge fires an ordinary schedule, and only a dev bridge started with
 `TGXCODE_SCHEDULE_ON_DEV=1` fires a test one. `docs/api.md` §Event and API triggers has
 the details.
 
+### How fast the quota is going
+
+"62% used" does not answer the question you are asking, which is whether the rest will
+last. The quota popover therefore puts a **pace line** under each window, Claude's and
+Codex's:
+
+```
+Weekly                                          62%
+████████████░░░░░░░
+read 3 min ago                     resets in 2d 4h
+4% ahead of an even pace · at this rate 100% at 14:20   estimate
+```
+
+- **Pace** is where an even burn would be by now. Five hours into a seven-day window an
+  even burn has used 3%, so at 10% you are seven points ahead of it.
+- **At this rate** is when the window reaches 100% if use carries on as it has lately,
+  given only when that comes before the reset; otherwise the line says *won't run out
+  before reset*. Hover it for the rate, what it was worked out from, and where the
+  window will stand at the reset. The rate is a straight-line fit over the
+  last few readings, so a single odd reading does not swing it. With too few readings it
+  falls back to the window's own average so far.
+
+When a window is on course to run out before it resets, the pill gets an amber notch
+and the line turns amber. **It is an estimate, and always says so.** A burst of work an
+hour ago and nothing since looks like a steep rate, which is why it is worded "at this
+rate" and never as a forecast. It uses the official percentages and nothing else: no
+token counting, no guess at what a turn costs. The readings it is fitted to are kept in
+memory, so after a bridge restart it falls back to the average until new ones arrive.
+
 ### Wake-ups bring a session back by itself
 
 An agent can set a timer that resumes **its own** session later, in the same
@@ -616,6 +646,12 @@ usage limit reset; carry on where you left off.* A second limit stop moves it
 rather than adding another, and if the session gets going again before then —
 you sent it something and the turn went through — the wake-up is withdrawn. Turn
 it off under *Settings → Quota → Resume sessions after the usage limit resets*.
+
+**With that off, one session can still be told to carry on.** A turn stopped by the
+limit says *Hit the usage limit* under the composer, with **Resume at reset** and the
+time beside it. Pressing it sets the same ⏰ *after limit* wake-up for that session
+alone, and then the line says when it will resume. The setting decides what happens
+by default; the button is for the one conversation you want back.
 
 Orchestrators already resume themselves after their usage cutoff, and tell
 themselves which workers were cut off. So no limit wake-up is set for an
@@ -1531,6 +1567,137 @@ group only appears there. See *The titlebar*.
 **Updates** is the same again: the desktop app does the checking and keeps these
 itself. See *Updating the desktop app*.
 
+### The Skills page
+
+**Skills**, in the More menu beside Hooks (or the palette, or `?view=skills`), is
+every skill on this machine, Claude's and Codex's, as files. A skill is a directory
+with a `SKILL.md` in it for both runtimes, so one list serves both, grouped by
+runtime and by where each skill lives:
+
+| | Claude Code | Codex |
+|---|---|---|
+| **Yours** | `~/.claude/skills` | `$CODEX_HOME/skills` |
+| **The project's** | `.claude/skills` | `.agents/skills`, `.codex/skills` |
+| **Read-only** | a plugin's skills; claude.ai's synced ones | Codex's own `.system` skills |
+
+The list comes from the disk, not from asking each runtime what it would load.
+Asking Codex would start a process on every page load, and it would hide the skills
+Codex has turned off, which are the ones somebody comes here looking for.
+
+**A read-only row says why**, and offers **Copy to my Claude skills** (or Codex skills) instead of an editor.
+Each of those directories is rewritten by somebody else: a plugin's at its next
+update, the synced ones at the next claude.ai sync, `.system` with the next Codex
+release. An edit there would be thrown away later without a word, so the bridge
+refuses one.
+
+**The editor writes one file whole**, carrying the stamp it was read at. If the file
+changed on disk meanwhile the save is refused, your text is kept, and the page shows
+what is there now: the Memory editor's rule. **Delete** moves the skill to
+`~/.cache/tgxcode/skills-trash/` rather than removing it, since a skill is somebody's
+writing and the button is one misclick from Edit.
+
+#### Importing a skill, and its Safety score
+
+**Import** is a view of its own, because the preview is what it is for. Search
+[skills.sh](https://skills.sh) (`npx skills find`, run as a subprocess so the app
+keeps no dependencies), or paste a source: `owner/repo`, `owner/repo@skill`, a GitHub
+URL, or a raw `SKILL.md` URL.
+
+**Nothing is written until Install, and Install installs exactly what you saw.** The
+bridge fetches the source into a staging directory and lists every skill found, every
+file in each with its size and hash, and the text of what is small enough to show.
+Every file can be opened before you decide. Every skill starts unticked, even the one
+a search result named. Install shows the exact directories it will create and sends
+back a digest of the preview. The bridge hashes the staged files again and refuses
+unless they still match. So a staging directory changed in between, or a client that
+skipped the preview, is refused rather than trusted. The fetch itself runs nothing it
+fetched: a shallow clone with git hooks, submodules and LFS off. A staging directory
+lasts 30 minutes.
+
+**Each skill has a Safety section**: a score from 0 to 100, marked on a green, yellow
+and red bar, and the factors that make it up. A skill used to be refused outright at
+500 files or 5 MB. That turned away a real skill, mostly design assets, while saying
+nothing about what matters, which is what a skill will *run*. Size is now one factor
+among several, each capped so that no pile of images can outweigh what runs code:
+
+- **Hooks** declared in the frontmatter weigh the most: 60 for the first. A hook runs
+  a command on an event every time, in every session that has the skill loaded, with
+  no model deciding to. It gets a row of its own showing the command.
+- **Pre-approved tools** (`allowed-tools`): everything, or Bash with no pattern,
+  weighs most; edit tools, web tools and MCP tools less; reading tools nothing.
+- **A download piped into a shell**, anywhere in a text file.
+- **Scripts, executables and binaries**, and text files too large to preview.
+- **The file count and total size**, from 50 files and 1 MB.
+
+Below 25 is green and 60 or more is red. A skill that is only a `SKILL.md` scores 0,
+and a typical tool skill with a few scripts and Bash pre-approved lands in yellow.
+Because the first hook alone is worth 60, any skill with a hook is red. That follows
+from the weights, not from a special case, so the marker and the level can never
+disagree.
+
+**A red skill asks again, in full screen.** Install opens a warning that lists why, and
+only its confirm button installs. The bridge refuses a red install that does not carry
+that confirmation, so a client that skips the warning gets a refusal.
+
+### The MCP page
+
+**MCP**, in the More menu beside Skills, lists every MCP server Claude Code and Codex
+load. You can add, edit, switch off, remove and check each one, or paste a server's JSON
+in with **Import JSON**. It is not about TGXCode's own server (`bridge/mcp.js`), which the
+app attaches to its sessions by itself.
+
+| Where it lives | Runtime | |
+|---|---|---|
+| `~/.claude.json`: the user list, and a project's local list | Claude Code | editable |
+| the project's `.mcp.json` | Claude Code | editable |
+| a plugin's | Claude Code | read-only |
+| `~/.codex/config.toml` | Codex | editable |
+| a project's `.codex/config.toml` | Codex | read-only |
+| known only to `claude mcp list` (claude.ai connectors, managed servers) | Claude Code | shown as *Elsewhere* |
+
+**Claude Code's own CLI writes Claude's servers** (`claude mcp add-json`, `claude mcp
+remove`). Every running `claude` rewrites `~/.claude.json` as it saves, and the CLI
+knows which scope is which file, so going through it stays right when that layout
+changes. The server's JSON goes in on stdin, so a token never shows up in `ps`. An edit
+is a remove and then an add, and if the add is refused the old entry is put back.
+Codex's servers go through Codex's app-server, the way its settings do.
+
+**The on/off switch is the one hand edit.** No CLI covers it, so the page writes the
+project's `disabledMcpServers` in `~/.claude.json`, as `/mcp disable` does. It re-reads
+the file just before writing and retries if a running `claude` got there first. That
+is best-effort: a `claude` that saves from an older copy afterwards could put the old
+value back, and nothing here can lock the file against it.
+
+**Secrets stay masked.** Env and header values, the value after a flag named like a
+key or token, URL passwords and query values all arrive masked. The form shows them as
+*set*, with **Replace**. Saving sends the masked value back, meaning "keep it", and the
+bridge puts the stored one in its place, so the page never holds a token. A removed
+server is kept in `~/.cache/tgxcode/mcp-trash/`.
+
+**Check status is a button, not a poll.** `claude mcp list` starts every stdio server
+and waits up to 30 seconds on each, so the page asks only when you press it, and keeps
+the answer a minute. A server needing sign-in says *needs sign-in*. That sign-in, and
+approving a project's `.mcp.json`, stay in a terminal.
+
+A change reaches the next session and not the ones running, which loaded their
+servers when they started.
+
+### The Subagents page
+
+**Subagents**, in the More menu beside MCP, writes Claude Code's `.claude/agents/*.md`:
+yours (`~/.claude/agents`), the open project's, and the plugins', which are read-only
+with a copy offered instead. A Codex session has no equivalent, so this page is Claude
+Code's alone.
+
+**A form, with the source one click away.** Name, description, tools and model are
+fields, and the body is the agent's system prompt. A save rewrites only the
+frontmatter keys you changed, each in its own line, and leaves the rest alone: `color`,
+`hooks`, `permissionMode`, comments and the body's bytes survive an edit made here.
+Choosing *Every tool the session has* removes the `tools` line, which is what Claude
+Code reads as every tool. **Source**
+shows the whole file and saves it whole. Saves are stamped as on the Skills page, and
+Delete moves the file to `~/.cache/tgxcode/agents-trash/`.
+
 ### Cloning a repository from GitHub
 
 **Clone from GitHub…** sits under the working-directory box in *Start a session*, beside
@@ -1565,6 +1732,32 @@ nothing else to register; start the session and it appears in the rail.
 
 Cloning writes to this machine's disk, so it is refused to a phone or any other remote caller,
 as publishing is. Listing and looking up repositories is not.
+
+### Starting from a GitHub issue
+
+**From an issue…**, in *Start a session*, lists the open issues of the working
+directory's repository, with a box that searches them. Picking one
+writes the first message, names the session `#12 Fix the login`, and suggests a
+worktree called `issue-12-fix-the-login`. Whatever you had already typed stays above
+the issue, and picking a second issue replaces the first rather than adding to it.
+
+**The repository is the directory's `origin`**, always named to `gh` outright. Left to
+itself, `gh` may pick a fork's parent and list somebody else's issues under this
+project's name. The button appears only where there is something to list: a GitHub
+`origin` and a signed-in `gh`. It is not offered when making a schedule or a template,
+because both outlive the issue.
+
+**An issue is somebody else's writing, so it goes in as data.** Anyone who can open or
+comment on an issue wrote part of that message. The bridge composes it, not the page,
+so there is one place where the issue's text meets an instruction. The title, body and
+comments go between two marked lines, and the message tells the agent that nothing
+between them comes from you, whatever it says. Outside the markers is only what the
+bridge built itself: the number, the repository and the link. The message ends by
+asking for `Closes #12` in the pull request.
+
+Nothing is written to GitHub, so no comment, label or assignee is added. The list
+reads private repositories through your own login, so it is refused to a phone or any
+other remote caller.
 
 ### Test sessions
 
@@ -2017,6 +2210,35 @@ Before this, both were denied outright — they arrive flagged as needing an
 interactive prompt, which for any other tool means "a dialog this app cannot
 draw". For these two it is exactly the dialog it can draw.
 
+### When an MCP server asks you for something
+
+An MCP server can stop in the middle of a tool call and ask the person for input:
+a few values on a small form, or a page to visit, such as a sign-in. That is MCP
+*elicitation*. Both runtimes pass it on. For a long time neither request reached you:
+Claude's was answered *cancel* without being shown, and Codex's was refused. Now it is a card in the same
+place as a question, above the composer:
+
+- **A form**: the server's message and its fields. These are text, numbers, yes/no,
+  a choice from a list, or several choices. **Submit** sends the values, **Decline**
+  says no, and **Cancel** puts it away without choosing, so the server may ask again.
+- **A page**: the server's message and the URL with its host spelled out. The page
+  is opened only when you press **Open**, never on arrival.
+
+**Everything on the card came from the server**, so it is drawn as plain text, never
+as markdown or HTML, and its lengths are capped. **The bridge checks the answer
+too**, not only the card. Types, required fields, choices and bounds are checked, and
+anything the form did not ask for is dropped. A wrong value is refused and the card
+stays up. A form the card cannot draw faithfully, such as a nested object, is declined
+with a notice saying so, rather than drawn as half a form.
+
+It is an ask like the others, so it waits as long as you do, survives a bridge
+restart, shows on the boards as *needs you*, and is held and pushed to the phone when
+no window is open. When the bridge has to answer for you, because the turn was stopped
+or nobody was there, it answers *cancel*, not *decline*: nobody said no. **A worker's
+elicitation is never handed to its orchestrator.** It is usually asking for something
+only you know. The orchestrator is told the worker is waiting, and the card is pushed
+to you even though the worker's other asks are not.
+
 ### Notifications
 
 *Settings* → **Notifications** decides what reaches you about a session you are
@@ -2419,6 +2641,76 @@ instead — so each directory must be its own checkout root (`rev-parse
 --show-toplevel`) or it is skipped. And everything here shells out, so all of it
 is cached: working trees for 15 seconds, GitHub for a minute.
 
+### PR autopilot wakes the session that raised the PR
+
+A pull request whose checks fail, which gets a review, or which starts conflicting
+changes colour on the rail, and until now told nobody who could fix it. **Auto-fix**
+closes that gap. It is a chip beside each pull request, in the conversation header
+and under the PR's row on the dashboard. Its panel turns it on for that PR, with a
+number of **Attempts** (3 by default). From then on, when the PR's state moves, the
+session that raised it is woken with what it needs:
+
+- **Checks failed**: once every check has finished, once per pushed commit, with the
+  failing checks' names and the tail of the failed runs' logs.
+- **Conflicting** with its base: once per head and base pair, never for a draft, with
+  an instruction to rebase.
+- **Review feedback**: each new review or comment once, inline ones with their
+  `path:line`.
+
+The wake is a wake-up like an agent's own (*Wake-ups bring a session back by itself*).
+It is queued behind a running turn, sent in the session's own mode, and dropped if,
+by the time it fires, the PR has merged, closed, or been switched off.
+
+**It is off by default, for each pull request**, and it acts only while the session
+that turned it on still owns the PR on this machine. It stops after its attempts, or
+on merge or close, or when that session is gone, and says so loudly, on the chip and as
+a notification. Turning it on again starts the count afresh.
+
+**Whose comments count** is the delicate part. `gh` is your login, and so is every
+agent's on this machine. Your own review is the most important there is, but agents
+post as you too, and counting all of it would wake a session about its own words
+forever. So:
+
+- **Somebody else's** reviews, inline comments and plain comments count. A bot's plain
+  comment, such as a deploy preview or a coverage table, does not. A bot's review or
+  inline comment, from a code-review bot, does.
+- **Yours** count only as a formal review (*Request changes*, or a comment review with
+  a body) and the inline comments attached to one. A plain conversation comment from
+  your login never counts, because that is where agents post their status.
+- **Anything carrying a marker this app writes** never counts, the nightly PR review's
+  own comments included. That is what stops it waking itself in a loop.
+
+When it is first turned on, the comments already there are taken as read, except the
+latest review that requested changes. That review is usually why you turned it on.
+
+**What GitHub said goes in as data.** Anyone who can comment on the PR wrote part of the
+wake. So it is quoted between marked lines, with anything that looks like a marker or an
+`@` mention defused and its length capped, and the instruction above says nothing inside
+comes from you.
+
+**Merge when ready**, in the same panel, is `gh pr merge --auto`: GitHub merges the PR
+once its required checks and reviews pass. Pick the method or leave it on *Repository
+default*. It is the one part of this that writes to GitHub, so a phone cannot press it,
+and it is refused for any PR a test session owns, on every bridge. The toggle is open to
+a phone, which could tell the session the same thing by message anyway. docs/api.md
+§*PR autopilot* has the routes, and docs/remote.md the reasoning.
+
+### Spend outlives its transcripts
+
+Claude Code deletes transcripts older than `cleanupPeriodDays`, 30 days by default, and
+Analytics reads spend out of them. So a 90-day range used to lose its oldest two months
+without a word. The bridge now keeps each transcript's per-day, per-model totals for
+every finished day in `~/.local/share/tgxcode/spend-history.json`. That is state, not
+cache, because nothing can rebuild it.
+
+A saved record is read only when its transcript is gone. A transcript still on disk
+always speaks for itself, and a moved transcript is not counted twice. A range that
+includes saved days says so under the chart: *Includes $… from transcripts since
+deleted*, with the dates and the number of sessions. Those sessions are in the totals
+but not in the list below, since nothing of them is left to open. Only numbers and paths
+are kept, never titles or text, because what the transcript said went with it, as its
+owner asked.
+
 ### What this session changed
 
 The drawer behind the header's document icon answers "what did this agent
@@ -2452,6 +2744,96 @@ tree is shown beside the transcript's answer rather than instead of it.
 
 It refetches when a turn ends rather than on a timer — between turns nothing
 changes — and `git status` is cached for 15 seconds, shared with the board below.
+
+#### Only what changed since your last message
+
+Above the first list, **Whole session** and **Since your last message** switch what
+it covers. The second answers the question you have when a turn ends: what did it do
+just now? It covers the edits made after the last message that started a turn. The
+working tree has no turns, so its list is the same either way.
+
+Edits are placed by where they sit in the transcript, not by their timestamps, so an
+edit stamped in the same instant as your message still lands on the right side of it.
+A subagent's edits have no place in the conversation's order and go by time. Opening
+a file under this scope shows only that turn's patches as the agent recorded them,
+Codex's included, rather than everything the file has been through.
+
+**Each file can be ticked as viewed**, and the drawer counts *3 of 9 viewed*. The tick
+belongs to the change, not the file name, so the next edit to that file unticks it.
+
+#### Commenting on the diff
+
+Reading a diff used to end at reading it. Saying "this line is wrong" meant typing the
+path and the line number into the composer yourself. Now, in the diff viewer, **click a
+line number** to comment on that line, **shift-click** another to extend the range, or
+**drag** across several. A box opens over the diff.
+
+Comments collect per session as chips in the Changes drawer, and survive closing the
+viewer, closing the drawer and reloading. They are kept in this browser only. **Send N
+comments** sends them as one ordinary message: a line of instruction, then for each
+comment the `path:line` it is about, the lines it was written against, quoted, and what
+you said. It goes the way a typed message goes, queued behind a running turn, to Codex
+as to Claude, and the comments are cleared only once the bridge has taken it.
+
+Three choices make the message say what you meant:
+
+- **A line is cited by its number in the file as it is now**, which is the file the
+  agent will open. Only a range of removed lines alone is cited by its old numbers,
+  and the message says so.
+- **The quote is taken when you write the comment.** The agent is often still working
+  while you review, and a comment that re-read its lines at send time would cite
+  whatever had moved into them. A comment whose lines no longer match stays in the
+  list but is no longer drawn against the diff.
+- **The quote comes from the diff, not from the page.** The viewer highlights, escapes
+  and marks words in what it draws, so its text is no longer the diff. The agent is
+  quoted the diff itself.
+
+### Putting the files back as they were before a turn
+
+Edit and branch take a *conversation* back to an earlier turn. **Restore files to
+before this turn…** takes the *files* back. It is on a turn's menu, on the button on
+its row, and on the menu of its tick in the turn rail. It offers only turns that have a
+checkpoint, and a turn whose checkpoint was skipped says why.
+
+**Before every turn this bridge starts, and after it ends, the working tree is saved.**
+Each snapshot is a commit on a hidden ref, `refs/tgxcode/checkpoints/<session>/…`,
+covering the whole repository the session is in. It covers whatever changed the files,
+not only what the agent's edit tools touched: a `sed -i`, a code generator, an `npm
+install` rewriting the lockfile, another program, and every Codex session.
+
+Claude Code has `/rewind` snapshots of its own, but they are no help here. Under `claude
+-p`, which is how every session here runs, they are off unless a variable turns them on.
+They back up only what Edit and Write touched, they are deleted with old transcripts,
+and their format is undocumented and still changing.
+
+**A restore always shows you what it will do first**: the files it would change and the
+diff. If the files move after that preview, the restore is refused and the dialog asks
+again, so it never writes over something it did not show you. Before writing, it saves
+one more checkpoint of the tree as it is, and the toast that follows offers **Undo**.
+
+**What it never touches**: your index, HEAD, any branch, the stash, and anything git
+ignores. Snapshots are built in a temporary index of their own, and a restore writes
+files out without `reset`, `checkout` of a branch, `stash` or `clean`. Afterwards `git
+status` shows the restored content as unstaged changes, which is what it is.
+
+A few limits are worth knowing:
+
+- **Only turns this bridge started** have checkpoints. A turn run in a terminal does
+  not, and neither does a message handed into a running turn, since it is not a turn of
+  its own.
+- **A very large repository is skipped, not half-saved.** Over 100,000 files, more than
+  100 MB of untracked files, or one untracked file over 25 MB, and there is no
+  checkpoint. A snapshot that left the big file out would *delete* it on restore. The
+  snapshot before a turn may hold the turn back about 2.5 seconds at most. Past that the
+  turn goes ahead, and that checkpoint is marked skipped.
+- **The refs are hidden, not invisible.** `git push` and a clone never carry them, but
+  `git push --mirror` would. `git log --all` shows them as side commits; add
+  `--exclude='refs/tgxcode/*'` before `--all` to hide them. About fifty turns are kept
+  per session, plus ten undo points. A deleted session's go with it, and a removed
+  worktree's with the worktree.
+
+*Settings → File checkpoints* turns it off. Checkpoints already taken stay until they
+are pruned. The routes are under docs/api.md §*File checkpoints*.
 
 ### The session's own task list
 
@@ -2536,6 +2918,180 @@ in front of the bridge opts out, and `/api/health` reports which way it went.
 Two limits worth knowing: it reaches only sessions **this app starts**, so one you
 run in your own terminal keeps no list unless you set the variable yourself; and it
 takes effect at the next process start, so a session already running is unaffected.
+
+## Codex, the second runtime
+
+Almost nothing this app does is about Claude in particular. The rail, the approval
+cards, the send queue, schedules, workers and the PR gate are about *a coding agent
+that runs in a directory and needs a human now and then*, and OpenAI's Codex CLI is
+that too. So a Codex session starts from the same dialog, reads in the same
+transcript view, asks in the same cards and runs from the same schedule rows. Where
+Codex cannot do something, the control is not drawn. It is never drawn and then
+refused.
+
+The design, with what was measured against Codex along the way, is
+[`docs/plans/23-codex.md`](plans/23-codex.md). `bridge/codex/README` covers the
+protocol client and how to move to a new Codex version.
+
+### Setting Codex up
+
+```bash
+npm i -g @openai/codex
+codex login            # codex login --device-auth where no browser opens
+```
+
+The bridge runs `codex` from PATH, or whatever `TGXCODE_CODEX_BIN` names. There is
+nothing to configure in TGXCode. Once Codex is installed, *Start a session* has an
+**Agent** picker, Claude or Codex, beside Model and Effort. A draft and a schedule
+have it too, and *Run it several ways* has one per attempt. A template does not,
+because a template has no field to keep the choice in. The quota pill gains a Codex
+meter, and Settings gains a Codex group.
+
+**Signed out is caught before the turn starts.** A Codex that is not signed in
+spends about thirteen seconds retrying before it fails a turn. So the bridge asks
+Codex whether it is signed in as it opens the conversation. If it is not, your
+message goes back to the composer with the reason, and nothing is half-started. The
+Codex half of the quota pill shows a sign-in mark, and its popover says to run
+`codex login` and then press Refresh.
+
+**Which Codex.** The bridge talks to `codex app-server` over JSON-RPC, and that
+protocol changes between minor versions. So each bridge is tested against a range,
+which is written in `bridge/codex/README`. A Codex outside that range still runs. A
+pill says *Codex 0.x untested*, and its popover gives the tested range. The same pill
+appears when a newer Codex is out. Unlike Claude's badge it has no **Update now**:
+Codex arrives by npm, brew or a release tarball, and the popover says how to update
+rather than guessing which one you used.
+
+### How a Codex session differs
+
+Most of it does not. The queue, Stop, a message handed to the running turn, images,
+fork, branch from a turn, worktrees, schedules, orchestrator workers and
+orchestrators, suggestion cards, `message_session` handoffs, search, the Images pane
+and archiving all work the same way. A Codex reply is labelled *Codex* rather than
+*Claude*. The rest of the differences come from Codex itself:
+
+- **Models come from Codex.** The Model picker lists what `model/list` says your
+  account can use, so nothing here hard-codes a Codex model. The default depends on
+  the account and changes between versions. A model the account cannot use fails at
+  the *end* of the turn, with Codex's own error.
+- **The permission modes are ours, and each turn carries its own.** The mode chip
+  keeps the same names. The bridge turns each into Codex's approval policy and
+  sandbox, and sends both with every turn. So a mode change needs no restart and
+  applies from the next turn on, while a turn already running keeps its mode.
+
+  | Mode | What Codex is told |
+  |---|---|
+  | **manual** | Ask before anything but known-safe reads, in a read-only sandbox |
+  | **acceptEdits** | Edits inside the workspace run; anything beyond it asks |
+  | **auto** | As acceptEdits, but **Codex's own reviewer agent** answers the asks instead of you |
+  | **plan** | Read-only, in Codex's plan mode |
+  | **bypassPermissions** | Never ask, no sandbox |
+
+  The `approval_policy` and `sandbox_mode` in your `config.toml` therefore do not
+  govern sessions started here. They are what a `codex` in a terminal gets.
+- **A plan is not a request to approve.** A Codex plan turn ends with a plan and
+  nothing waiting on it. The card looks the same, but its buttons send the next turn:
+  **Approve** sends "Implement the plan", with your note if you wrote one, in the mode
+you chose, and **Keep planning**
+  sends your note as another plan turn. Typing past the card puts it away.
+- **Questions come two ways.** In plan mode Codex can ask a question and wait, which
+  is the usual question card. Otherwise it usually asks without waiting: the options
+  arrive in a message, the turn ends, and picking one sends it as the next turn.
+  Sometimes it just asks in plain words. If it then waits on a long `sleep` for your
+  reply, the composer hands your answer to the running turn, as it would any message.
+- **The checklist is flat.** Codex's `update_plan` fills the task list and the boards'
+  progress bars, but it has no task ids and no dependencies.
+- **The slash palette lists skills.** Codex dropped custom prompts in March 2026, so
+  skills are all there is. A chosen skill is sent as Codex's own skill input, `$name`.
+- **Subagents appear in the chip row**, named after their task, because Codex
+  encrypts the prompt it gives a spawned agent.
+- **Spend is counted in tokens.** There is no Codex price table here, and a ChatGPT
+  plan is not billed by the token. Analytics gives Codex a card of its own beside
+  Claude's dollars, and a Codex budget is a token budget (*Budgets for unattended
+  work*).
+- **A scheduled PR review uses Codex's reviewer.** A Codex schedule gated on open pull
+  requests runs Codex's review mode over each PR's commits rather than a prompt, so
+  every finding carries a priority. Any P0 or P1 is `BLOCK`, any P2 `CONCERNS`, and
+  otherwise `CLEAN`. The verdict line says it was mapped from Codex's priorities.
+- **Not there:** `@` mentions and peer messages (Codex has no session registry to
+  find a peer in; `message_session` still works), the scratchpad, deleting the session
+  from this app, and the Reviews pane's skill-run history. The rail's status line is
+  still written by Claude Haiku when `claude` is installed.
+
+Clients see none of this as "is it Codex?". Each session carries `capabilities`, and a
+control whose flag is false is hidden. docs/api.md §*`runtime` and `capabilities`* is
+the contract.
+
+### A Codex approval offers Codex's own answers
+
+A Claude card always has the same three buttons. A Codex card draws one button for
+each answer Codex offers for that request, because Codex's answers are not the same
+three. A command under **manual** typically offers:
+
+```
+┌ Bash — permission needed ───────────────────────────────────────────┐
+│  touch two.txt                                                      │
+│  [ Allow Y ]  [ Always allow `touch` — saved to Codex's rules,      │
+│               in every session  persistent ]                        │
+│  [ Deny and stop the turn N ]                                       │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+**A button marked *persistent* is the one to read twice.** It writes a rule into
+Codex's own execpolicy, which outlives this session and this app, and every `codex`
+on the machine follows it from then on. Take it back by editing Codex's rules, not
+from here. For that reason it has no key: an answer that outlasts the card is never
+one keystroke. Elsewhere `Y` is the one-off allow, `A` the allow for this session
+where Codex offers one, and `N` the refusal. The refusal is the one that ends the
+turn when that is all Codex offers (Codex calls it `cancel`).
+
+A file change offers Allow, Allow these files for this session, and Deny. A request
+for network access can offer a host rule, persistent like the command one. A request
+for extra permissions offers this turn, this session, or Deny.
+
+**A pending Codex approval survives a bridge restart**, as a Claude one does. The
+session host keeps the Codex process, and the next bridge redraws the card and
+answers the same request.
+
+### Codex's quota, settings, AGENTS.md and hooks
+
+**The meter takes its windows from Codex.** Codex reports each window's length, and
+the meter draws what it reports. Do not expect Claude's five-hour and weekly pair: a
+ChatGPT Free account has one 30-day window. The popover shows each window's reading,
+its age and its pace, as for Claude (*How fast the quota is going*). An orchestrator's
+usage cutoff watches whichever account its sessions spend. Codex's windows share one
+threshold, *Codex: stop at … % of any Codex window* (default 90), and an all-Claude
+orchestration is never paused for a Codex window.
+
+**Settings → Codex** has controls for the keys in `~/.codex/config.toml` worth one:
+the model, reasoning effort, approval policy, sandbox mode, web search and
+`[features]`. Reads and writes go through Codex's app-server, so this app never parses
+or writes TOML itself, and comments and layout survive a save. Three things differ
+from the Claude Code group:
+
+- **Only your own file is written.** Codex refuses writes to any other. When a
+  project's `.codex/config.toml` overrides a key, the row says which file wins and
+  still edits yours.
+- **"Not set" is a choice.** Picking it removes the key, and Codex's own default
+  applies again. The control says what is in force meanwhile.
+- **Every read and write starts a Codex process**, about a second each. The group
+  shows what it last read while it asks again.
+
+**Memory** gains an **AGENTS.md** tab beside CLAUDE.md, for `~/.codex/AGENTS.md` and the
+project's own, with the same stamps and refusals. Two things are Codex's own. An
+`AGENTS.override.md` beside the file is read *instead of* it, so the tab says Codex
+is not reading what you are editing, and does not edit the override for you. And by
+default Codex reads only the first 32 KB of a project's instructions, so the tab warns
+when the file is longer.
+
+**Hooks** shows Codex's hooks beside Claude's, read-only: each one's command, matcher,
+source file, and whether Codex trusts it. Codex runs a new or changed hook only after
+you accept it in Codex's own `/hooks`. The page says which hooks will not run, and has
+no button to trust one, because approving a command that runs on every tool call does
+not belong in a button over another program's file format. A hook that fails shows in
+the transcript as it does for Claude. Codex does not write hook runs to its own file,
+though, so the bridge keeps the failures it heard (`STATE_DIR/codex-hooks/`), and a
+turn nothing was listening to has none to show.
 
 ## On a phone
 

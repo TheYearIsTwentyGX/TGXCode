@@ -39,7 +39,8 @@ codex login
 A Codex session gets the same queue, worktrees, schedules, orchestrator workers,
 skills and PR review as a Claude one, and the quota pill shows its meter beside
 Claude's. Codex spend is counted in tokens, not dollars, and the Subagents editor
-is Claude Code's alone. The design is in
+is Claude Code's alone. How a Codex session differs is in
+[`docs/manual.md`](docs/manual.md#codex-the-second-runtime), and the design in
 [`docs/plans/23-codex.md`](docs/plans/23-codex.md).
 
 ---
