@@ -539,6 +539,12 @@ The cases that are not just "interrupt and send":
   does not glue your message onto it.
 - **Codex** is interrupted (`turn/interrupt`) and sent a new turn, rather than
   steered with `turn/steer`, which Codex reads only after a running command ends.
+  A message Codex had already taken into the running turn stays there — it is in
+  what the steering turn reads, but gets no turn of its own — because Codex cannot
+  give an accepted steer back.
+- **A message Claude gives back is re-sent under a new id.** The CLI silently
+  ignores a message whose id it has seen before, so a reclaimed message sent under
+  its old one simply never ran. Found by the live check, not the stub.
 
 Rows in the rail carry a `+N queued` badge, so a session you queued work for and
 walked away from says so from the outside.

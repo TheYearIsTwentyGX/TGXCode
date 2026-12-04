@@ -62,6 +62,7 @@ out({ type: 'system', subtype: 'init', session_id: sessionId, cwd: process.cwd()
 // The command queue is on from the first line, as a current build's is.
 let running = null;          // the turn in progress: {m, timer, lazy}
 const held = [];             // messages written mid-turn, waiting for the fold
+const seen = new Set();      // every uuid handed to this process
 const life = (uuid, state) => uuid && out({ type: 'command_lifecycle',
     command_uuid: uuid, state, uuid: 'lc-' + Math.random(), session_id: sessionId });
 const textOf = (m) => (m.message.content || [])
@@ -74,15 +75,21 @@ function end(text, subtype) {
     const was = running;
     running = null;
     result(text, subtype);
-    if (was) life(was.m.uuid, 'completed');
+    // An interrupted turn's own command is reported cancelled, after its result.
+    if (was) life(was.m.uuid, subtype === 'error_during_execution' ? 'cancelled' : 'completed');
     const next = held.shift();
     if (next) onUser(next);
 }
 
-function interrupt() {
-    if (!running) return;
+// The order 2.1.333 was measured to use (docs: the PR's live check): the held
+// messages' \`cancelled\` frames, then the answer to the interrupt, then the
+// tool's rejection and the interrupted marker, then the \`result\`, then
+// \`cancelled\` for the interrupted turn's own command.
+function interrupt(answer) {
+    if (!running) return answer();
     // cancel_queued: everything held for this turn goes with it.
     for (const h of held.splice(0)) life(h.uuid, 'cancelled');
+    answer();
     log({ interrupted: textOf(running.m) });
     record({ type: 'user', message: { content: '[Request interrupted by user for tool use]' } });
     end('interrupted', 'error_during_execution');
@@ -99,7 +106,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
             // LAZY: a CLI slow to get to the request — long enough for a bridge
             // to restart in between.
             const lazy = running && running.lazy;
-            const go = () => { interrupt(); answer(); };
+            const go = () => interrupt(answer);
             return lazy ? setTimeout(go, 400) : go();
         }
         if (req.subtype === 'cancel_async_message') {
@@ -117,6 +124,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         return setTimeout(() => end('answered:' + r.behavior), 50);
     }
     if (m.type !== 'user') return;
+    // The CLI remembers every uuid it has been handed and ignores a line that
+    // repeats one — no frame, no turn. Measured on 2.1.333: a message cancelled
+    // by an interrupt and re-sent under its old uuid simply vanished.
+    if (seen.has(m.uuid)) { log({ dropped: textOf(m) }); return; }
+    seen.add(m.uuid);
     if (running) { held.push(m); life(m.uuid, 'queued'); return; }
     onUser(m);
 }).on('close', () => process.exit(0));
@@ -214,6 +226,8 @@ function queueDirect(r, ...texts) {
  * waiting, and a message sent now is the next turn and is answered.
  */
 async function settlesAndDelivers(r, what) {
+    assert.deepStrictEqual(log().filter(l => l.dropped !== undefined), [],
+        `${what}: no message was re-sent under a uuid the CLI had already seen`);
     await until(() => r.state === 'idle' && !r.queue.length, 5000, `${what} to come to rest`);
     assert.strictEqual(r.inFlight.length, 0, `${what}: nothing may be left in flight`);
     const n = turns().length;

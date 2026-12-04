@@ -186,6 +186,20 @@ const CONTROL_TIMEOUT_MS = 8_000;
 const MAX_AUTO_DENIES = 2;
 
 /**
+ * A message the CLI gave back — cancelled from its queue by an interrupt or by
+ * `cancel_async_message`, or lost with the process — made ours again, and given
+ * a **new uuid**. The CLI remembers the uuids it has been handed and silently
+ * ignores a line that repeats one: measured on 2.1.333, a reclaimed message
+ * re-sent under its old uuid got no `queued`, no `started` and no turn, and sat
+ * in flight for good. The uuid is only ever the key between us and one CLI's
+ * queue, so a fresh one costs nothing.
+ */
+function unhand(entry) {
+    entry.handed = false;
+    entry.uuid = randomUUID();
+}
+
+/**
  * What a card turned down by Steer now tells the model, which reads it at once
  * in place of the tool's result. A plan's is the text alone, as Revise sends it;
  * the others say who said it, since a bare sentence in a tool result could be
@@ -636,7 +650,10 @@ class Runner extends EventEmitter {
             // Whatever was handed over and never started went down with the
             // process's own queue. It is ours again — waiting, and unsent as far
             // as anything after this is concerned, including the next process.
-            for (const q of this.queue) { q.handed = false; delete q.reclaim; }
+            for (const q of this.queue) {
+                if (q.handed) unhand(q);
+                delete q.reclaim;
+            }
             this._lifecycle = false;
             this._handshaking = false;
             if (this._fatal) {
@@ -918,7 +935,7 @@ class Runner extends EventEmitter {
             // Swept by the interrupt a steer sent (`cancel_queued`), not taken
             // back by anybody: it is still wanted, ours again, and keeps its
             // place behind the steering message. See _steer.
-            this.queue[i].handed = false;
+            unhand(this.queue[i]);
             delete this.queue[i].reclaim;
             this._queueChanged();
             this._settleIfDone();
@@ -1055,11 +1072,11 @@ class Runner extends EventEmitter {
         if (entry.handed && !entry.reclaim) {
             // In the CLI's queue: it has to come back before it can go first.
             if (!(await this._withdraw(entry))) return null;
-            entry.handed = false;
+            unhand(entry);
         }
         const i = this.queue.indexOf(entry);
         if (i >= 0) this.queue.splice(i, 1);
-        entry.handed = false;
+        if (entry.handed) unhand(entry);
         delete entry.reclaim;
         return this._steer(entry);
     }
@@ -2041,7 +2058,7 @@ class Runner extends EventEmitter {
                         if (i < 0) break;
                         if (ev.state === 'started') this.inFlight.push(this.queue.splice(i, 1)[0]);
                         else if (ev.state === 'cancelled' && this.queue[i].reclaim) {
-                            this.queue[i].handed = false;
+                            unhand(this.queue[i]);
                             delete this.queue[i].reclaim;
                         } else if (ev.state === 'cancelled' || ev.state === 'discarded') this.queue.splice(i, 1);
                         else if (ev.state === 'returned') this.queue[i].handed = false;

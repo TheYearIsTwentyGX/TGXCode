@@ -5828,7 +5828,14 @@ What decides the outcome:
   `by: "user"`.
 - **Messages already handed to the CLI** (`handed: true`) are taken back by the interrupt
   and keep their places behind the steering message; one the turn had already read is in
-  the transcript and is not sent again.
+  the transcript and is not sent again. A message taken back is re-sent as a new turn
+  under a **new uuid** (the CLI ignores a uuid it has seen), so a client must not key
+  anything on a queue entry's uuid across a steer — key on `id`, which is unchanged.
+- **On Codex a handed message is already part of the turn.** Codex accepts a
+  `turn/steer` at once and cannot give it back, so a message handed before the steer
+  stays in the interrupted turn: it is in the history the steering turn reads, but it
+  does not get a turn of its own afterwards. Only messages still waiting (not `handed`)
+  follow the steering message.
 - **Codex** is interrupted with `turn/interrupt` and the message sent with `turn/start`
   (not `turn/steer`, which is read only after a running command finishes). A steer a
   moment after a send waits up to three seconds for Codex to name the turn before
