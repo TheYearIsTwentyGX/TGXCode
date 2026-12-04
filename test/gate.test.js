@@ -4,20 +4,30 @@
 // the Host check, /pair, and the <meta> injection.
 //
 //   node gate-test.js [port]
+//
+// Two sections, tail=0 and the viewer lease, run against a second bridge this
+// file starts for itself, on its own state and its own one transcript. On the
+// shared one, "the newest session" was whatever was being worked on at that
+// moment, so it grew between one read and the next and two reads disagreed about
+// its length; and the lease count belonged to everybody who polled, an earlier
+// run of this file included.
 
 const http = require('http');
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
+const { spawn } = require('child_process');
 
+const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.argv[2] || 45901);
 const TOKEN = fs.readFileSync(
     path.join(os.homedir(), '.local/share/tgxcode/token'), 'utf8').trim();
 
-function call(pathname, { headers = {}, method = 'GET' } = {}) {
+function call(pathname, { headers = {}, method = 'GET', port = PORT } = {}) {
     return new Promise((resolve, reject) => {
         const req = http.request(
-            { host: '127.0.0.1', port: PORT, path: pathname, method, headers },
+            { host: '127.0.0.1', port, path: pathname, method, headers },
             (res) => {
                 const chunks = [];
                 res.on('data', (c) => chunks.push(c));
@@ -47,6 +57,153 @@ const PHONE = {
     'x-forwarded-proto': 'https',
     'x-forwarded-host': 'tgdylanh.tail1234.ts.net',
 };
+
+// --- a bridge of our own ----------------------------------------------------
+
+const SESSION = '11111111-2222-4333-8444-555555555555';
+
+/** One finished conversation of three exchanges, in a projects directory of its own. */
+function writeTranscript(projects, cwd) {
+    const lines = [];
+    let parentUuid = null;
+    for (let i = 0; i < 6; i++) {
+        const role = i % 2 ? 'assistant' : 'user';
+        const uuid = `00000000-0000-4000-8000-00000000000${i}`;
+        const text = `line ${i} of a conversation long enough to be worth leaving out`;
+        lines.push(JSON.stringify({
+            type: role, uuid, parentUuid, sessionId: SESSION, cwd,
+            timestamp: `2026-01-01T00:00:0${i}.000Z`,
+            message: { role, content: [{ type: 'text', text }] },
+        }));
+        parentUuid = uuid;
+    }
+    const dir = path.join(projects, cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${SESSION}.jsonl`);
+    fs.writeFileSync(file, lines.join('\n') + '\n');
+    return file;
+}
+
+/** A port the kernel offers, other than the ones the real instances live on. */
+async function freePort() {
+    for (;;) {
+        const port = await new Promise((resolve, reject) => {
+            const s = net.createServer();
+            s.on('error', reject);
+            s.listen(0, '127.0.0.1', () => {
+                const { port } = s.address();
+                s.close(() => resolve(port));
+            });
+        });
+        // Under WSL's mirrored networking the ephemeral window includes them.
+        if (port !== 45888 && !(port >= 45899 && port <= 45918)) return port;
+    }
+}
+
+/**
+ * Start it, and resolve once *this child* says it is listening. A health check
+ * would also be satisfied by whoever else took the port in the meantime, so a
+ * child that exits first is tried again on another.
+ */
+async function startBridge(env) {
+    let said = '';
+    for (let tries = 0; tries < 5; tries++) {
+        const port = await freePort();
+        const child = spawn(process.execPath, [path.join(ROOT, 'bridge', 'server.js')], {
+            cwd: ROOT,
+            env: { ...env, TGXCODE_PORT: String(port) },
+            stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        said = '';
+        const up = await new Promise((resolve) => {
+            const timer = setTimeout(() => resolve(false), 30_000);
+            const done = (v) => { clearTimeout(timer); resolve(v); };
+            const hear = (c) => { said += c; if (said.includes('bridge listening on')) done(true); };
+            child.stdout.on('data', hear);
+            child.stderr.on('data', hear);
+            child.on('exit', () => done(false));
+        });
+        if (up) return { child, port };
+        child.kill('SIGKILL');
+    }
+    throw new Error(`could not start a bridge of our own:\n${said}`);
+}
+
+async function withOwnBridge(checks) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tgx-gate-'));
+    const at = (name) => path.join(tmp, name);
+    const file = writeTranscript(at('projects'), ROOT);
+    let bridge = null;
+    try {
+        bridge = await startBridge({
+            ...process.env,
+            XDG_DATA_HOME: at('data'),
+            XDG_CACHE_HOME: at('cache'),
+            TGXCODE_PROJECTS_DIR: at('projects'),
+            TGXCODE_REGISTRY_DIR: at('registry'),
+            TGXCODE_PREFS_DIR: at('prefs'),
+            CLAUDE_CONFIG_DIR: at('claude'),
+            CODEX_HOME: at('codex'),
+            TGXCODE_NO_HOST: '1',
+        });
+        const token = fs.readFileSync(path.join(at('data'), 'tgxcode', 'token'), 'utf8').trim();
+        const get = (pathname, headers = {}) => call(pathname,
+            { port: bridge.port, headers: { authorization: `Bearer ${token}`, ...headers } });
+        // It listens before its first scan of the transcripts has finished.
+        const deadline = Date.now() + 30_000;
+        for (;;) {
+            const list = JSON.parse((await get('/api/sessions')).body);
+            if (list.sessions.some(s => s.sessionId === SESSION)) break;
+            if (Date.now() > deadline) throw new Error('our transcript was never indexed');
+            await new Promise(r => setTimeout(r, 50));
+        }
+        await checks({ get, port: bridge.port, file });
+    } finally {
+        if (bridge && bridge.child.exitCode === null) {
+            const gone = new Promise(r => bridge.child.once('exit', r));
+            bridge.child.kill();
+            await gone;
+        }
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+}
+
+async function ownBridgeChecks({ get, port, file }) {
+    console.log('\n--- tail=0: metadata without the transcript ---');
+    // A client's polling fallback leans on this — the Android app's does: liveness
+    // for the open session at a few hundred bytes rather than a whole conversation.
+    // `slice(-0)` returns everything, so getting this wrong makes the cheapest call
+    // the most expensive one — hence a test rather than trust.
+    const read = async (query) => JSON.parse((await get(`/api/sessions/${SESSION}${query}`)).body);
+    const full = await read('');
+    const none = await read('?tail=0');
+    const one = await read('?tail=1');
+    check('the whole transcript has all six', full.events.length, 6);
+    check('tail=0 returns no events', none.events.length, 0);
+    check('tail=1 returns exactly one', one.events.length, 1);
+    check('tail=0 still reports the offset', none.offset, fs.statSync(file).size);
+    check('and the same offset as a full read', none.offset, full.offset);
+    check('tail=0 still carries the runner slot', 'runner' in none, true);
+    check('and says what it withheld', none.truncated && none.truncated.total,
+        full.events.length);
+    check('tail=0 is smaller than the whole transcript',
+        JSON.stringify(none).length < JSON.stringify(full).length, true);
+
+    console.log('\n--- a polling client can hold a viewer lease ---');
+    // The fallback docs/api.md prescribes drops the stream, and a client that has
+    // dropped it is not in `clients` — so without this every ask was auto-denied.
+    const health = async () => JSON.parse((await call('/api/health', { port })).body);
+    const viewers = async () => (await health()).pollingViewers;
+    check('health reports polling viewers', await viewers(), 0);
+    await get('/api/overview');
+    check('a poll without the header takes no lease', await viewers(), 0);
+    await call('/api/overview', { port, headers: { 'x-tgxcode-viewer': 'gate-noauth' } });
+    check('nor does one without the token', await viewers(), 0);
+    await get('/api/overview', { 'x-tgxcode-viewer': 'gate-probe' });
+    check('a poll carrying it does', await viewers(), 1);
+    await get('/api/overview', { 'x-tgxcode-viewer': 'gate-probe' });
+    check('and polling again renews it rather than adding one', await viewers(), 1);
+}
 
 (async () => {
     console.log(`\n--- the gate (bridge on ${PORT}) ---`);
@@ -102,47 +259,7 @@ const PHONE = {
     check('a LAN IP is fine',
         (await call('/api/sessions', { headers: { ...BEARER, host: '10.11.64.43:45901' } })).status, 200);
 
-    console.log('\n--- tail=0: metadata without the transcript ---');
-    // A client's polling fallback leans on this — the Android app's does: liveness
-    // for the open session at a few hundred bytes rather than a whole conversation.
-    // `slice(-0)` returns everything, so getting this wrong makes the cheapest call
-    // the most expensive one — hence a test rather than trust.
-    const list = JSON.parse((await call('/api/sessions?limit=1', { headers: BEARER })).body);
-    const id = list.sessions[0] && list.sessions[0].sessionId;
-    if (id) {
-        const full = JSON.parse((await call(`/api/sessions/${id}`, { headers: BEARER })).body);
-        const none = JSON.parse((await call(`/api/sessions/${id}?tail=0`, { headers: BEARER })).body);
-        const one = JSON.parse((await call(`/api/sessions/${id}?tail=1`, { headers: BEARER })).body);
-        check('tail=0 returns no events', none.events.length, 0);
-        check('tail=1 returns exactly one', one.events.length, Math.min(1, full.events.length));
-        check('tail=0 still reports the offset', typeof none.offset, 'number');
-        check('and the same offset as a full read', none.offset, full.offset);
-        check('tail=0 still carries the runner slot', 'runner' in none, true);
-        check('and says what it withheld', none.truncated && none.truncated.total,
-            full.events.length);
-        check('tail=0 is smaller than the whole transcript',
-            JSON.stringify(none).length < JSON.stringify(full).length, true);
-    } else {
-        console.log('  --   no sessions indexed; skipped');
-    }
-
-    console.log('\n--- a polling client can hold a viewer lease ---');
-    // The fallback docs/api.md prescribes drops the stream, and a client that has
-    // dropped it is not in `clients` — so without this every ask was auto-denied.
-    {
-        const health = async () => JSON.parse((await call('/api/health')).body);
-        const before = (await health()).pollingViewers;
-        check('health reports polling viewers', typeof before, 'number');
-        await call('/api/overview', { headers: BEARER });
-        check('a poll without the header takes no lease', (await health()).pollingViewers, before);
-        await call('/api/overview', { headers: { 'x-tgxcode-viewer': 'gate-noauth' } });
-        check('nor does one without the token', (await health()).pollingViewers, before);
-        await call('/api/overview', { headers: { ...BEARER, 'x-tgxcode-viewer': 'gate-probe' } });
-        check('a poll carrying it does', (await health()).pollingViewers, before + 1);
-        await call('/api/overview', { headers: { ...BEARER, 'x-tgxcode-viewer': 'gate-probe' } });
-        check('and polling again renews it rather than adding one',
-            (await health()).pollingViewers, before + 1);
-    }
+    await withOwnBridge(ownBridgeChecks);
 
     console.log('\n--- token injection into the page ---');
     const page = await call('/');

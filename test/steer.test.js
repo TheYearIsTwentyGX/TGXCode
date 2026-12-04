@@ -131,7 +131,12 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     seen.add(m.uuid);
     if (running) { held.push(m); life(m.uuid, 'queued'); return; }
     onUser(m);
-}).on('close', () => process.exit(0));
+}).on('close', () => {
+    // A DEAF turn does not notice its stdin closing either. The kill path closes
+    // it and then signals; a stub that left on the EOF could be gone before the
+    // SIGTERM was handled, with no torn line behind it.
+    if (!(running && running.deaf)) process.exit(0);
+});
 
 function onUser(m) {
     const text = textOf(m);
@@ -139,7 +144,7 @@ function onUser(m) {
     life(m.uuid, 'started');
     log({ text, files: (m.message.content || []).filter(b => b.type !== 'text').length });
     record({ type: 'user', message: { content: text } });
-    running = { m, timer: null, lazy: /\\bLAZY\\b/.test(text) };
+    running = { m, timer: null, lazy: /\\bLAZY\\b/.test(text), deaf: /\\bdeaf\\b/.test(text) };
     // A tool call that runs until interrupted, or for the given milliseconds.
     const tools = /\\bTOOLS(\\d+)\\b/.exec(text);
     if (tools) {
