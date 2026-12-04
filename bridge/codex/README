@@ -1,7 +1,7 @@
 bridge/codex/ — talking to `codex app-server`
 =============================================
 
-Tested Codex versions: >=0.172.0 <0.173.0
+Tested Codex versions: >=0.172.0 <0.175.0
 
 That range is also TESTED in protocol.js, and test/codex-rpc.test.js fails when
 the two disagree. A Codex outside it may work; it has not been looked at. The
@@ -55,11 +55,20 @@ Only Node built-ins, like everything else under bridge/.
 Upgrading Codex
 ---------------
 
-1. `npm i -g @openai/codex@<new>` and `codex --version`.
+1. Install the new one beside the global one, not over it: live sessions and
+   other work use the global `codex` while you test.
+
+     npm i --prefix <scratch> @openai/codex@<new>
+     export TGXCODE_CODEX_BIN=<scratch>/node_modules/.bin/codex
+
+   Every dev bridge, the recorder and client.js take the binary from
+   TGXCODE_CODEX_BIN. Give each version its own scratch CODEX_HOME: a newer
+   Codex migrates the state databases it finds. Updating the global install
+   (`npm i -g @openai/codex@<new>`) is the user's call, once the pass lands.
 2. Regenerate the schema beside the old one, both variants:
 
-     codex app-server generate-json-schema --experimental --out /tmp/s-exp
-     codex app-server generate-json-schema --out /tmp/s-stable
+     $TGXCODE_CODEX_BIN app-server generate-json-schema --experimental --out /tmp/s-exp
+     $TGXCODE_CODEX_BIN app-server generate-json-schema --out /tmp/s-stable
      mkdir -p docs/codex-schema/<new>/{experimental,stable}
      cp /tmp/s-exp/codex_app_server_protocol.schemas.json    docs/codex-schema/<new>/experimental/
      cp /tmp/s-stable/codex_app_server_protocol.schemas.json docs/codex-schema/<new>/stable/
@@ -67,7 +76,10 @@ Upgrading Codex
    Only the combined bundle is committed. The generator also writes one file
    per type (about 6 MB more), all of which is in the bundle.
 3. `diff` the two versions' bundles. Renamed or removed methods are the ones
-   that break us; new notifications are harmless until we want them.
+   that break us; new notifications are harmless until we want them. The
+   schema does not show behaviour: 0.174.0's only breaking change (a second
+   writer refused on `thread/resume`) was found by a mode change on a dev
+   bridge, not in the diff. Drive the live checks too.
 4. Update TESTED and the two lists in protocol.js, and the range above.
 5. Re-record the fixtures (test/fixtures/codex/record.js --list), read them
    before committing (the repo is public; the recorder scrubs what it knows
@@ -77,8 +89,13 @@ Upgrading Codex
    the MCP server in the thread config connects to. `plain`, `command-approval`
    and `interrupt` open with the adapter's own handshake, so they must be
    re-recorded whenever that handshake changes; `node test/codex-stub.test.js`
-   fails, naming record.js, when it has and they have not.
-6. Re-check the plan's *Measured on* table, and move what changed into it.
+   fails, naming record.js, when it has and they have not. A turn may look
+   above its cwd (0.174.0's reviewer runs `find ..`), which is why each cwd
+   sits in a directory of its own; grep the recordings for `/tmp/` paths other
+   than the scenario's own before committing. Tests read what changes with
+   every recording (cwd suffixes, thread ids, the version) from the fixture
+   itself; one that pins the model's wording will need loosening instead.
+6. Re-check the plan's *Measured on* table, and add one for the new version.
 
 Fit with the runtime contract
 -----------------------------

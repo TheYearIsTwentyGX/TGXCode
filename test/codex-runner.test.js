@@ -59,7 +59,10 @@ function recorded(name) {
         .map(l => JSON.parse(l).msg);
     const thread = msgs.find(m => m.result && m.result.thread).result.thread.id;
     const turn = msgs.find(m => m.result && m.result.turn).result.turn.id;
-    return { thread, turn };
+    // `initialize` answers with a userAgent ending in the version that recorded it.
+    const agent = msgs.find(m => m.result && m.result.userAgent).result.userAgent;
+    const version = (/(\d+\.\d+\.\d+)/.exec(agent) || [])[1] || null;
+    return { thread, turn, version };
 }
 
 async function until(fn, ms, what) {
@@ -166,6 +169,41 @@ async function nextIsDelivered(r, expected, what) {
 }
 
 (async () => {
+    // --- a replacement process resumes once the old one lets go of the thread -------------------
+    {
+        // 0.174.0 refuses a second writer; a mode change starts the new process
+        // while the old one is still exiting, so the first resume loses the race.
+        const writer = { code: -32600, message: 'thread t-1 already has an active writer' };
+        const adapterWith = (refusals) => {
+            const calls = [];
+            const a = new codex.CodexAdapter({ rpc: async (method, params) => {
+                calls.push(method);
+                if (method === 'account/read') return { account: { type: 'chatgpt' } };
+                if (method === 'thread/resume' && refusals-- > 0) throw Object.assign(new Error(writer.message), writer);
+                return {};
+            } });
+            a.writerWait = { totalMs: 200, stepMs: 10 };
+            return { a, calls };
+        };
+        const o = { cwd: '/w', isNew: false, sessionId: 't-1', permissionMode: 'manual' };
+
+        const late = adapterWith(3);
+        await late.a.handshake(o);
+        assert.strictEqual(late.calls.filter(m => m === 'thread/resume').length, 4, 'retried until it let go');
+
+        const held = adapterWith(Infinity);
+        await assert.rejects(held.a.handshake(o), (e) => e.kind === 'busy-elsewhere'
+            && /another process/.test(e.message), 'a writer that never lets go is busy elsewhere');
+
+        const other = new codex.CodexAdapter({ rpc: async (method) => {
+            if (method === 'thread/resume') throw new Error('no rollout found for thread t-1');
+            return { account: {} };
+        } });
+        other.writerWait = { totalMs: 200, stepMs: 10 };
+        await assert.rejects(other.handshake(o), (e) => e.kind === 'missing', 'other refusals are not retried');
+        ok('a resume refused for an active writer is retried, and reported as busy elsewhere if it stays');
+    }
+
     // --- a plain turn: the handshake gates, Codex mints the id ------------------------------------
     {
         const r = runner('plain');
@@ -180,7 +218,7 @@ async function nextIsDelivered(r, expected, what) {
         assert.strictEqual(minted.length, 1);
         assert.strictEqual(minted[0].from, placeholder);
         assert.strictEqual(r.sessionId, recorded('plain').thread, 'the id Codex minted');
-        assert.strictEqual(r.claudeVersion, '0.172.0', 'the version, from initialize');
+        assert.strictEqual(r.claudeVersion, recorded('plain').version, 'the version, from initialize');
         await nextIsDelivered(r, ['hello'], 'a plain turn');
         assert.ok(wire().some(l => l.tail), 'the second turn was played past the recording');
         ok('a plain turn: gated handshake, minted id, and the next message delivered once');
@@ -310,7 +348,8 @@ async function nextIsDelivered(r, expected, what) {
         assert.deepStrictEqual(r.answerPermission(card.requestId, 'allow', { answers: { [card.input.questions[0].question]: 'Blue' } }),
             { ok: true });
         await until(() => r.state === 'idle' && r.lastResultText === 'pong', 5000, 'the answer, as a turn');
-        assert.deepStrictEqual(turnTexts(), ['ask me', 'Colour preference\nBlue'], 'the answer went as the next turn, once');
+        assert.deepStrictEqual(turnTexts(), ['ask me', `${card.input.questions[0].question}\nBlue`],
+            'the answer went as the next turn, once');
         assert.strictEqual(r.pendingPermission, null);
         ok('an async question is a follow-up card: answering it sends the next turn');
     }
@@ -323,7 +362,7 @@ async function nextIsDelivered(r, expected, what) {
         const card = r.status().pendingPermission;
         assert.strictEqual(card.kind, 'plan');
         assert.strictEqual(card.followUp, true);
-        assert.match(card.input.plan, /scratch-space README/);
+        assert.match(card.input.plan, /scratch[ -]space readme/i);
         assert.deepStrictEqual(r.answerPermission(card.requestId, 'allow', { mode: 'acceptEdits' }), { ok: true });
         await until(() => turnTexts().length === 2 && r.state === 'idle', 5000, 'the implementing turn');
         assert.strictEqual(turnTexts()[1], 'Implement the plan.');

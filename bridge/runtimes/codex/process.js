@@ -219,6 +219,29 @@ function startError(kind, message) {
     return Object.assign(new Error(message), { kind });
 }
 
+// Since 0.174.0 a thread has one writer, and `thread/resume` from a second
+// app-server is refused -32600 "thread <id> already has an active writer" while
+// the first is alive (0.172.0 let it through). A model, effort or mode change
+// retires the old process and starts the new one at once (Pool.send in
+// bridge/runner.js), and the old one takes about a second to exit when it has
+// MCP servers to stop, so the first resume of a replacement usually loses that
+// race. It is retried until the writer lets go; one that never does is another
+// process holding the thread for real.
+const WRITER_RE = /already has an active writer/i;
+const WRITER_WAIT = { totalMs: 10_000, stepMs: 250 };
+
+async function resumeWhenFree(resume, { totalMs, stepMs } = WRITER_WAIT) {
+    const deadline = Date.now() + totalMs;
+    for (;;) {
+        try {
+            return await resume();
+        } catch (err) {
+            if (!WRITER_RE.test(err.message) || Date.now() + stepMs > deadline) throw err;
+            await new Promise(r => setTimeout(r, stepMs));
+        }
+    }
+}
+
 /**
  * The environment a Codex process runs in: the bridge's, less the variables that
  * are about *this* bridge (the port, a terminal pane's session id — see
@@ -390,6 +413,7 @@ class CodexAdapter {
     constructor({ rpc, notify }) {
         this.rpc = rpc;
         this.notify = notify || (() => false);
+        this.writerWait = WRITER_WAIT;  // how long a resume waits out another writer
         this.seq = 0;
         this.own = new Map();        // our turn ids -> {kind:'start'|'steer', uuid}
         this.verbs = new Map();      // the runner's ids -> verb, for reading replies
@@ -496,10 +520,17 @@ class CodexAdapter {
             }
             return;
         }
-        const resume = () => this.rpc('thread/resume', { threadId: o.sessionId, ...common, excludeTurns: true });
+        const resume = () => resumeWhenFree(
+            () => this.rpc('thread/resume', { threadId: o.sessionId, ...common, excludeTurns: true }),
+            this.writerWait);
         try {
             await resume();
         } catch (err) {
+            if (WRITER_RE.test(err.message)) {
+                throw startError('busy-elsewhere', 'Codex has this conversation open in another '
+                    + 'process (a `codex` in a terminal, most likely), so it cannot be continued '
+                    + 'here. Close that one, or branch off a copy to keep going.');
+            }
             // An archived thread is brought back once, as t3code does.
             if (/archiv/i.test(err.message)) {
                 try {

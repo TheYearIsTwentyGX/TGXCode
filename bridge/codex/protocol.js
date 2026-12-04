@@ -17,9 +17,9 @@ const TESTED = {
     /** Lowest `codex --version` the fixtures were recorded with. */
     min: '0.172.0',
     /** First version we have not looked at. Exclusive. */
-    below: '0.173.0',
+    below: '0.175.0',
     /** Directory under docs/codex-schema/ that these lists come from. */
-    schema: '0.172.0',
+    schema: '0.174.0',
 };
 
 const KNOWN_NOTIFICATIONS = Object.freeze([

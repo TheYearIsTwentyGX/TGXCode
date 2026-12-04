@@ -22,7 +22,7 @@
 // added — is shown as it is and not rewritten unless somebody picks another.
 
 // The Codex this catalogue was read against.
-const AGAINST_VERSION = '0.172.0';
+const AGAINST_VERSION = '0.174.0';
 
 // TGXCode sends its own approval policy and sandbox on every turn
 // (bridge/runtimes/codex/process.js, D5), so saying nothing would promise a

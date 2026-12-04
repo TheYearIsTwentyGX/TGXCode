@@ -181,7 +181,8 @@ function schemaLists() {
 
     assert.strictEqual(protocol.inTestedRange('codex-cli 0.172.0'), true);
     assert.strictEqual(protocol.inTestedRange('codex-cli 0.172.9'), true);
-    assert.strictEqual(protocol.inTestedRange('codex-cli 0.173.0'), false);
+    assert.strictEqual(protocol.inTestedRange('codex-cli 0.174.0'), true);
+    assert.strictEqual(protocol.inTestedRange('codex-cli 0.175.0'), false);
     assert.strictEqual(protocol.inTestedRange('0.160.1'), false);
     assert.strictEqual(protocol.inTestedRange('nonsense'), null);
     const readme = fs.readFileSync(path.join(__dirname, '..', 'bridge', 'codex', 'README'), 'utf8');

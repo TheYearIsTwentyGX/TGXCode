@@ -188,8 +188,10 @@ const ok = (what) => { pass++; console.log(`  ok  ${what}`); };
         assert.strictEqual(spend.forSession(index, child.id), null, 'an agent is not a session');
         ok('a spawned agent\'s tokens are its parent\'s, once');
 
+        // A day after the recording, so the 30-day window holds it whenever it was made.
+        const recordedAt = Date.parse(linesOf('command-approval').at(-1).timestamp);
         const r = rollup(spend.entries(index, { includeTest: true }), {
-            days: 30, now: Date.parse('2026-11-30T12:00:00Z'),
+            days: 30, now: recordedAt + 86400000,
         });
         assert.strictEqual(r.totals.tokens, 0, 'nothing of Codex\'s is in Claude\'s figures');
         assert.strictEqual(r.unpricedTokens, 0);
