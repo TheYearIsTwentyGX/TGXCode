@@ -756,6 +756,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/phone-installs.js` | APKs filed for the phone: the copy and its sha256, the state the phone reports, the first-`downloading` claim, progress heartbeats, `stalled` and the 3-minute release of a claim gone quiet, retry, and the 24h retention |
 | `bridge/shell-build.js` | What a shell built from this checkout would be — the hash of what gets packaged, the version — and running that build for the page |
 | `bridge/handoff.js` | The rules a handoff has to pass: the loop guard, and what waking a session would run into |
+| `bridge/handoff-mode.js` | Which permission mode a handoff leaves its recipient in: the user's policy per recipient type, the sender's choice, and the cap no setting loosens |
 | `bridge/slash-commands.js` | What slash commands a directory has, for composer completion |
 | `bridge/file-search.js` | Files and directories under a working directory for the composer's `@` menu: git or bounded walk, cached, ranked |
 | `bridge/auth.js` | The access token, and telling local from remote apart |

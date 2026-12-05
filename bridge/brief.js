@@ -139,7 +139,7 @@ const SECTIONS = [
         text: `## Sessions & handoffs
 
 Three tools, three intents:
-- message_session hands a fact to a session that owns related work: you changed an API it uses, or found a bug in its checkout. Find it with list_sessions. It wakes in plan mode and comes back to the user with a plan, so write for an agent with none of your context: the files, what changed, what you expect.
+- message_session hands a fact to a session that owns related work: you changed an API it uses, or found a bug in its checkout. Find it with list_sessions. A session it has to wake is usually put in plan mode and comes back to the user with a plan; one already running keeps its mode unless the user's setting lets you pass permissionMode, never above your own. Write for an agent with none of your context: the files, what changed, what you expect.
 - suggest_session offers the user a new session as a one-click card. Use it for worthwhile work outside your task, and do not start that work yourself.
 - Your own Agent tool is for work you were asked to do now.
 

@@ -523,7 +523,7 @@ function renderPeerMessage(ev) {
  * — so there is nobody to reply to and the interesting fact is that the session
  * is awake at all. Hence no Reply button: the sender is addressed by session id,
  * not by a name the composer could insert, and the thing to do about a handoff
- * is read the plan the session is about to produce.
+ * is read what the session makes of it — a plan, when it was put in plan mode.
  *
  * The card is drawn from the wrapper's attributes rather than from the peer
  * list, so it needs no fetch and does not go through warmPeers.
@@ -534,6 +534,10 @@ function renderHandoff(ev) {
     if (ev.title) body.push(el('div', { class: 'peer-sub' }, ev.title));
     else if (ev.fromProject) body.push(el('div', { class: 'peer-sub' }, ev.fromProject));
     body.push(el('div', { class: 'prose', html: renderMarkdown(ev.text || '') }));
+    // Which mode the message ran in, and why: the user's setting, the sender's
+    // choice, or the cap (bridge/handoff-mode.js). The bridge's sentence, not the
+    // sender's. Absent on a handoff from before it was written down.
+    if (ev.modeNote) body.push(el('div', { class: 'peer-sub handoff-mode' }, ev.modeNote));
 
     // Only when the sender is a session this app can show. `from` is the id the
     // sending session was *started* as, so a session that forked since is not

@@ -27,6 +27,7 @@ const orchestration = require('../orchestration');
 const { broadcast, clients, sseSend } = require('../events');
 const { openFile } = require('../explorer');
 const { HandoffLimit, stateOf: handoffState, wakeFailure, wakes } = require('../handoff');
+const handoffMode = require('../handoff-mode');
 const { NEXT, readJson, send } = require('../http');
 const { MAX_PER_SESSION: MAX_LATER_PER_SESSION } = require('../later');
 const { PERMISSION_MODES } = require('../runner');
@@ -701,9 +702,14 @@ async function handle(req, res, url, pathname, seg, who) {
         // does. So this is /send with four differences, and each is the reason it
         // is not a flag on /send:
         //
-        //   * the mode is not the caller's to choose. Forced to `plan`, so a
-        //     woken session comes back with a plan for the user instead of
-        //     editing a checkout nobody is watching.
+        //   * the mode is the user's setting first and the caller's second.
+        //     `handoff` in prefs picks a policy per recipient type — the sender
+        //     chooses, plan is forced, or the mode is never touched — and the
+        //     sender's `permissionMode` (absent: `inherit`) counts only under
+        //     the first, capped at its own mode and never `bypassPermissions`.
+        //     Shipped so that a woken session still comes back with a plan
+        //     rather than editing a checkout nobody is watching. See
+        //     bridge/handoff-mode.js.
         //   * refusals a person would never hit. Handing work to yourself, and
         //     handing it to a session running in a terminal, which /send only
         //     discovers by failing a spawn.
@@ -720,6 +726,14 @@ async function handle(req, res, url, pathname, seg, who) {
             if (!text) {
                 return send(res, 400, {
                     error: 'text is required — say what the other session needs to know.',
+                });
+            }
+            const requested = body.permissionMode == null || body.permissionMode === ''
+                ? 'inherit' : String(body.permissionMode);
+            if (!handoffMode.REQUESTS.includes(requested)) {
+                return send(res, 400, {
+                    error: `permissionMode must be one of ${handoffMode.REQUESTS.join(', ')} — `
+                        + 'or leave it out, which is inherit: the other session keeps its mode.',
                 });
             }
 
@@ -762,7 +776,31 @@ async function handle(req, res, url, pathname, seg, who) {
             // Read before ensure(), which is about to change the answer.
             const woke = wakes(st);
 
-            const r = pool.ensure(sessionId, { cwd, permissionMode: 'plan' });
+            // The sender's own mode is its ceiling: its live process's if it has
+            // one — it is mid-turn, calling the tool — else the one it was last
+            // seen in. Neither, and the ceiling is plan (handoff-mode.js).
+            const senderSt = from ? pool.statuses()[from] || null : null;
+            const senderMode = (senderSt && senderSt.permissionMode)
+                || (sender && sender.permissionMode) || null;
+            // What it runs in now, as wakes.js reads it for a wake. Passed to
+            // ensure() explicitly even when nothing changes, because a session with
+            // no runner and no mode given would start in `auto`.
+            const current = normalizeMode((st && st.permissionMode) || summary.permissionMode);
+            const decision = handoffMode.resolve({
+                setting: prefs.forCwd().handoff,
+                recipient: handoffMode.recipientKind(summary, st),
+                current, requested, senderMode,
+                // `busy` exactly as pool.ensure reads it: the one state in which
+                // it leaves the runner as it is and queues the message.
+                busy: !!(st && st.state === 'busy'),
+            });
+            const note = handoffMode.noteFor(decision);
+            // A backstop: this route is local-only already (server.js), so the
+            // remote pair never reaches here, and the cap keeps bypass out.
+            const modeRefused = decision.changed ? modeRefusal(decision.after, who) : null;
+            if (modeRefused) return send(res, 403, { error: modeRefused, remote: true });
+
+            const r = pool.ensure(sessionId, { cwd, permissionMode: decision.after });
             const entry = r.send(handoffEnvelope({
                 text,
                 // Provenance, not authority. The id is whatever the sending
@@ -774,6 +812,8 @@ async function handle(req, res, url, pathname, seg, who) {
                 fromTitle: sender ? sender.title : null,
                 fromProject: sender ? sender.projectName : null,
                 title: body.title ? String(body.title).trim() : null,
+                mode: decision.after,
+                modeNote: note,
             }));
             // A handoff that never landed must not be reported as delivered. The
             // sender is about to finish its turn and tell the user it passed the
@@ -795,6 +835,12 @@ async function handle(req, res, url, pathname, seg, who) {
             return send(res, 200, {
                 ok: true, id: entry.id, sessionId, cwd, woke, status,
                 queued: status.queue.some(q => q.id === entry.id),
+                mode: {
+                    recipient: decision.recipient, policy: decision.policy,
+                    requested: decision.requested, before: decision.before,
+                    after: decision.after, changed: decision.changed,
+                    reason: decision.reason, note,
+                },
             });
         }
 

@@ -327,9 +327,16 @@ const MESSAGE = {
         '{sites:[...]} instead of a bare array, and web/app.js:412 still unwraps',
         'the old shape" is not.',
         '',
-        'The session you wake resumes in plan mode, so it will investigate and come',
-        'back with a plan for the user to approve rather than start editing. That is',
-        'deliberate — you are handing over a fact, not issuing an order.',
+        'Which permission mode it runs your message in is mostly the user\'s',
+        'setting, not yours. Typically a session that has to be resumed for it is',
+        'put in plan mode, so it investigates and comes back with a plan for the',
+        'user; one that is already running keeps its mode. Where the setting lets',
+        'the sender choose, pass `permissionMode`: `inherit` (the default) leaves',
+        'its mode alone, `plan` asks it to come back with a plan. You cannot give',
+        'it a mode more permissive than your own, and never bypassPermissions — a',
+        'request over that is not applied, and the reply says so. The reply always',
+        'says which mode it ended up in and why. You are handing over a fact, not',
+        'issuing an order, so plan is the right ask when in doubt.',
         '',
         'One handoff per session. If you have more to say, say it in your reply',
         'rather than sending again; a second message to the same session a minute',
@@ -350,6 +357,13 @@ const MESSAGE = {
             title: {
                 type: 'string',
                 description: 'A short label for the card — a few words, not a sentence.',
+            },
+            permissionMode: {
+                type: 'string',
+                enum: ['inherit', 'plan', 'manual', 'acceptEdits', 'auto', 'dontAsk'],
+                description: 'The mode to run your message in, if the user\'s setting lets the '
+                    + 'sender choose. inherit (the default) leaves the session\'s mode as it is. '
+                    + 'Capped at your own mode.',
             },
         },
         required: ['sessionId', 'text'],
@@ -1305,6 +1319,11 @@ async function callMessage(id, args) {
         from: SESSION_ID,
         text: body,
         title: typeof args.title === 'string' ? args.title.trim() : null,
+        // Passed through as given: the route validates it and answers a bad one
+        // with a sentence, and bypassPermissions is refused there, with a report,
+        // rather than here with a schema error.
+        ...(typeof args.permissionMode === 'string' && args.permissionMode.trim()
+            ? { permissionMode: args.permissionMode.trim() } : {}),
     });
     if (r.error) return toolError(id, r.error);
     // Every refusal the route makes is written for a model to read, so it goes
@@ -1318,12 +1337,20 @@ async function callMessage(id, args) {
         : queued
             ? 'That session is mid-turn, so your message is queued behind what it is doing.'
             : 'That session picked your message up as its next turn.';
+    // Which mode it runs in, and why — the user's setting, your choice, or the
+    // cap. Written by the bridge (bridge/handoff-mode.js), so it is said as is.
+    const mode = (r.body && r.body.mode) || null;
+    const capped = mode && (mode.reason === 'cap-sender' || mode.reason === 'cap-bypass');
+    const then = mode && mode.after === 'plan'
+        ? 'It will come back with a plan for the user rather than a finished change.'
+        : 'It decides what to do with it, and asks the user where a decision is theirs.';
     return say(id, [
         `Delivered. ${how}`,
-        'It resumes in plan mode and will come back with a plan for the user rather than a',
-        'finished change. Do not send again, and do not do the work yourself — say in your',
+        mode ? `${mode.note}${capped ? ' The mode you asked for was not applied.' : ''}` : '',
+        then,
+        'Do not send again, and do not do the work yourself — say in your',
         'reply that you handed it over, and move on.',
-    ].join(' '));
+    ].filter(Boolean).join(' '));
 }
 
 /** `<sessionId>:<toolUseId>` → the two halves, or null. */
