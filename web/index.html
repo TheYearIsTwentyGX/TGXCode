@@ -954,6 +954,10 @@
               </div>
             </div>
 
+            <!-- Formatting tools for the box below, shown by Aa. Drawn by
+                 web/composer/formatting.js. -->
+            <div id="fmt-bar" class="fmt-bar" role="toolbar" aria-label="Formatting" hidden></div>
+
             <div class="input-row">
               <!-- Behind the textarea, holding the same text in transparent ink
                    with the find matches marked — a textarea cannot style its own
@@ -1000,6 +1004,8 @@
                 <div id="wispr-menu" class="snip-menu later-menu wispr-menu" role="listbox" hidden
                      aria-label="Wispr Flow transforms"></div>
               </div>
+              <button id="btn-format" class="btn-format" type="button" aria-pressed="false"
+                      aria-controls="fmt-bar" aria-label="Formatting tools">Aa</button>
               <input id="attach-input" type="file" multiple hidden aria-hidden="true">
               <button id="btn-attach" class="btn-attach" type="button" disabled
                       title="Attach files (or paste, or drop them here)"
@@ -1838,6 +1844,7 @@
           <!-- rows="2" and no min-height: the box is sized by its contents from
                the first keystroke, so a one-line prompt does not sit in a tall
                empty well. -->
+          <div id="new-fmt-bar" class="fmt-bar" role="toolbar" aria-label="Formatting" hidden></div>
           <textarea id="new-prompt" class="grow" rows="2"
                     placeholder="What should this session do?"
                     role="combobox" aria-expanded="false" aria-autocomplete="list"
@@ -1862,6 +1869,9 @@
               <div id="new-snip-menu" class="snip-menu" role="listbox" hidden
                    aria-label="Snippets"></div>
             </div>
+            <button id="new-btn-format" class="btn small btn-format-small" type="button"
+                    aria-pressed="false" aria-controls="new-fmt-bar"
+                    aria-label="Formatting tools">Aa</button>
             <!-- web/new-session/issues.js. Shown only where the directory has a
                  GitHub origin and gh can read it. -->
             <button id="new-issue" class="btn small" type="button" hidden

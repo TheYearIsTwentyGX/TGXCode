@@ -2779,6 +2779,12 @@ only in the composer, which it steers with, and on a focused queue chip, which i
 promotes, and does nothing anywhere else. While it is bound to its default,
 Ctrl+Shift+Enter is not also a Ctrl+Enter send.
 
+The `format.*` commands (group `Formatting`: `format.bold`, `.italic`, `.strike`,
+`.code`, `.codeBlock`, `.link`, `.numberedList`, `.bulletList`, `.quote`) write
+Markdown into the message box that has the focus — the conversation's composer or
+the Start dialog's — and do nothing anywhere else. Nothing about the message on the
+wire changes: it is the same `text`.
+
 `attention.next` (**`Alt+N`**, "Next needing you") opens the session that has waited
 longest for you: the first entry of `GET /api/attention`'s `asks`, then of its `unread`,
 that is not the session on screen. The walk continues from where the last press landed,

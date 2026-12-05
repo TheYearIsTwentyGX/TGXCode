@@ -67,6 +67,11 @@ cancel, and [`sudo`](docs/manual.md#approving-sudo) and
 [secrets](docs/manual.md#secrets) are asked for the same way, so the agent never
 sees the password.
 
+**Formatting without remembering the marks.** **Aa** beside the box gives bold,
+lists, quotes, links and code blocks, with the usual shortcuts, and your message
+is drawn formatted in the transcript.
+([More](docs/manual.md#formatting-the-message))
+
 **A queue that reaches the turn at its next step.** Write while an agent is busy
 and the message waits above the composer. The next time the agent runs a tool,
 the turn reads it after that step, the way a terminal does. Reorder, edit or drop
@@ -873,6 +878,8 @@ Two rules worth knowing before you send a patch:
 | `web/composer/slash.js` | `makeComposer`, the live composer (`live`), the popover machinery `/` and `@` share — selection, paging, the capture-phase keyboard map — and `/` completion |
 | `web/composer/mentions.js` | `@` completion over files and the other running sessions, and inserting a mention |
 | `web/composer/mention-parse.js` | What is under the caret after an `@`, and the text a chosen file inserts — pure, so `test/mention-parse.test.js` can load it |
+| `web/composer/formatting.js` | The composers' formatting tools: the **Aa** row, the shortcuts, and Enter and Tab in a list, each applied through `insertAt` as one undo step |
+| `web/composer/markup.js` | The Markdown those tools write — wrapping and toggling, links, code blocks, line prefixes, list continuation and indenting. Pure; `test/composer-markup.test.js` |
 | `web/composer/find.js` | Find and replace in the live composer (Ctrl+H, Ctrl+Alt+F): the bar above the box, the marks in a mirror behind its text, and replacing through `insertAt` so each replace is one undo step |
 | `web/composer/find-match.js` | The matching under it — compiling the query, Whole word, the 10 000 cap, `$1`/`$<name>` expansion and the Replace all splice. Pure; `test/composer-find.test.js` |
 | `web/composer/caret.js` | Scrolling a composer to its caret after an insertion from code — a mirror measures the line, `revealTop` (pure, `test/caret.test.js`) decides the scroll |

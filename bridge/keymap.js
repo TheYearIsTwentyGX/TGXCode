@@ -109,6 +109,18 @@ const COMMANDS = [
     { id: 'composer.modelPrev', group: 'Composer', label: 'Cycle model backwards', default: 'Ctrl+Shift+M' },
     { id: 'composer.find', group: 'Composer', label: 'Find in message', default: 'Ctrl+Alt+F' },
     { id: 'composer.replace', group: 'Composer', label: 'Find and replace in message', default: 'Ctrl+H' },
+    // The composers' formatting tools (web/composer/formatting.js), which act
+    // only in a message box. Link is not the usual Ctrl+K, which is the palette;
+    // the list and quote chords are the ones Slack and Docs use.
+    { id: 'format.bold', group: 'Formatting', label: 'Bold', default: 'Ctrl+B' },
+    { id: 'format.italic', group: 'Formatting', label: 'Italic', default: 'Ctrl+I' },
+    { id: 'format.strike', group: 'Formatting', label: 'Strikethrough', default: 'Ctrl+Shift+X' },
+    { id: 'format.code', group: 'Formatting', label: 'Inline code', default: 'Ctrl+E' },
+    { id: 'format.codeBlock', group: 'Formatting', label: 'Code block', default: 'Ctrl+Shift+C' },
+    { id: 'format.link', group: 'Formatting', label: 'Link', default: 'Ctrl+Shift+L' },
+    { id: 'format.numberedList', group: 'Formatting', label: 'Numbered list', default: 'Ctrl+Shift+7' },
+    { id: 'format.bulletList', group: 'Formatting', label: 'Bulleted list', default: 'Ctrl+Shift+8' },
+    { id: 'format.quote', group: 'Formatting', label: 'Quote', default: 'Ctrl+Shift+9' },
     { id: 'find.open', group: 'Find', label: 'Find in conversation', default: 'Ctrl+F' },
     { id: 'find.next', group: 'Find', label: 'Next match', default: 'F3' },
     { id: 'find.prev', group: 'Find', label: 'Previous match', default: 'Shift+F3' },

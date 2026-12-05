@@ -67,6 +67,20 @@ Gotchas:
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F</kbd> | Find in message | `composer.find` |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> | Find and replace in message | `composer.replace` |
 
+### Formatting
+
+| Shortcut | Does | Setting id |
+|---|---|---|
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Bold | `format.bold` |
+| <kbd>Ctrl</kbd>+<kbd>I</kbd> | Italic | `format.italic` |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> | Strikethrough | `format.strike` |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | Inline code | `format.code` |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Code block | `format.codeBlock` |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Link | `format.link` |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>7</kbd> | Numbered list | `format.numberedList` |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>8</kbd> | Bulleted list | `format.bulletList` |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>9</kbd> | Quote | `format.quote` |
+
 ### Find
 
 | Shortcut | Does | Setting id |
@@ -86,6 +100,8 @@ by `npm run wiki:keys`.
 These are how the widgets work, not shortcuts:
 - <kbd>Enter</kbd> sends. *Settings → Keyboard → Composer send* can swap it with
   <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line.
+- In a message box, a newline inside a list or quote carries it on, and
+  <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> nest and un-nest a list item.
 - <kbd>Esc</kbd> leaves a subagent, or closes whatever is on top.
 - On a permission or plan card that has the focus: <kbd>Y</kbd> allows, <kbd>A</kbd> allows
   for the session or approves with auto-accept, <kbd>N</kbd> denies or keeps planning, and

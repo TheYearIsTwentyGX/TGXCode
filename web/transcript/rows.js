@@ -282,9 +282,16 @@ export function renderUser(ev, { actions = false } = {}) {
     const acts = actions && ev.id && turnActions(ev).length > 0;
     body.push(evHead(ev, 'You', ...(acts ? turnButtons(ev) : [])));
     if (ev.command) {
+        // The arguments run on from the command's name, up to the first line
+        // that starts a list, quote, heading or fence; from there they are drawn
+        // as any message is, since inline() has no blocks.
+        const args = ev.command.args || '';
+        const cut = args.search(/\n(?= {0,3}(?:```|~~~|>|#{1,6} |[-*+] |\d{1,9}[.)] |\|))/);
+        const lead = cut < 0 ? args : args.slice(0, cut).trimEnd();
         body.push(el('div', { class: 'prose', html:
             `<p><code>/${escapeHtml(ev.command.name)}</code>`
-            + (ev.command.args ? ' ' + inline(ev.command.args) : '') + '</p>' }));
+            + (lead ? ' ' + inline(lead) : '') + '</p>'
+            + (cut < 0 ? '' : renderMarkdown(args.slice(cut + 1))) }));
     } else {
         body.push(el('div', { class: 'prose', html: renderMarkdown(ev.text) }));
     }

@@ -375,6 +375,67 @@
 .btn-later:disabled,
 .btn-snippets:disabled { color: var(--text-4); cursor: default; }
 
+/* Aa, the formatting row's switch: the same box as its neighbours, wearing the
+   accent while the row is out, as a pressed find option does. */
+.btn-format {
+    flex: none;
+    width: 38px; height: 38px;
+    color: var(--text-3);
+    background: transparent;
+    border-radius: var(--pill);
+    font: 500 var(--fs-md)/var(--lh-none) var(--sans);
+    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.btn-format:hover { background: var(--s4); color: var(--text); }
+.btn-format[aria-pressed="true"], .btn-format-small[aria-pressed="true"] { background: var(--blue-cont); color: var(--on-blue-cont); }
+
+/* The row itself (web/composer/formatting.js), the find bar's shape: a rounded
+   strip directly above the box it acts on. It wraps in a narrow column. */
+.fmt-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-1);
+    width: fit-content;
+    max-width: 100%;
+    margin-bottom: var(--sp-4);
+    padding: var(--sp-2) var(--sp-3);
+    background: var(--s2);
+    border-radius: var(--r-lg);
+}
+.fmt-bar[hidden] { display: none; }
+/* The dialog is itself --s2. */
+.modal .fmt-bar { background: var(--s3); }
+.fmt-btn {
+    display: grid;
+    place-items: center;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+    font: 500 var(--fs-md)/var(--lh-none) var(--sans);
+    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.fmt-btn:hover { background: var(--s4); color: var(--text); }
+.fmt-btn[data-format="format.bold"] { font-weight: 700; }
+.fmt-btn[data-format="format.italic"] { font-style: italic; font-family: Georgia, serif; }
+.fmt-btn[data-format="format.strike"] { text-decoration: line-through; }
+.fmt-btn[data-format="format.code"] { font: 500 var(--fs-xs)/1 var(--mono); }
+.fmt-sep { width: 1px; height: 18px; margin: 0 var(--sp-2); background: var(--outline-soft); }
+.fmt-lang {
+    width: 72px;
+    height: 28px;
+    background: transparent;
+    border-radius: var(--r-sm);
+    padding: 0 var(--sp-2);
+    font: 400 var(--fs-sm)/var(--lh-tight) var(--sans);
+    color: var(--text-3);
+    cursor: pointer;
+}
+.fmt-lang:hover { background: var(--s4); color: var(--text); }
+.fmt-lang option { background: var(--s3); color: var(--text); }
+
 /* Send later.
    ---------------------------------------------------------------------------
    The button is the input row's icon button, above.

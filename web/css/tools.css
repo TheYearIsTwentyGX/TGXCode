@@ -251,8 +251,11 @@
 .prose ul, .prose ol { margin: 0 0 0.8em; padding-left: 1.45em; }
 .prose li { margin: 0.22em 0; }
 .prose li::marker { color: var(--text-4); }
-.prose li.task { list-style: none; margin-left: -1.3em; display: flex; gap: var(--sp-4); }
+/* `.task` is also the suggested-task card (transcript.css), whose box this must
+   not wear. */
+.prose li.task { list-style: none; margin-left: -1.3em; display: flex; gap: var(--sp-4); border: 0; background: none; }
 .prose li.task input { margin-top: var(--sp-2); accent-color: var(--blue); }
+.prose blockquote > :last-child { margin-bottom: 0; }
 .prose li > p { margin: 0 0 0.35em; }
 .prose blockquote {
     margin: 0 0 0.8em;
