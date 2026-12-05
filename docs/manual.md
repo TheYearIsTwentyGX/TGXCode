@@ -2605,10 +2605,23 @@ driving the page (see below). To sign in, do it yourself first; the agent keeps
 the cookies.
 
 The preview, and only the preview, reports itself as plain Chrome: its user agent
-leaves out `Electron`. Google refuses to sign anyone in to a browser that says
-Electron ("This browser or app may not be secure"). The app's own window still
-says what it is. **Both need the rebuilt desktop app.** An older shell drops every
-pop-up and `target=_blank` link from the preview without a word.
+leaves out `Electron`. The app's own window still says what it is. **Both need the
+rebuilt desktop app.** An older shell drops every pop-up and `target=_blank` link
+from the preview without a word.
+
+**Google sign-in does not work in the preview.** Google still recognises an
+embedded browser and answers "This browser or app may not be secure". We chose not
+to disguise the preview any further. When a page, or a pop-up it opened, lands on
+that refusal, the shell closes the pop-up. The preview then shows a one-line hint:
+use the site's own email sign-in, which doesn't go through Google, and works here.
+If the site emails you a sign-in link, don't click it: the mail app opens it in your
+system browser, which signs in that browser instead. **Paste the link into the
+preview's address bar.** *Don't show again* turns the hint off for this window. The
+hint shows for a page's own redirect to Google with any shell; for a pop-up it needs
+the rebuilt desktop app.
+
+Copying a signed-in browser's cookies into the preview was considered and dropped.
+docs/plans/26-preview-sign-in.md says why.
 
 #### Letting an agent drive it
 

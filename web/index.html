@@ -1228,6 +1228,15 @@
            "Agent is controlling this page — Stop" banner. web/preview-agent.js. -->
       <div class="pv-agent" data-pv="agent" hidden></div>
 
+      <!-- Google refused to sign the preview in. web/preview.js, the sign-in hint. -->
+      <div class="pv-hint" data-pv="hint" role="status" hidden>
+        <span class="pv-hint-text" title="Google refuses sign-in inside embedded browsers like this preview. Use the site's own email sign-in instead. If it emails you a link, paste the link into the address bar above; clicked in your mail app, it signs in your system browser instead.">Google won't sign in here. Use the site's email sign-in, and paste any emailed link into the address bar.</span>
+        <button class="pv-ask-btn" data-pv="hint-never" type="button">Don't show again</button>
+        <button class="pv-btn" data-pv="hint-close" type="button" title="Dismiss" aria-label="Dismiss">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </div>
+
       <div class="pv-canvas" data-pv="canvas">
         <div class="pv-device fit" data-pv="device">
           <span class="pv-notch" aria-hidden="true"></span>

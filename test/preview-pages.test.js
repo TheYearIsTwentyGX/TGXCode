@@ -46,8 +46,40 @@ function paneRoot() {
 
 (async () => {
     const {
-        displayAddress, parseAddress, pinnedPage, pageRows, agentAway,
+        displayAddress, parseAddress, pinnedPage, pageRows, agentAway, embeddedSignInRefusal,
     } = await import('../web/preview-pages.js');
+    const grants = require('../app/preview-grants');
+
+    // ── Google refusing an embedded sign-in ──
+    // One table for both copies: the page's, for its own navigations, and the
+    // shell's, for pop-ups the page cannot see.
+    const b64 = (s) => Buffer.from(s).toString('base64').replace(/=+$/, '');
+    const refusals = {
+        'https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fx&flowName=GlifWebSignIn': true,
+        'https://accounts.google.com/signin/rejected': true,
+        'https://accounts.google.com/v3/signin/rejected/': true,
+        // authError is a base64 protobuf: 0x0a, a length, then the reason.
+        [`https://accounts.google.com/signin/oauth/error?authError=${b64('\n\x14disallowed_useragent\x12x')}&client_id=1`]: true,
+        [`https://accounts.google.com/signin/oauth/error/v2?authError=${b64('\n\x14disallowed_useragent').replace(/\+/g, '-').replace(/\//g, '_')}`]: true,
+        'https://accounts.google.com/signin/oauth/error?authError=disallowed_useragent': true,
+        // Not refusals: the sign-in itself, another OAuth error, another host.
+        'https://accounts.google.com/v3/signin/identifier?continue=x': false,
+        'https://accounts.google.com/o/oauth2/v2/auth?client_id=1': false,
+        [`https://accounts.google.com/signin/oauth/error?authError=${b64('\n\x0fredirect_uri_mismatch')}`]: false,
+        'https://accounts.google.com/signin/oauth/error?authError=%%%': false,
+        'https://accounts.google.com.evil.example/v3/signin/rejected': false,
+        'https://evil.example/accounts.google.com/v3/signin/rejected': false,
+        'https://evil.example/v3/signin/rejected': false,
+        'http://accounts.google.com/v3/signin/rejected': false,
+        'https://accounts.google.com/v3/signin/rejectedness': false,
+        'not a url': false,
+        '': false,
+    };
+    for (const [url, want] of Object.entries(refusals)) {
+        assert.strictEqual(embeddedSignInRefusal(url), want, `page: ${url}`);
+        assert.strictEqual(grants.embeddedSignInRefusal(url), want, `shell: ${url}`);
+    }
+    ok('Google\'s embedded-browser refusals are recognised by URL, the same by the page and the shell');
 
     // ── the address bar's rule ──
     const shows = {
@@ -192,6 +224,38 @@ function paneRoot() {
     pane.open({ port: 4001, sessionId: 's9' });
     assert.strictEqual(pane.rows().find(r => r.key === 4001).sessionId, 's9');
     ok('the pane\'s own rows say which session opened a page');
+
+    // ── the sign-in hint ──
+    // A pop-up the shell closed names the guest that opened it; the hint shows
+    // on that page, goes with Dismiss, and stays gone after Don't show again.
+    pane.open({ port: 4100 });
+    const signing = pane.entries.get(4100);
+    signing.wcId = 41;
+    assert.strictEqual(pane.el.hint.hidden, true);
+    pane.signInRefused(99);
+    assert.strictEqual(pane.el.hint.hidden, true);
+    pane.signInRefused(41);
+    assert.strictEqual(pane.el.hint.hidden, false);
+    ok('a refused pop-up shows the hint on the page that opened it, and no other id does');
+    pane.open({ port: 4101 });
+    assert.strictEqual(pane.el.hint.hidden, true);
+    pane.open({ port: 4100 });
+    assert.strictEqual(pane.el.hint.hidden, false);
+    ok('the hint belongs to its page: it hides on another and is back on returning');
+    pane.el.hintClose.onclick();
+    assert.strictEqual(pane.el.hint.hidden, true);
+    assert.strictEqual(signing.signInHint, false);
+    ok('Dismiss takes it down');
+    const stored = new Map();
+    globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)) };
+    pane.signInRefused(41);
+    assert.strictEqual(pane.el.hint.hidden, false);
+    pane.el.hintNever.onclick();
+    assert.strictEqual(pane.el.hint.hidden, true);
+    pane.signInRefused(41);
+    assert.strictEqual(pane.el.hint.hidden, true);
+    ok('Don\'t show again keeps it down');
+    delete globalThis.localStorage;
 
     console.log(`\npreview-pages: ${pass} passed`);
 })().catch((err) => { console.error(err); process.exit(1); });

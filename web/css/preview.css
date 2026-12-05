@@ -311,6 +311,22 @@
     color: var(--text);
 }
 .pv-ask { background: var(--yellow-cont); }
+
+/* Google refused the sign-in: one line, saying what works instead. */
+.pv-hint {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    min-height: 40px;
+    padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-6);
+    border-bottom: 1px solid var(--outline-soft);
+    background: var(--blue-cont);
+    font: 400 var(--fs-md)/var(--lh-snug) var(--sans);
+    color: var(--text);
+}
+.pv-hint[hidden] { display: none; }
+.pv-hint-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pv-ask + .pv-ask { border-top: 1px solid var(--outline-soft); }
 .pv-driving { background: var(--blue-cont); }
 .pv-ask-text,

@@ -915,7 +915,7 @@ Two rules worth knowing before you send a patch:
 | `web/preview-agent.js` | An agent driving the preview, the window's half: starting the shell's endpoint, `open_in_preview`, the Allow once / Always / Deny bar and the "Agent is controlling this page — Stop" banner |
 | `web/preview-open.js` | What the window does with `open_in_preview` — open, ask, wait a minute, answer — pure, and tested by `test/preview-open.test.js` |
 | `web/preview-picker.js` | The preview's element picker, copied from DevBrowser; runs inside the previewed page |
-| `web/preview-pages.js` | The preview's pages as words and lists — what the address bar shows and what typing in it means, the list of pages, and which pages the keep-alive must leave alone while an agent needs them. Pure, tested by `test/preview-pages.test.js` |
+| `web/preview-pages.js` | The preview's pages as words and lists — what the address bar shows and what typing in it means, the list of pages, which pages the keep-alive must leave alone while an agent needs them, and whether a URL is Google refusing an embedded sign-in (the sign-in hint). Pure, tested by `test/preview-pages.test.js` |
 | `web/preview-menu.js` | The way back to a preview page: the Pages menu, and the chips a conversation's port strip leads with — the list, and "Agent is using the preview: … Show" |
 | `web/keys.js` | Which chord means which command, and the one function that decides it |
 | `web/orchestrator.js` | An orchestrator's plumbing: loading its payload, the header's role toggle, the one line above the composer (the plain conversation's strip back to the page, or a worker's line up to its orchestrator), and the inbox list and settings form the page reuses |
@@ -963,7 +963,7 @@ Two rules worth knowing before you send a patch:
 | `app/update-feed.js` | The updater's pure half: electron-builder's `latest.yml`, semver order, settings validation, the installer's arguments, sha512 |
 | `app/updater.js` | The updater's state machine: check, download, verify, install on quit or with a restart, and what the next launch says about it |
 | `app/preview-cdp.js` | The CDP endpoint an agent's Playwright drives the preview through — a pretend browser over each preview guest's own debugger, with nothing else in it |
-| `app/preview-grants.js` | Which sites a preview guest may show and an agent may open: loopback, Allow once, Always, Deny, and the asks that wait for the user |
+| `app/preview-grants.js` | Which sites a preview guest may show and an agent may open: loopback, Allow once, Always, Deny, and the asks that wait for the user; also the preview's user agent, and the shell's copy of the Google-refusal match for pop-ups |
 | `app/make-icon.js` | Generates the packaged shell's icon |
 
 `launch.sh` exists because the shell starts the bridge with `bash -lc` — a
