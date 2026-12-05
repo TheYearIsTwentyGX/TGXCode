@@ -22,6 +22,7 @@
 import { get } from '../api.js';
 import { dom, closeModal, closeOnClickOutside, el, openModal, toast } from '../dom.js';
 import { clip } from '../format.js';
+import { BOOT_PREFS } from '../boot.js';
 import { state } from '../state.js';
 import { homely } from '../term-pane.js';
 import { projectColor } from '../app.js';
@@ -309,6 +310,8 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     dom.newStartRow.hidden = !wt.offered;
     dom.newOrch.checked = false;
     paintNewOrch();
+    // Code Mode starts as Settings says, on every open, like the orchestrator box.
+    dom.newCode.checked = !!(BOOT_PREFS.codeMode && BOOT_PREFS.codeMode.newSessions === true);
     dom.newWtName.value = '';
     dom.newWtBase.value = '';
     paintNewWorktree();
@@ -571,6 +574,16 @@ function paintNewOrch() {
     // A worker cannot be an orchestrator, so the box being ticked is what
     // disables Send to orchestrator — said on the button, as attachments are.
     paintNewSend();
+}
+
+/**
+ * The `codeMode` field of `POST /api/sessions`: true when the box is ticked on a
+ * session Claude will run. Codex has no Code Mode, so the box says nothing there.
+ */
+export function newDialogCodeMode() {
+    if (dom.newStartRow.hidden || !dom.newCode.checked) return false;
+    const runtime = newDialogRuntime();
+    return !runtime || runtime === 'claude';
 }
 
 /**

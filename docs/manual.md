@@ -913,6 +913,48 @@ The spend is read at the end of every turn and, for budgeted sessions only, ever
 seconds or so while a turn runs. It can therefore overshoot by whatever one stretch of
 a turn costs.
 
+### Code Mode (experimental)
+
+Claude Code has an experimental **Code Mode**: instead of calling tools one at a time,
+the agent writes a short JavaScript program that calls them, and runs it. Tick **Code
+Mode (experimental)** in Start a session to use it. **Settings › Code Mode** decides
+whether the box starts ticked; it is off by default. An orchestrator's workers get it
+only when `spawn_worker` asks for it with `codeMode: true`.
+
+**A session is in Code Mode for life.** Claude Code fixes the mode when the session is
+made and refuses to resume a Code Mode session without it. TGXCode therefore keeps the
+choice with the session and passes it on every resume, fork and restart, and shows it
+as a *Code Mode* chip in the conversation header, which cannot be toggled. A session
+started in Code Mode somewhere else (a terminal, the Agent SDK) is recognised from its
+transcript and resumed the same way.
+
+It needs a Claude 5.5 model or later and a first-party login. When Claude Code says no,
+the reason it gives arrives as a notice, the session carries on with the ordinary tools,
+and the chip goes. If a Code Mode session is ever resumed without the mode, Claude Code
+refuses. Your message comes back to the composer with that reason, and the session is
+marked so that sending again resumes it.
+
+**In the transcript**, each program is a **Script** row: its description, the
+JavaScript when opened, and what it printed and returned. The calls it made sit under
+it, each with its own output. In auto mode a script runs on its own, and its output
+fills in when it finishes.
+
+**Known gaps:**
+
+- **The live board's counts** still count a script and each of its calls as separate
+  tool calls, and every call as an assistant message.
+- **Secrets in auto mode.** The secrets hook rewrites each Bash call a script makes,
+  which works in the ask modes. Claude Code can refuse a whole script in auto mode
+  because a hook changed one of its calls ("This code was NOT run"). Nothing warns about
+  that yet.
+- **Another TGXCode window says it runs "under the SDK".** Claude Code refuses Code
+  Mode to a client that names itself, so a Code Mode session starts without
+  `CLAUDE_CODE_ENTRYPOINT=tgxcode` and registers as `sdk-cli`, which is what a second
+  window sees while this one runs it.
+- **The agent brief** still speaks of Bash, Read and Edit calls. A Code Mode agent
+  reaches the same tools from its script, and the `mcp__tgxcode__*` ones with
+  `searchTools` first, but the brief does not say so.
+
 ### The `tgx` command
 
 `bin/tgx` drives the app from a shell or a script. It is plain Node with no

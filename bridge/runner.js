@@ -141,6 +141,11 @@ const effortOrNull = (v, runtime = runtimes.DEFAULT) => (runtime === runtimes.DE
     ? (EFFORTS.includes(v) ? v : null)
     : (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,30}$/.test(v) ? v : null));
 
+/** A session's Code Mode answer as a boolean; a lookup that throws is "no". */
+function codeMode(of, sessionId) {
+    try { return of(sessionId) === true; } catch { return false; }
+}
+
 /** Two held model/effort changes (either may be null) asking for the same thing. */
 function sameSettings(a, b) {
     if (!a || !b) return !a === !b;
@@ -384,6 +389,14 @@ class Runner extends EventEmitter {
          */
         this.roleOf = opts.roleOf || (() => null);
         /**
+         * Whether this session runs in Code Mode (experimental). Asked at each
+         * spawn, like the role, because `claude` pins the mode to the session and
+         * refuses to resume one without the opt-in it was made with — so the
+         * answer is the session's, not the runner's. See codeModeOf in
+         * bridge/server.js.
+         */
+        this.codeModeOf = opts.codeModeOf || (() => false);
+        /**
          * Why this session's queue is held when nothing is running — `budget`,
          * `setup` or `move` — or null. Reported, never consulted: `holdQueue` is
          * the gate, and asking it has side effects (the checkpoint gate starts a
@@ -476,6 +489,7 @@ class Runner extends EventEmitter {
             model: this.model, effort: this.effort,
             isNew: this.isNew, fork: this.fork, branch: this.branch,
             role: this.role, preview, systemPrompt: systemPrompt || null, caps: this.caps,
+            codeMode: codeMode(this.codeModeOf, this.sessionId),
         };
         const args = this.adapter.argv(startOpts);
 
@@ -490,7 +504,7 @@ class Runner extends EventEmitter {
                 cwd: this.cwd,
                 stdio: ['pipe', 'pipe', 'pipe'],
                 env: this.adapter.env({ browser: this.agentBrowser(this.cwd),
-                    sudo: this.sudoAccess(this.sessionId), cwd: this.cwd }),
+                    sudo: this.sudoAccess(this.sessionId), cwd: this.cwd, codeMode: startOpts.codeMode }),
                 // Its own process group, so a Ctrl-C aimed at the bridge is not
                 // also delivered to a turn in flight; it gets to shut down on
                 // stdin EOF instead of being interrupted mid-write.
@@ -2897,6 +2911,9 @@ class RunnerPool extends EventEmitter {
         // Orchestration, replaced by the server with bridge/orchestration.js.
         // Without one no session has a role and nobody answers for a window.
         this.roleOf = () => null;
+        // Whether a session starts in Code Mode — `(sessionId) => boolean`.
+        // Replaced by the server with the session's flag or transcript marker.
+        this.codeModeOf = () => false;
         this.delegateFor = () => false;
         // And whether a session's queue waits for a move at the end of its turn
         // — `(sessionId, runner) => boolean`. See Runner#_flushQueue.
@@ -3038,6 +3055,7 @@ class RunnerPool extends EventEmitter {
         r.delegated = () => this.delegateFor(r.sessionId);
         r.askHoldMs = (kind) => this.askHoldMs(r.sessionId, kind);
         r.roleOf = (id) => this.roleOf(id);
+        r.codeModeOf = (id) => this.codeModeOf(id);
         r.holdQueue = () => this.holdFor(r.sessionId, r);
         r.heldWhy = () => this.heldWhy(r.sessionId);
         r.on('status', (s) => this.emit('status', s));

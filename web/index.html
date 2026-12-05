@@ -1758,6 +1758,14 @@
             <input id="new-orch" type="checkbox">
             <span>Start as an orchestrator</span>
           </label>
+          <!-- Claude Code's experimental Code Mode. Pinned to the session from
+               its first start, so Start only; Settings › Code Mode says whether
+               it starts ticked. Sent as `codeMode` on the create call. -->
+          <label class="check" id="new-code-row"
+                 title="The agent writes one JavaScript program that calls its tools. Kept for the life of the session. Claude only; needs a 5.5 model or later.">
+            <input id="new-code" type="checkbox">
+            <span>Code Mode (experimental)</span>
+          </label>
           <!-- Run the same prompt 2–4 ways, each attempt on its own runtime and
                model in its own worktree (`attempts` on the create call). Offered
                where a worktree is; web/new-session/ways.js. -->

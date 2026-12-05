@@ -950,6 +950,9 @@ async function place(orchId, opts, free, { o, base, title, sessionId, wantTree }
     store.addWorker(orchId, { id: sessionId, title, cwd: startIn, worktree, origin: opts.origin || null,
         model: opts.model || null, effort: opts.effort || null, modelSource: opts.modelSource || null,
         runtime });
+    // Code Mode, only when spawn_worker asked for it, and only on Claude.
+    // Marked before the start, which is where `claude` pins it.
+    if (opts.codeMode === true && runtime === 'claude') flags.set(sessionId, { codeMode: true });
     try {
         pool.create({
             sessionId, cwd: startIn, prompt: String(opts.prompt),

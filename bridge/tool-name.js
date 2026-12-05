@@ -56,6 +56,8 @@ function serverName(server) {
  * comes back untouched, built-ins included.
  */
 function toolDisplayName(name) {
+    // Code Mode's one tool: a JavaScript program that calls the others.
+    if (name === 'REPL') return 'Script';
     if (typeof name !== 'string' || !name.startsWith('mcp__')) return name;
     const rest = name.slice(5);
     const at = rest.indexOf('__');

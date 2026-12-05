@@ -819,6 +819,12 @@ const SPAWN_WORKER = {
                 description: 'Which agent the worker runs on: claude (Claude Code) or codex (Codex). '
                     + 'Defaults to the one you run on. A task keeps the user\'s pick.',
             },
+            codeMode: {
+                type: 'boolean',
+                description: 'Start a Claude worker in Claude Code\'s experimental Code Mode, where it '
+                    + 'writes JavaScript that calls its tools. Off unless you pass true; kept for the '
+                    + 'life of the worker. Needs a 5.5 model or later.',
+            },
             budget: {
                 type: 'object',
                 description: 'Optional spending cap. The bridge stops the worker and tells you when it is '
@@ -1769,6 +1775,7 @@ async function callSpawnWorker(id, args) {
         prompt: args.prompt, title: args.title, cwd: args.cwd, worktree: args.worktree,
         permissionMode: args.permissionMode, model: args.model, effort: args.effort,
         runtime: args.runtime, budget: args.budget,
+        ...(args.codeMode === true ? { codeMode: true } : {}),
     });
     if (failed) return failed;
     const runsAt = `${body.runtime && body.runtime !== 'claude' ? `on ${body.runtime === 'codex' ? 'Codex' : body.runtime}, ` : ''}${modelLine(body)}`;

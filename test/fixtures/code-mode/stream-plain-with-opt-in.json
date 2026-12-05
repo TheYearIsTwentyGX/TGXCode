@@ -1,0 +1,10 @@
+{
+  "type": "system",
+  "subtype": "notification",
+  "key": "code-mode-opt-in",
+  "text": "Code Mode is on, but this session isn't using it, so it continues with the ordinary tools. New sessions use Code Mode.",
+  "priority": "medium",
+  "uuid": "00000000-0000-4000-8000-0000000000bb",
+  "session_id": "00000000-0000-4000-8000-0000000000aa",
+  "written_at": "2026-12-05T18:47:53.976Z"
+}

@@ -65,7 +65,7 @@ import { renderEvent, warmPeers } from './rows.js';
 import { loadCheckpoints } from './restore.js';
 import { leaveAgent, loadAgents, renderAgents } from './subagents.js';
 import { closeTaskDialog, loadTasks, loadTasksSoon, renderTasks } from './suggestions.js';
-import { fillTool } from './tools.js';
+import { fillTool, scriptCalls } from './tools.js';
 import { hideTurnPop, renderTurns, REVIEWABLE } from './turn-rail.js';
 import { mountEarlier, OPEN_TURNS } from './earlier.js';
 import { resetWindow, scheduleSeal } from './window.js';
@@ -489,6 +489,12 @@ export function renderHeader() {
             >${s.worktree ? s.worktree.name : branch}</span>`);
     }
     if (s.model) bits.push(sep('model'), html`<span key="model">${shortModel(s.model)}</span>`);
+    // Code Mode (experimental) is the session's for life: shown, never toggled.
+    if (s.codeMode) {
+        bits.push(sep('code-mode'), html`<span key="code-mode" class="code-mode-chip"
+            title="Started in Claude Code's experimental Code Mode: the agent writes JavaScript that calls its tools. Kept for the life of the session, and passed on every resume."
+            >Code Mode</span>`);
+    }
     // One of several attempts at the same prompt: which one, and the way back to
     // comparing them — the rail's Compare button goes once the group is decided.
     if (s.attempt) {
@@ -768,6 +774,24 @@ export function appendEvents(events, view = SESSION_VIEW, { live = false } = {})
         const node = renderEvent(ev, { actions: !view.isAgent });
         if (!node) continue;
         view.nodes.set(ev.id, { ev, node });
+        // A call a Code Mode script made goes under that script's row. Not part
+        // of a run of its own: the script is the row the run counts.
+        if (ev.kind === 'tool' && ev.ranBy) {
+            const box = scriptCalls(view.tools.get(ev.ranBy) && view.tools.get(ev.ranBy).node);
+            view.tools.set(ev.id, { ev, node });
+            if (view.plans && ev.name === 'ExitPlanMode') view.plans.add(ev.id);
+            if (REVIEWABLE[ev.name]) newMark = true;
+            if (box) {
+                box.append(node);
+                if (arrived) arrived.push(node);
+                continue;
+            }
+            // Its script has not been drawn yet: a live tail can see the call a
+            // moment before the script that made it. It waits in the log, and
+            // the script takes it in when it comes.
+            orphansOf(view).set(ev.id, ev.ranBy);
+        }
+        if (ev.kind === 'tool' && ev.name === 'REPL') adoptCalls(ev.id, node, view);
         // Where the run of tool calls begins and ends. Decided here rather than
         // at the top of the loop because the three `continue`s above never
         // produce a node — a tool-result patches one that exists, a suggestion
@@ -837,6 +861,29 @@ export function appendEvents(events, view = SESSION_VIEW, { live = false } = {})
     markFindDirty();
 }
 
+// Calls drawn before the script that made it — id → the script's id — per view.
+const ORPHANS = new WeakMap();
+function orphansOf(view) {
+    if (!ORPHANS.has(view)) ORPHANS.set(view, new Map());
+    return ORPHANS.get(view);
+}
+
+/** Take a script's calls that were drawn ahead of it in under its row. */
+function adoptCalls(scriptId, node, view) {
+    const orphans = ORPHANS.get(view);
+    const box = scriptCalls(node);
+    if (!orphans || !orphans.size || !box) return;
+    for (const [id, owner] of orphans) {
+        if (owner !== scriptId) continue;
+        orphans.delete(id);
+        const entry = view.tools.get(id);
+        if (!entry) continue;
+        const at = view.run.indexOf(id);
+        if (at >= 0) view.run.splice(at, 1);
+        box.append(entry.node);
+    }
+}
+
 /** A tool call whose result arrived in a later chunk than the call itself. */
 export function patchTool(patch, view = SESSION_VIEW) {
     const entry = view.tools.get(patch.toolId);
@@ -864,6 +911,10 @@ export function patchTool(patch, view = SESSION_VIEW) {
         entry.node.querySelector('details').open : false;
     const fresh = renderEvent(entry.ev);
     if (!fresh) return;
+    // A script's calls are rows of their own, patched in place; they move
+    // across to the script's new row rather than being drawn again.
+    const calls = scriptCalls(entry.node);
+    if (calls) scriptCalls(fresh).append(...calls.childNodes);
     const det = fresh.querySelector('details');
     // Rebuild the body up front rather than waiting for the toggle event the
     // assignment queues, so a block that was open does not blink shut.

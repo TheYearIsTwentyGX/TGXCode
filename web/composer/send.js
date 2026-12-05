@@ -292,6 +292,8 @@ async function branchAsNewSession(text, files, opts) {
             permissionMode: dom.perm.value,
             // A probe's branch is a probe.
             ...(cur.test ? { test: true } : {}),
+            // And a Code Mode session's is one.
+            ...(cur.codeMode ? { codeMode: true } : {}),
         });
         cancelBranch();
         openSessionSoon(r.sessionId);

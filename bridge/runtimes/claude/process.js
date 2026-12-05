@@ -57,10 +57,12 @@
 //   bin                         what to spawn
 //   argv(o)                     its arguments. `o` is `{sessionId, cwd,
 //                               permissionMode, model, effort, isNew, fork,
-//                               branch, role, preview, systemPrompt, caps}`;
+//                               branch, role, preview, systemPrompt, caps,
+//                               codeMode}`;
 //                               `systemPrompt` is ours (the agent brief and a
 //                               role's), to be appended to the CLI's own
-//   env({browser, sudo, cwd})   its environment
+//   env({browser, sudo, cwd, codeMode})
+//                               its environment
 //   label                       "Starting <label>…", and the process's name in
 //                               the messages the runner writes about it
 //   product                     the CLI's name, for "this <product> version…"
@@ -244,7 +246,7 @@ const { CLAUDE_BIN } = cfg;
  * genuinely wants a port picks one, and `npm run dev` picks a free one for it.
  *
  * CLAUDE_CODE_ENTRYPOINT goes the other way: it is set here so the CLI knows what
- * started it.
+ * started it — for every session but a Code Mode one, see below.
  *
  * `browser` is the `agentBrowser.mode` setting. `headless` sets the variable the
  * Playwright MCP server reads in place of its `--headless` flag, so the browser an
@@ -262,8 +264,15 @@ const { CLAUDE_BIN } = cfg;
  * there (bridge/secrets.js), and deliberately not `TGXCODE_PORT`: nothing reads
  * this one as the port to bind.
  */
-function sessionEnv({ browser = 'visible', sudo: sudoAccess = null, cwd = null } = {}) {
+function sessionEnv({ browser = 'visible', sudo: sudoAccess = null, cwd = null, codeMode = false } = {}) {
     const env = { ...process.env, CLAUDE_CODE_ENTRYPOINT: 'tgxcode' };
+    // Except for a Code Mode session. Claude Code turns Code Mode down for any
+    // entrypoint it does not know (`code_mode_refusal: "entrypoint"`: "only works
+    // in the terminal, with claude -p, and in Agent SDK apps"), and `tgxcode` is
+    // one it does not know. Left unset — not inherited either — the CLI files the
+    // run as `sdk-cli`, which it accepts. The cost is a label: another window
+    // describes such a session as running under the SDK rather than in TGXCode.
+    if (codeMode) delete env.CLAUDE_CODE_ENTRYPOINT;
     deleteBoth(env, 'PORT');
     // A worktree's port block, from the session's own directory and never from
     // this bridge's environment — see worktreeEnv in bridge/ports.js.
@@ -467,6 +476,43 @@ function userLine(entry) {
 }
 
 /**
+ * The `--settings` for one start: the secrets hook and its deny rules, plus the
+ * Code Mode opt-in for a session that has it.
+ *
+ * **Only the `env` block of `--settings` turns Code Mode on in a headless run.**
+ * The variable in the process's own environment is ignored with `-p`, and so is
+ * one in ~/.claude/settings.json; the CLI names this route itself in the error it
+ * gives. And the mode is pinned to the session when it is made: a Code Mode
+ * session resumed without this is refused outright (`not_asked_headless`), so
+ * `o.codeMode` has to be the session's, on every start — see codeModeOf in
+ * bridge/server.js. An ordinary session resumed *with* it carries on with the
+ * ordinary tools and says so in a `code-mode-opt-in` notification.
+ */
+function sessionSettings(o) {
+    const settings = secrets.sessionSettings();
+    if (o && o.codeMode) settings.env = { ...(settings.env || {}), [CODE_MODE_ENV]: '1' };
+    return settings;
+}
+
+/** The variable `claude` reads the Code Mode opt-in from. */
+const CODE_MODE_ENV = 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE';
+
+/**
+ * A `code-mode-opt-in` notification, or a `result` refusing a resume, as the
+ * notice the runner passes on: `{level, kind: 'code_mode', text, refusal}`.
+ * `refusal` is the CLI's reason code (`not_asked_headless`, `model`,
+ * `provider`, `tools`, …) or null where it gave none. Either way the session is
+ * not running in Code Mode, which is what the bridge reads `kind` for.
+ */
+function codeModeNotice(msg) {
+    const refusal = typeof msg.code_mode_refusal === 'string' ? msg.code_mode_refusal : null;
+    const said = typeof msg.text === 'string' && msg.text.trim() ? msg.text.trim()
+        : Array.isArray(msg.errors) && typeof msg.errors[0] === 'string' ? msg.errors[0].trim() : '';
+    const text = `Code Mode${refusal ? ` (${refusal})` : ''}: ${said || 'Claude Code turned it down.'}`;
+    return { level: msg.type === 'result' ? 'error' : 'warn', kind: 'code_mode', text, refusal };
+}
+
+/**
  * The argv for one start. See the contract for `o`.
  */
 function argv(o) {
@@ -528,7 +574,7 @@ function argv(o) {
     // The secrets hook, and the rules keeping Read and Edit out of the store —
     // bridge/secrets.js. Additive, like --mcp-config: the user's own settings
     // and hooks still apply.
-    args.push('--settings', JSON.stringify(secrets.sessionSettings()));
+    args.push('--settings', JSON.stringify(sessionSettings(o)));
     if (o.preview) for (const tool of PREVIEW_TOOLS) args.push('--allowedTools', tool);
     for (const tool of (o.role && ROLE_TOOLS[o.role]) || []) args.push('--allowedTools', tool);
     // Appended rather than replacing anything, so CLAUDE.md and the rest of the
@@ -653,6 +699,17 @@ function classifyError(stderr, code) {
                 + text.split('\n').filter(Boolean)[0],
         };
     }
+    // A session pinned to Code Mode, started without the opt-in. The bridge
+    // passes it whenever the session's flag or its transcript says so, so this
+    // is the case neither did — a transcript with no `repl-mode` marker yet.
+    if (/started in Code Mode/i.test(text)) {
+        return {
+            kind: 'code-mode',
+            message: 'Claude Code would not resume this session without Code Mode: '
+                + text.split('\n').filter(Boolean)[0].trim().replace(/([^.!?])$/, '$1.')
+                + ' It is marked a Code Mode session now, so sending again resumes it.',
+        };
+    }
     if (/ENOENT|command not found|not found/i.test(text) && /claude/i.test(text)) {
         return {
             kind: 'no-claude',
@@ -722,6 +779,12 @@ function read(msg) {
                 return [{ type: 'init', version: msg.claude_code_version || null,
                     sessionId: msg.session_id || null, cwd: msg.cwd || null, raw: msg }];
             }
+            // Code Mode asked for and not given, or given to a session that was
+            // never in it. The turn goes on with the ordinary tools either way;
+            // the bridge drops the session's flag, and the user is told why.
+            if (msg.subtype === 'notification' && msg.key === 'code-mode-opt-in') {
+                return [{ type: 'notice', notice: codeModeNotice(msg) }];
+            }
             if (msg.subtype === 'permission_denied') {
                 return [{ type: 'notice', notice: {
                     level: 'warn', kind: 'permission_denied',
@@ -784,6 +847,13 @@ function read(msg) {
         }
 
         case 'result':
+            // A Code Mode session resumed without the opt-in. Refused before any
+            // turn, so this is not the end of the message just written: it has
+            // not been read. Said as a notice and nothing else, so the exit that
+            // follows (classifyError, `code-mode`) hands that message back.
+            if (msg.code_mode_refusal && !msg.num_turns) {
+                return [{ type: 'notice', notice: codeModeNotice(msg) }];
+            }
             // A turn that ends in an API error still counts as "finished" to the
             // CLI, which is why `isError` travels with it.
             return [{ type: 'turn-end', result: {
@@ -948,6 +1018,6 @@ class ClaudeAdapter {
 
 module.exports = {
     Adapter: ClaudeAdapter, ClaudeAdapter,
-    sessionEnv, mcpConfig, argv, read, askFrom, userContent, userLine, classifyError, usageLimit,
+    sessionEnv, mcpConfig, argv, sessionSettings, CODE_MODE_ENV, read, askFrom, userContent, userLine, classifyError, usageLimit,
     AGENT_TOOLS, ROLE_TOOLS, PREVIEW_TOOLS, LIMIT_TEXT,
 };

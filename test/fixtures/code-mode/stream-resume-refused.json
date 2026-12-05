@@ -1,0 +1,13 @@
+{
+  "type": "result",
+  "subtype": "error_during_execution",
+  "is_error": true,
+  "num_turns": 0,
+  "stop_reason": null,
+  "session_id": "00000000-0000-4000-8000-0000000000aa",
+  "total_cost_usd": 0,
+  "errors": [
+    "Failed to resume session: This session was started in Code Mode (experimental), which is off in this run, so it can't be resumed. To resume it, set CLAUDE_CODE_EXPERIMENTAL_CODE_MODE to 1 in the env block of --settings (the Agent SDK's settings option)."
+  ],
+  "code_mode_refusal": "not_asked_headless"
+}

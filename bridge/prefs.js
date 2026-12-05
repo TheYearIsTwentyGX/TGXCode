@@ -107,6 +107,10 @@
 // repository that wants no `refs/tgxcode/*` in it is the one to say so, and
 // turning it off grants nothing.
 //
+// `codeMode` is whether the Start dialog offers Code Mode (experimental) ticked.
+// Off by default. A default only: the mode belongs to each session from the
+// moment it starts (bridge/flags.js). **User-only**, like `agentBrowser`.
+//
 // `brief` is the agent brief — the pre-prompt every session gets and the sections
 // behind `tgxcode_guide` (bridge/brief.js). A master switch, then per text an
 // on/off and an edited copy; a text that is absent or null is the shipped one,
@@ -553,6 +557,13 @@ const DEFAULTS = {
         // drawn. Read at spawn — see sessionEnv() in bridge/runtimes/claude/process.js.
         mode: 'visible',
     },
+    codeMode: {
+        // Whether the Start dialog's "Code Mode (experimental)" box starts
+        // ticked. Only the box's first state: a session is in Code Mode because
+        // it was started that way (bridge/flags.js `codeMode`), never because of
+        // this, so turning it off later changes no session that exists.
+        newSessions: false,
+    },
     digest: {
         // Whether coming back to the window shows what happened while you were
         // gone. See bridge/digest.js and web/digest.js.
@@ -687,9 +698,12 @@ for (const id of brief.SECTION_IDS) {
 // `push` is what of your sessions leaves the machine, which is the same.
 //
 // `autoSettle` is how your rail tidies itself, which is about your rail.
+//
+// `codeMode` is whether a new session starts in Claude Code's experimental Code
+// Mode, which is a choice about how your agents run, made per session.
 const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
     'preview', 'devbrowser', 'standing', 'startup', 'agentBrowser', 'orchestrator',
-    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications']);
+    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications', 'codeMode']);
 
 // What each key is allowed to be. A file is a thing people edit, so a bad value
 // is dropped and the default kept rather than taken at face value — a
@@ -860,6 +874,9 @@ const SHAPE = {
     },
     agentBrowser: {
         mode: (v) => v === 'visible' || v === 'headless',
+    },
+    codeMode: {
+        newSessions: (v) => typeof v === 'boolean',
     },
     digest: {
         enabled: (v) => typeof v === 'boolean',
@@ -1481,6 +1498,7 @@ class Prefs {
             standing: { ...DEFAULTS.standing },
             startup: { ...DEFAULTS.startup },
             agentBrowser: { ...DEFAULTS.agentBrowser },
+            codeMode: { ...DEFAULTS.codeMode },
             digest: { ...DEFAULTS.digest },
             power: { ...DEFAULTS.power },
             sudo: { ...DEFAULTS.sudo },

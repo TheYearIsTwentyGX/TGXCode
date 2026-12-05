@@ -50,6 +50,7 @@ export const PREFS_FALLBACK = {
     standing: { mode: 'model' },
     startup: { view: 'conversation', live: false },
     agentBrowser: { mode: 'visible' },
+    codeMode: { newSessions: false },
     digest: { enabled: true, awayMinutes: 20 },
     autoSettle: { onPr: true, idleDays: 0 },
     reviews: { types: [

@@ -501,6 +501,7 @@ project filter on `GET /api/sessions?project=`.
 | `userMessages`, `assistantMessages`, `toolCalls`, `bytes`, `mtimeMs` | numbers |
 | `pinned`, `archived`, `test`, `active` | bools. These flags live in one file every bridge on the machine shares, and a bridge picks up another's change within about a second — so a session labelled `test` on a development bridge is hidden from the everyday bridge's lists too. (Until this release a bridge read them only at startup, so a test session started after the everyday bridge did was listed there, unlabelled.) **`archived` is also true for a Codex thread Codex itself has archived** — see §*Codex archived threads* |
 | **`worktree`** | **object or null** — `{name, branch, path, originalCwd}` |
+| **`codeMode`** | **bool**, always present — the session runs in Claude Code's experimental **Code Mode** (§*Code Mode*). True when it was started with `codeMode: true` here, or its transcript says it was started in Code Mode anywhere else. Fixed for the session's life: show it, never offer to change it. Always `false` on a Codex session |
 | **`snoozed`** | **object or null** — `{until: number\|null, at: number}`, epoch ms. `until` null means "until something happens". **A snoozed session is still in this list**; the web rail moves it into a shut *Snoozed* card and out of every other card, and a client should do the same. See §*Settling and snoozing* |
 | **`settled`** | **object or null** — `{reason: "pr-merged"\|"pr-closed"\|"idle", at: number, pr?: {repo: string\|null, number: number}}`. Set only on a session **the app archived** (`archived` is then true); a session you archived by hand has `settled: null`. See §*Settling and snoozing* |
 | **`autoSettle`** | **`"never"` or null** — `"never"` keeps this session out of auto-settle |
@@ -625,7 +626,7 @@ this bridge knows nothing else about — and `null` otherwise:
 `{sessionId, pid, procStart, cwd, kind, entrypoint, name, nameSource, addressable,
 peerProtocol, status, version, startedAt, updatedAt, running}`. `kind` is
 `"interactive"`, `"bg"`, or whatever Claude Code adds next; `entrypoint` is `"cli"`,
-`"vscode"`, `"tgxcode"` (us — `"claude-sessions"` on a session started before the rename), …; `name` is the session's *address* for
+`"vscode"`, `"tgxcode"` (us — `"claude-sessions"` on a session started before the rename; `"sdk-cli"` on a Code Mode session we run, because Claude Code refuses Code Mode to a named entrypoint), …; `name` is the session's *address* for
 cross-session messaging and `addressable` says whether it is listening. Treat truthiness
 of `live` as "there is a process" and `live.running` as "and it is still alive" — the
 registry file outlives the process that wrote it.
@@ -899,7 +900,7 @@ strings by a client that then rendered `[object Object]`:
 | `user` | `text` string — the message with its bookkeeping tags removed, **including a slash command's `<command-*>` tags**: a turn that is only a command has `text: ""` and is drawn from `command` (before October 2026 the tags were left in `text`, so an older bridge sends them; strip `<command-[a-z-]+>…</…>` yourself if you must support one) · `images[]` `{mediaType, dataUri}` · `files[]` `{relPath, name, size}` · **`command` object or null** — `{name, args}` · **`parent` string or null** — the `parentUuid` of the turn's entry, i.e. the chain entry it follows; `null` on the first turn of a conversation, which is the one turn `fromUuid` cannot branch from (see `POST /api/sessions/:id/send`). Absent from a bridge older than branching, so treat absent as unknown rather than as `null` · `origin` string or absent — Claude Code's own `origin.kind`, passed through: `"human"`, `"peer"`, or an agent type. Not a closed set the bridge controls, so treat anything other than `"human"` as "not the person" rather than switching on it. A Codex review's opening message (the instructions of `review/start`, which the PR gate sends) is `"review"`. A message **folded into a running turn** is a `user` event too, even though on disk it is a `queued_command` attachment with no `user` entry. It sits between the tool calls where the turn read it, its `ts` is when it was *sent* (so it can be earlier than the tool block before it), and its `origin` is `"human"` or absent |
 | `assistant` | `text` string (markdown) · `model` string or null |
 | `thinking` | `text` string |
-| `tool` | `name` string · `input` object · `status` — see below · `result` object or null · **`agent` object or null** · `persistedPath` string or null · `durationMs` number or null · `resultTs` ISO string once resolved |
+| `tool` | `name` string · `input` object · `status` — see below · `result` object or null · **`agent` object or null** · `persistedPath` string or null · `durationMs` number or null · `resultTs` ISO string once resolved · **`ranBy` string, present only on a call a Code Mode script made** — the `id` of that script's `tool` event (§*Code Mode*) |
 | `tool-result` | `toolId` string, plus every field of a resolved `tool` — a **patch**, see below |
 | `system` | `subtype` string · `isError` bool · `text` string |
 | `agent-done` | `taskId`, `toolUseId`, `status` (`"completed"` unless the notification said otherwise), `summary`, `result` — all strings or null — plus `tokens`, `toolUses`, `durationMs`, numbers or null, and `hasTranscript`, a boolean. **`toolUseId` is not on its own a subagent you can open.** A background shell reports itself through the same notification and its `toolUseId` names a `Bash` call, which has nothing filed under `subagents/`; `GET /api/sessions/:id/subagent` then answers `404`. Offer a way in only when `hasTranscript` is true |
@@ -1108,6 +1109,43 @@ same read**, and on a live tail they usually do not:
 live turn** and looks perfectly fine on a finished session, because a full read never
 produces one — which is why it is easy to ship without noticing. `web/app.js` handles
 it.
+
+### Code Mode
+
+Claude Code's experimental **Code Mode** has the model call one tool, `REPL`, with a
+JavaScript program, and the program calls the real tools (`Bash`, `Read`, MCP tools…).
+A session is in it or not for its whole life — Claude Code pins the mode when the
+session is made and refuses to resume a Code Mode session without it — so the bridge
+keeps it per session (`codeMode` on the summary) and passes it on every start, resume
+and fork. Start one with `codeMode: true` on `POST /api/sessions`.
+
+In the events of a Code Mode transcript:
+
+- **A script is a `tool` event with `name: "REPL"`** (draw it as *Script*). `input` is
+  `{code: string, description: string}`. Its `result` adds four fields to the usual
+  ones: **`log`** (what the script printed), **`value`** (what it evaluated to, as
+  Claude Code formatted it), **`error`** (why it failed) — each a string or null — and
+  **`dispatched`**, a bool. `text` is `log` and `error` or `value`, joined, for a client
+  that shows one string. `status` is `"error"` when the script failed.
+- **`dispatched: true`** means the script was handed off (auto mode) and its output has
+  not been written yet. It arrives later as a `tool-result` patch on the script, with
+  `dispatched: false` and the four fields filled. On a full read it is already merged.
+- **Each call the script made is an ordinary `tool` event carrying `ranBy`**, the
+  script's `id`, with its own `result` filled as for any call. Draw it under its script.
+  On a full read the calls follow their script; **on a live tail a call can arrive one
+  chunk before the script that made it**, so place it by `ranBy` and move it when the
+  script turns up. A call drawn while the script runs may resolve twice: first a
+  `tool-result` with only `status` and `resultTs`, then, when the script ends, one with
+  `result`.
+- A `searchTools` call (a script looking an MCP tool up) is one of these calls; its
+  `result.text` is the matches as JSON.
+- The `REPL` rows Claude Code writes for a script's own failure (`repl-error-…`) are not
+  events: the error is on the script.
+- The `model` of a transcript never reads `<synthetic>`, the name Claude Code files a
+  script's calls under.
+
+On the stream, a refusal is a `notice` with `kind: "code_mode"` (§*Events*), and a
+resume Claude Code refused is a `send-failed` with `kind: "code-mode"`.
 
 ### `GET /api/sessions/:id/tool-image?toolUseId=<id>&n=<i>`
 
@@ -2585,6 +2623,14 @@ file only**, and **applied by the bridge when it spawns `claude`**, not by a cli
 | Key | Type | |
 |---|---|---|
 | `mode` | **`"visible"` or `"headless"`**, default `"visible"` | `"headless"` sets `PLAYWRIGHT_MCP_HEADLESS=true` in the environment of each session the bridge starts, so the Playwright MCP server launches its browser without a window. `"visible"` sets nothing and leaves the bridge's own environment in charge. Read at spawn: a session already running keeps the browser it has until its `claude` is restarted. Sessions started outside this bridge (a terminal, VS Code) are unaffected. |
+
+`codeMode` is whether **Start a session** offers Code Mode already ticked. **User file
+only**, and read by the client alone: the bridge never starts a session in Code Mode
+because of it, only because a create call said `codeMode: true`.
+
+| Key | Type | |
+|---|---|---|
+| `newSessions` | **boolean**, default `false` | The first state of the dialog's *Code Mode (experimental)* box. A session's mode is fixed when it starts; changing this changes no session. |
 
 `autoSettle` is when the bridge archives a session on its own (§*Settling and
 snoozing*). **User file only**, and **applied by the bridge**, by the everyday
@@ -5187,7 +5233,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
-| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
+| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue), `code_mode` (Claude Code's word on Code Mode for this session: it refused the opt-in — model, provider, tool list — or the session is not in Code Mode, or a resume was refused because it is; quoted in `text`. **Only this kind carries `refusal`**, Claude Code's reason code — `not_asked_headless`, `model`, `provider`, `tools`, … — or null. `level` is `error` for a refused resume, `warn` otherwise. The bridge sets the session's `codeMode` to match: on for `not_asked_headless`, off for the rest) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
 | `claude-version` | **the whole `GET /api/claude-version` payload**, so there is nothing to refetch. Ungated, no `sessionId`. Sent when the summary moved: the hourly registry check found a newer version, an update finished, or a process started or ended on a version that changes `staleSessions`. Debounced by about a second |
 | `codex-version` | **the whole `GET /api/codex-version` payload**. Ungated, no `sessionId`. Sent when it moved, like `claude-version` |
 | `quota` | **the whole `GET /api/quota` payload** (`runtimes.codex` included, which moves on its own readings), so there is nothing to refetch. Ungated, like `drafts-changed`. Fires only when a reading actually moved — the CLI sends an identical `rate_limit_event` on every turn and those are dropped rather than pushed. Note it carries **no `sessionId`**: quota is account-wide, and which session happened to observe it says nothing. A window that has been near a limit for an hour will therefore push nothing at all, which is why `usedPercentAt` matters more than the arrival time of this event |
@@ -5197,7 +5243,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `open-session` | `{sessionId}` — **only to desktop windows** (`/api/events?shell=1`): raise the window and show this session. Sent by `POST /api/sessions/:id/open`, which `tgx open` calls. A client that is not a desktop window never receives it |
 | `session-budget` | `{sessionId, budget: BudgetStatus \| null}` — a session's budget was set, changed or cleared (§*Budgets*). Replace the header's budget with it |
 | `session-spend` | `{sessionId, totals, basis, budget: BudgetStatus \| null}` — `budget` is the session's cap, if any (§*Budgets*). The rest: `totals` is the `Totals` object of `GET /api/analytics/sessions/:id` and `basis` its `basis`, `"api-equivalent"` or `"tokens"` (a Codex session: show no dollar figure): that session's all-time spend. Sent to every client shortly after a `turn-complete`, once the transcript has been re-read. Replace the header figure with it. Only for turns this bridge ran: a session in a terminal sends nothing, so re-fetch on open |
-| `send-failed` | `{sessionId, kind, message, unsent: [text], notify}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch. On a Codex session it means another Codex process holds the thread — a `codex` in a terminal, most likely — and still did after the bridge waited up to ten seconds for it to let go; a `fork: true` send still works), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
+| `send-failed` | `{sessionId, kind, message, unsent: [text], notify}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch. On a Codex session it means another Codex process holds the thread — a `codex` in a terminal, most likely — and still did after the bridge waited up to ten seconds for it to let go; a `fork: true` send still works), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `code-mode` (Claude Code refused to resume a session started in Code Mode without it; the bridge has marked the session a Code Mode session, so sending again resumes it), `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
 | `session-forked` | `{from, to}` — follow the new id |
 | `slash-commands` | `{cwd, at}` — that directory's slash commands changed; drop what you cached |
 | `worktree-prep` | `{path: string, top: string\|null, prep: Prep}` — a worktree's prep moved: setup or cleanup started or ended, or a step was found unapproved (§*Worktrees that arrive ready*). Ungated, so **without `tail`** on either step (a terminal's output is local-only); read `GET /api/worktrees/prep` for it |
@@ -5312,8 +5358,18 @@ causes auto-denials.
 
 `{cwd, prompt, title?: string, model?, effort?, permissionMode?, test?, attachments?,
 fromDraft?, worktree?: {name: string, base?: string}, setup?: boolean, orchestrator?: boolean,
-runtime?: "claude" | "codex"}` →
-`{sessionId, status, test, orchestrator: boolean, worktree?: {path: string, branch: string, prep: Prep}}`.
+runtime?: "claude" | "codex", codeMode?: boolean}` →
+`{sessionId, status, test, orchestrator: boolean, codeMode: boolean, worktree?: {path: string, branch: string, prep: Prep}}`.
+
+**`codeMode: true`** starts the session in Claude Code's experimental Code Mode
+(§*Code Mode*). It is marked before the process starts and kept: every later start,
+resume and fork of the session passes the opt-in, and the summary's `codeMode` says
+so. Not a boolean: `400 {error: "codeMode must be true or false"}`. With a `runtime`
+other than `"claude"`: `400` — Codex has no Code Mode. With `attempts`, it applies to
+each Claude attempt and is ignored for a Codex one. Claude Code may still refuse it
+(a model before 5.5, a provider other than first-party, a tool list without `REPL`):
+the session then runs with the ordinary tools, a `notice` of kind `code_mode` says why,
+and the session's `codeMode` goes back to `false`. Allowed from a remote caller.
 
 With **`attempts`** the same call starts one prompt several ways and answers with a
 group instead — see *Several ways at once* below.
@@ -8647,9 +8703,11 @@ such as `"Codex 30-day"`, and `runtimes`, which says whose they are — as in th
 
 All `POST`, all refused remotely, all with the orchestrator's id in the path:
 `spawn` `{prompt, title?, cwd?, worktree?: boolean|string, permissionMode?, model?,
-effort?, task?, runtime?: "claude"|"codex", budget?: {usd?, tokens?}}` (`budget` is
+effort?, task?, runtime?: "claude"|"codex", budget?: {usd?, tokens?}, codeMode?: boolean}` (`budget` is
 capped by `settings.workerBudget`, the lower applying; one with no key for the worker's
-runtime is `400`; §*Budgets*) → `{queued: false, sessionId, title, cwd, worktree}` (`worktree` is
+runtime is `400`; §*Budgets*. `codeMode: true` starts a Claude worker in Code Mode,
+§*Code Mode*; anything else, and any Codex worker, starts without it — a worker never
+inherits its orchestrator's mode) → `{queued: false, sessionId, title, cwd, worktree}` (`worktree` is
 `{path, branch, prep: {ports: {base, count}|null, copied: number, setup: string|null}}` or null — `setup` the
 step's `state`, run only if approved, the worker's first message waiting for it) or `{queued: true, id,
 position, running, maxRunning}`, either with **`runtime`** when the worker runs on Codex
