@@ -187,6 +187,8 @@ can watch, send, and answer permissions and plans; it deliberately cannot open a
 terminal, stop the bridge, or run anything unsandboxed. **Push**, over ntfy or
 UnifiedPush with no Firebase, says when something is waiting, and an ask then
 waits ten minutes for you rather than being denied because no window was open.
+A session's dev server opens on the phone too, as the real page, through the same
+tunnel and behind its own per-port cookie.
 ([More](docs/manual.md#on-a-phone))
 
 ### Settings and editors
@@ -744,6 +746,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/mcp-calls.js` | An MCP tool call read the same way from a Claude `mcp__<server>__<tool>` block and a Codex `{server, tool}` item, and `parseSuggestion`, which makes a suggestion card of either |
 | `bridge/preview-agent.js` | An agent driving the preview, the bridge's half: the endpoint a window registered (a 0600 file per port) and the `preview-open` handshake |
 | `bridge/preview-mcp.js` | The `preview` MCP server: Playwright MCP, run against a relay that finds the window's current endpoint on every connection |
+| `bridge/preview-proxy.js` | Dev servers on the phone: `https://<port>.<domain>` routed by Host to a local dev server, behind a one-use ticket, a per-port cookie and a port allowlist |
 | `bridge/phone-installs.js` | APKs filed for the phone: the copy and its sha256, the state the phone reports, the first-`downloading` claim, progress heartbeats, `stalled` and the 3-minute release of a claim gone quiet, retry, and the 24h retention |
 | `bridge/shell-build.js` | What a shell built from this checkout would be — the hash of what gets packaged, the version — and running that build for the page |
 | `bridge/handoff.js` | The rules a handoff has to pass: the loop guard, and what waking a session would run into |

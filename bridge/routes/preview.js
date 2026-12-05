@@ -9,9 +9,14 @@
 //   DELETE /api/preview/agent        a window withdraws it
 //   POST   /api/preview/open         open_in_preview: {url, sessionId} -> {ok, outcome, url, error?}
 //   POST   /api/preview/open/:id     a window's answer to `preview-open`: {pending} or {ok, outcome, error?}
+//   GET    /api/preview/proxy        Settings' "Phone access": {enabled, suffix, suffixes, ports}
+//   POST   /api/preview/proxy/ticket a phone's one-use ticket for a dev server: {port, sessionId?}
+//                                     -> {port, ticket, url, expiresAt}
 //
-// All local-only, and that is remoteRefusal() in server.js: the endpoint is a way
-// to drive a page on this desktop, and the page is somebody's dev server.
+// All local-only but the ticket, and that is remoteRefusal() in server.js: the
+// endpoint is a way to drive a page on this desktop, and the page is somebody's
+// dev server. The ticket is the exception, and the reason is beside the rule
+// there and in bridge/preview-proxy.js, which also serves the subdomains.
 //
 // One of the route modules server.js's `api()` asks in turn — see the note above
 // ROUTES there for the contract.
@@ -19,6 +24,7 @@
 const { NEXT, readJson, send } = require('../http');
 const previewAgent = require('../preview-agent');
 const events = require('../events');
+const previewProxy = require('../preview-proxy');
 
 // Handed over by server.js — see the note above ROUTES there.
 let prefs = null;
@@ -57,6 +63,16 @@ async function handle(req, res, url, pathname, seg) {
             return send(res, 200, { ok: true });
         }
         return NEXT;
+    }
+
+    if (seg[2] === 'proxy' && !seg[3] && req.method === 'GET') {
+        return send(res, 200, await previewProxy.status());
+    }
+    if (seg[2] === 'proxy' && seg[3] === 'ticket' && !seg[4] && req.method === 'POST') {
+        const body = await readJson(req).catch(() => null);
+        if (!body || typeof body !== 'object') return send(res, 400, { error: 'invalid JSON body' });
+        const out = await previewProxy.ticket(body);
+        return send(res, out.status, out.body);
     }
 
     if (seg[2] === 'open' && !seg[3] && req.method === 'POST') {

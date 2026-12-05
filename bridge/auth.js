@@ -142,6 +142,30 @@ function cookies(req) {
 }
 
 /**
+ * Every value a cookie name has in this request, in the order sent.
+ *
+ * cookies() keeps the first of each name, which is what every other parser does
+ * and is wrong for the credential. A browser sends the cookie with the longest
+ * Path first, and a page on any subdomain of the bridge's own domain can set one
+ * there — `tgx_token=x; Domain=tgxcode.com; Path=/api` from a dev server reached
+ * through bridge/preview-proxy.js — which would then shadow the real one and log
+ * the device out. Reading them all means a planted value costs nothing: the
+ * genuine one is still among them, and authenticate() accepts any valid one.
+ */
+function cookieValues(req, name) {
+    const out = [];
+    const raw = req.headers.cookie;
+    if (!raw) return out;
+    for (const part of String(raw).split(';')) {
+        const eq = part.indexOf('=');
+        if (eq < 1 || part.slice(0, eq).trim() !== name) continue;
+        const v = part.slice(eq + 1).trim();
+        try { out.push(decodeURIComponent(v)); } catch { out.push(v); }
+    }
+    return out;
+}
+
+/**
  * Every credential this request presents — header, query, cookie.
  *
  * All of them, not the first one found. Picking one and rejecting the request if it
@@ -161,9 +185,9 @@ function credentials(req, url) {
     }
     const q = url.searchParams.get('token');
     if (q) out.push(q);
-    const jar = cookies(req);
-    if (jar[COOKIE]) out.push(jar[COOKIE]);
-    if (jar[LEGACY_COOKIE]) out.push(jar[LEGACY_COOKIE]);
+    // Every value of each name, not the first — see cookieValues().
+    for (const v of cookieValues(req, COOKIE)) if (v) out.push(v);
+    for (const v of cookieValues(req, LEGACY_COOKIE)) if (v) out.push(v);
     return out;
 }
 
@@ -361,7 +385,7 @@ function forgetCookies({ secure }) {
 module.exports = {
     COOKIE, LEGACY_COOKIE,
     ensureToken, current, tokenMatches,
-    credentials, authenticate, cookies,
+    credentials, authenticate, cookies, cookieValues,
     isLoopback, forwarded, isSecure, effectiveHost, hostIsLocal, peer,
     classify, localPageRequest,
     injectToken, injectMeta, pairCookie, forgetCookies,

@@ -3182,6 +3182,32 @@ there is nobody to ask — unless a push endpoint is registered (*Push to a phon
 above). Then the ask is held for ten minutes and the push goes out, so the phone no
 longer has to stay connected to be reachable.
 
+### Dev servers on the phone
+
+A dev server a session is running here can be opened on the phone — the real page,
+working, not a picture of it — at `https://<port>.tgxcode.com`. The phone app asks
+the bridge for a one-minute ticket, opens the page in its own WebView, and from then
+on that page talks to the dev server through the same Cloudflare tunnel as
+everything else. The desktop window does not need to be open.
+
+What the phone can reach is narrow on purpose: a port a session's dev server is
+serving a web page on (the chips you see on its card), or a project command marked
+`web: true` while it runs. Nothing else listening on the machine, and never the
+bridge itself. Each page gets its own cookie for its own port, and the app's access
+token never goes into the page.
+
+*Settings → Browser preview → Let the phone open dev servers* turns it off and on (on
+by default). Under it, *Phone access* lists the ports reachable right now. Turning
+it off refuses every such page at once; it does not sign out a phone that already
+opened one, and rotating the access token does (delete
+`~/.local/share/tgxcode/token`, restart the bridge, pair again).
+
+Bodies are not rewritten, so a page that hard-codes `localhost:5173` somewhere loses
+that piece on the phone — most often live reload, which then needs a manual reload.
+The Cloudflare side (a wildcard DNS record and a cache rule) is in
+[`remote.md`](remote.md) §*Dev servers on the phone*, and the contract the app reads
+is [`api.md`](api.md) §*Dev servers on the phone*.
+
 ## Two instances
 
 Port **45888** is the everyday app — the window you leave open with real

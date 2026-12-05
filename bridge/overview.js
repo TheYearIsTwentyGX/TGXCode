@@ -685,6 +685,19 @@ async function refreshDevServers(index, ids) {
     return moved;
 }
 
+/**
+ * Every listening dev server the last pass found, as `{sessionId, port, title,
+ * http}`. What bridge/preview-proxy.js may reach: exactly the chips a phone
+ * sees on its board cards, and nothing the pass has not looked at.
+ */
+function liveDevServers() {
+    const out = [];
+    for (const [sessionId, list] of devLast) {
+        for (const d of list || []) out.push({ sessionId, port: d.port, title: d.title || null, http: d.http === true });
+    }
+    return out;
+}
+
 /** The directory a session works in, as bridge/routes/session-workspace.js reads it. */
 function workingDir(summary) {
     return [summary.cwd, summary.worktree && summary.worktree.path, summary.projectCwd]
@@ -695,6 +708,6 @@ function workingDir(summary) {
 const breathe = () => new Promise(resolve => setImmediate(resolve));
 
 module.exports = {
-    build, refreshDevServers, recentSince, activityAt, hostWorkers, capUnits, foldWorkerSigs, why,
+    build, refreshDevServers, liveDevServers, recentSince, activityAt, hostWorkers, capUnits, foldWorkerSigs, why,
     DEVSERVER_TTL_MS, STUCK_MS, MAX_CARDS, MAX_RECENT, MAX_QUIET,
 };
