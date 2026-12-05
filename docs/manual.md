@@ -939,21 +939,31 @@ JavaScript when opened, and what it printed and returned. The calls it made sit 
 it, each with its own output. In auto mode a script runs on its own, and its output
 fills in when it finishes.
 
-**Known gaps:**
+**While it runs**, the status line and the Live card say *Running script…* whenever the
+script has no call of its own in flight, and the call's name while one is. Claude Code's
+stream never mentions the script itself, so TGXCode reads it from the transcript, and
+the label can trail it by a second. The Live board's tool count, and the tally an
+orchestrator reads about a worker, count the calls a script made, not the script.
 
-- **The live board's counts** still count a script and each of its calls as separate
-  tool calls, and every call as an assistant message.
-- **Secrets in auto mode.** The secrets hook rewrites each Bash call a script makes,
-  which works in the ask modes. Claude Code can refuse a whole script in auto mode
-  because a hook changed one of its calls ("This code was NOT run"). Nothing warns about
-  that yet.
-- **Another TGXCode window says it runs "under the SDK".** Claude Code refuses Code
-  Mode to a client that names itself, so a Code Mode session starts without
-  `CLAUDE_CODE_ENTRYPOINT=tgxcode` and registers as `sdk-cli`, which is what a second
-  window sees while this one runs it.
-- **The agent brief** still speaks of Bash, Read and Edit calls. A Code Mode agent
-  reaches the same tools from its script, and the `mcp__tgxcode__*` ones with
-  `searchTools` first, but the brief does not say so.
+**Secrets in Code Mode.** The secrets hook wraps each Bash command that names a secret,
+and in the ask modes that works inside a script as it does anywhere. In auto mode Claude
+Code checks a script as a whole and will not run one after a hook has changed any of its
+calls. So a Code Mode session is told, in its brief, to call the `secret-exec` wrapper
+itself, which leaves the hook nothing to change. If an agent forgets, the script is
+refused and nothing in it runs: the Script row and a notice say that it was the secrets
+hook, and what to do (have the agent use the wrapper, or switch to Default or Accept
+edits).
+
+**The agent brief** a Code Mode session gets speaks of scripts: `$` for the shell,
+`file()`, `edit()` and `write()` for files, `tools.X(...)` for the rest, `searchTools`
+and `describeTool` to reach TGXCode's own tools, every call awaited, and still one
+permission card per call. Tick *As a Code Mode session* under the preview in Settings ›
+Agent brief to see it; the `codeMode` condition is what the template tests.
+
+**Known gap:** another TGXCode window says a Code Mode session runs "under the SDK".
+Claude Code refuses Code Mode to a client that names itself, so a Code Mode session
+starts without `CLAUDE_CODE_ENTRYPOINT=tgxcode` and registers as `sdk-cli`, which is
+what a second window sees while this one runs it.
 
 ### The `tgx` command
 

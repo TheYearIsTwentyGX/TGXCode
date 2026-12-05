@@ -34,6 +34,8 @@ function BriefGroup() {
     const s = state.settings;
     const dir = settingsProject();
     const [role, setRole] = useState('');
+    // Code Mode is the session's, not a setting: previewed, never saved.
+    const [codeMode, setCodeMode] = useState(false);
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const [struck, setStruck] = useState(true);
@@ -48,11 +50,12 @@ function BriefGroup() {
         const q = new URLSearchParams();
         if (dir) q.set('cwd', dir);
         if (role) q.set('role', role);
+        if (codeMode) q.set('codeMode', '1');
         get(`/api/brief?${q}`)
             .then((r) => { if (!gone) { setData(r); setError(null); } })
             .catch((err) => { if (!gone) setError(err.message); });
         return () => { gone = true; };
-    }, [dir, role, deps]);
+    }, [dir, role, codeMode, deps]);
 
     const target = settingsTargetRow();
     const disabled = !target || (target.exists && !target.parsed) || !target.writable || s.saving;
@@ -72,7 +75,8 @@ function BriefGroup() {
         ${data ? html`
             <div class="settings-subhead"><h3 class="settings-subhead-title">Main brief</h3>
                 <p class="settings-group-note">Sent in full to every session. <code>{{sections}}</code>${' '}becomes
-                    the list of available sections, and <code>{{#if name}}…{{else}}…{{/if}}</code>${' '}keeps
+                    the list of available sections (<code>{{sectionIds}}</code>${' '}just their ids),
+                    <code>{{secretExec}}</code>${' '}the start of a call to the secrets wrapper, and <code>{{#if name}}…{{else}}…{{/if}}</code>${' '}keeps
                     text only when a feature or section (the chips under Preview) is on.</p></div>
             <${BriefText} key=${`main:${data.main.source}`} name="mainText" label="Main brief"
                 source=${data.main.source} edited=${data.main.edited} setHere=${setHere('mainText')}
@@ -102,6 +106,8 @@ function BriefGroup() {
                     onChange=${(e) => setRole(e.target.value)}>
                     ${ROLES.map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`)}
                 </select>
+                <label class="brief-struck"><input type="checkbox" checked=${codeMode}
+                    onChange=${(e) => setCodeMode(e.target.checked)} /> As a Code Mode session</label>
                 <label class="brief-struck"><input type="checkbox" checked=${struck}
                     onChange=${(e) => setStruck(e.target.checked)} /> Show what is left out</label>
                 <span class="brief-features">${Object.keys(data.featureNames).map(f => html`<span key=${f}

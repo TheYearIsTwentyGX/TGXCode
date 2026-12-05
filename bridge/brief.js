@@ -35,7 +35,9 @@
 //   - `sections`, true when any section is available.
 //
 // An unknown name is false, and reported. `{{sections}}` in the main text is
-// replaced with the list of available sections. A tag alone on its line takes
+// replaced with the list of available sections, and `{{sectionIds}}` with just
+// their ids; `{{secretExec}}`, anywhere, with the start of a call to the secrets
+// wrapper, which a Code Mode session writes itself (see the secrets section). A tag alone on its line takes
 // the line with it, the way Mustache's standalone tags do, so a block that is
 // left out leaves no blank line behind. A tag that does not balance — a stray
 // `{{/if}}`, an `{{#if}}` never closed — is kept as literal text and reported,
@@ -51,7 +53,16 @@
 // (bridge/orchestration.js) and this one composes with it, so nothing here is
 // orchestrator-specific; the worker-facing parts are gated on `worker`.
 
+const path = require('path');
+
 const MAX_TEXT = 8000;
+
+// `{{secretExec}}`: the start of a call to the secrets wrapper, exactly as the
+// hook writes it (bridge/secrets.js wrapCommand), for a Code Mode session to
+// write itself. The node that runs this bridge is the one the hook is started
+// with, so a call spelled this way is one the hook recognises and leaves alone.
+const shQuote = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+const SECRET_EXEC = `${shQuote(process.execPath)} ${shQuote(path.join(__dirname, 'secret-exec.js'))}`;
 
 // What a condition can test, besides section ids. Each is derived in
 // featuresFor() below; the descriptions are what the Settings page shows.
@@ -63,6 +74,7 @@ const FEATURES = {
     worker: 'the session is a worker started by an orchestrator',
     orchestrator: 'the session is an orchestrator',
     sudo: 'the user approves sudo commands from the app (Settings → Sudo)',
+    codeMode: 'the session runs in Claude Code\'s Code Mode (experimental)',
 };
 
 const DEFAULT_MAIN = `# TGXCode
@@ -90,19 +102,32 @@ Its \`tgxcode\` MCP tools give you:
 {{#if worker}}
 - report_to_orchestrator: questions, progress and "done" go to your orchestrator.
 {{/if}}
+{{#if codeMode}}
+- request_secret: get a credential without seeing it. Run a command that needs it through the wrapper yourself, as \`await $("{{secretExec}} NAME -- 'cmd using $NAME'")\`.
+{{else}}
 - request_secret: get a credential without seeing it, then use it as $NAME in Bash.
+{{/if}}
 
 Attached files arrive as paths under attached_assets/. Scratch files belong in your session scratchpad, which the user can see in the app.
+{{#if codeMode}}
+
+Code Mode: in a REPL script use \`$\` for the shell, \`file()\`, \`edit()\` and \`write()\` for files, and \`tools.X({...})\` for any other tool. Await every call; one not started when the script ends never runs. Reach the tools above with \`searchTools('tgxcode')\` and \`describeTool(name)\`. The user still approves each call on its own card.
+
+{{/if}}
 {{#if sudo}}
-To run something as root, use \`sudo -A …\` (plain sudo cannot prompt here) and give the Bash call a long timeout (up to 600000 ms): the user approves each command in the app, with their password. If it fails saying it was not approved, do not retry; tell the user what needed root.
+To run something as root, use \`sudo -A …\` (plain sudo cannot prompt here) and give {{#if codeMode}}\`tools.Bash({command, timeout})\`{{else}}the Bash call{{/if}} a long timeout (up to 600000 ms): the user approves each command in the app, with their password. If it fails saying it was not approved, do not retry; tell the user what needed root.
 {{/if}}
 {{#if servers}}
 Servers you start are detected by port and offered to the user to open.
 {{/if}}
 {{#if sections}}
 
+{{#if codeMode}}
+More on demand: tgxcode_guide({topic}) when the work calls for it. Topics: {{sectionIds}}.
+{{else}}
 More on demand: call tgxcode_guide with a topic when the work calls for it.
 {{sections}}
+{{/if}}
 {{/if}}`;
 
 const SECTIONS = [
@@ -185,7 +210,11 @@ TGXCode notices servers you start: it asks the kernel which process holds a port
 
 When a command needs a credential, ask for it with request_secret({name, why}): the user types the value into a card, and you are told only that it is set. list_secrets shows the names this project already has; every worktree of a repository shares them.
 
+{{#if codeMode}}
+Call the wrapper yourself: \`await $("{{secretExec}} API_KEY -- './deploy.sh --token $API_KEY'")\`. Names before \`--\`, then the whole command in single quotes (a quote inside is \`'\\''\`), and nothing after. TGXCode's hook rewrites any other command naming a secret, and in Code Mode auto mode refuses a whole script once a hook changed a call. The wrapper runs the command in a child shell with the values set, and prints each value as \`[secret:NAME]\` (also URL-encoded, base64 and hex).
+{{else}}
 Use one by writing \`$NAME\` or \`"\${NAME}"\` in a Bash command. TGXCode then runs that command in a child shell with the value in its environment, and replaces the value with \`[secret:NAME]\` in what it prints (also its URL-encoded, base64 and hex forms). Because it is a child shell, a \`cd\` inside it does not carry over to your next command. To pass a secret to a script, mention it in the command: \`API_KEY="$API_KEY" ./deploy.sh\`.
+{{/if}}
 
 - Never echo, log, print or write a secret to a file, and never ask the user to paste one into the conversation.
 - A command that names a secret that is not set is not run; ask for it first.
@@ -419,7 +448,7 @@ function render(src, truth, vars) {
  *   `prefs` is a resolved Prefs.forCwd() answer; `commands` the project's
  *   declared commands (bridge/commands.js load().commands), or null for none.
  */
-function featuresFor({ prefs, role = null, commands = null }) {
+function featuresFor({ prefs, role = null, commands = null, codeMode = false }) {
     const p = prefs || {};
     return {
         devbrowser: !p.devbrowser || p.devbrowser.show !== false,
@@ -429,6 +458,9 @@ function featuresFor({ prefs, role = null, commands = null }) {
         worker: role === 'worker',
         orchestrator: role === 'orchestrator',
         sudo: !!(p.sudo && p.sudo.enabled === true),
+        // Per session, not a setting: the session was started in Code Mode, and
+        // writes scripts where the rest write tool calls.
+        codeMode: codeMode === true,
     };
 }
 
@@ -472,17 +504,19 @@ function compose({ brief = {}, features = {} } = {}) {
 
     for (const s of sections) {
         s.summary = render(s.summarySource, truth).text;
-        const r = renderParts(s.source, truth);
+        const r = renderParts(s.source, truth, { secretExec: SECRET_EXEC });
         s.parts = r.parts;
         s.text = textOf(r.parts);
         for (const m of r.problems) problems.push(`${s.title}: ${m}`);
         delete s.summarySource;
     }
-    const listing = sections.filter(s => s.available)
-        .map(s => `- ${s.id}: ${s.summary}`).join('\n');
+    const open = sections.filter(s => s.available);
+    const listing = open.map(s => `- ${s.id}: ${s.summary}`).join('\n');
 
     const mainSource = edited(b.mainText) !== null ? b.mainText : DEFAULT_MAIN;
-    const main = renderParts(mainSource, truth, { sections: listing });
+    const main = renderParts(mainSource, truth, {
+        sections: listing, sectionIds: open.map(s => s.id).join(', '), secretExec: SECRET_EXEC,
+    });
     for (const m of main.problems) problems.push(`Main brief: ${m}`);
 
     return {
@@ -524,6 +558,6 @@ function guide(composed, topic) {
 }
 
 module.exports = {
-    DEFAULT_MAIN, SECTIONS, SECTION_IDS, FEATURES, MAX_TEXT,
+    DEFAULT_MAIN, SECTIONS, SECTION_IDS, FEATURES, MAX_TEXT, SECRET_EXEC,
     tokenize, parse, renderParts, render, featuresFor, compose, guide, byId,
 };

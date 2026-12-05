@@ -273,6 +273,24 @@ function unwrapCommand(command, { node = process.execPath, exec = EXEC } = {}) {
     return { names: m[3].trim().split(' '), command: m[4].replace(/'\\''/g, "'"), node: m[1], exec: m[2] };
 }
 
+const CALLS_WRAPPER = /^(?:'[^']*'|[^\s']+) '([^']*\/secret-exec\.js)'(?: [A-Z][A-Z0-9_]*)+ -- '(?:[^']|'\\'')*'$/;
+
+/**
+ * Whether a command is, as a whole, a call to this bridge's wrapper — written by
+ * the agent rather than by the hook. A Code Mode session is told to do that
+ * (bridge/brief.js), because in auto mode Claude Code refuses a whole script once
+ * a hook has changed one of its calls, so the hook must find nothing to rewrite.
+ *
+ * Looser than unwrapCommand about the node it runs under (`node` off the PATH is
+ * fine; the wrapper does the same work under any), and as strict about the rest:
+ * the wrapper must be this bridge's, and the command must be nothing but the
+ * one call, so everything that runs is inside it.
+ */
+function callsWrapper(command, { exec = EXEC } = {}) {
+    const m = typeof command === 'string' && command.trim().match(CALLS_WRAPPER);
+    return !!m && m[1] === exec;
+}
+
 /**
  * The `--settings` a session is started with: the hook, and deny rules that keep
  * the agent's own Read and Edit tools out of the store. `//` is how a permission
@@ -379,6 +397,6 @@ module.exports = {
     NAME_RE, MAX_VALUE, MAX_WHY, EXEC, HOOK,
     nameProblem, valueProblem, storeDir, projectRoot, fileFor,
     list, has, get, set, remove, resolve,
-    shQuote, referencedNames, wrapCommand, unwrapCommand, sessionSettings,
+    shQuote, referencedNames, wrapCommand, unwrapCommand, callsWrapper, sessionSettings,
     SecretAsks,
 };

@@ -24,6 +24,13 @@ const { parseLines, describeTool, stripEnvelope, todoProgress, firstLine } = req
 
 const PAGE_CHARS = 40_000;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+// A Code Mode script and the Poll that waits for it are not calls of their own:
+// the calls a script made are filed after it as virtual entries, and those are
+// what the counts below count. See SCRIPT_TOOL in
+// bridge/runtimes/claude/transcript.js.
+const { SCRIPT_TOOL, POLL_TOOL, SCRIPT_ERROR_PREFIX } = require('./runtimes/claude/transcript');
+const isMachinery = (b) => b.name === SCRIPT_TOOL || b.name === POLL_TOOL
+    || (typeof b.id === 'string' && b.id.startsWith(SCRIPT_ERROR_PREFIX));
 
 function entriesOf(file) {
     let buf;
@@ -118,6 +125,7 @@ async function digest(file, { cwd, status, lastResult, model = null, effort = nu
         if (!Array.isArray(content)) continue;
         for (const b of content) {
             if (b.type === 'tool_use') {
+                if (isMachinery(b)) continue;
                 tools.set(b.name, (tools.get(b.name) || 0) + 1);
                 const p = b.input && (b.input.file_path || b.input.notebook_path);
                 if (EDIT_TOOLS.has(b.name) && p) touched.add(p);

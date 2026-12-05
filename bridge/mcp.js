@@ -1741,6 +1741,8 @@ async function callPhoneInstallStatus(id, args) {
 async function callGuide(id, args) {
     const q = new URLSearchParams({ cwd: process.cwd() });
     if (ROLE) q.set('role', ROLE);
+    // So a Code Mode session reads the sections written for it.
+    if (SESSION_ID) q.set('session', SESSION_ID);
     if (typeof args.topic === 'string' && args.topic.trim()) q.set('topic', args.topic.trim());
     const r = await api('GET', `/api/brief/guide?${q}`);
     if (r.error) return toolError(id, r.error);

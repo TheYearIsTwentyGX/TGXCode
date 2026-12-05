@@ -117,10 +117,62 @@ const yes = (names) => (n) => (names.includes(n) ? true : n.startsWith('no') ? f
     assert.doesNotMatch(c.text, /report_to_orchestrator/);
     assert.doesNotMatch(c.text, /\{\{/, 'no tag survives');
     assert.doesNotMatch(c.text, /\n\n\n/);
-    for (const s of brief.SECTIONS) {
-        assert.ok(s.text.split(/\s+/).length < 220, `${s.id} stays a few short paragraphs`);
+    // As each kind of session reads it: a section with a Code Mode variant
+    // carries both in its source.
+    for (const cm of [false, true]) {
+        const each = brief.compose({ brief: {}, features: feats({ codeMode: cm }) });
+        for (const s of each.sections) {
+            assert.ok(s.text.split(/\s+/).length < 220, `${s.id} stays a few short paragraphs (codeMode ${cm})`);
+        }
     }
     ok('the default brief is short, lists its sections, and has no stray tags');
+}
+
+{
+    // Code Mode: the same brief in the words of a script, within the same cap.
+    const plain = brief.compose({ brief: {}, features: feats() });
+    const cm = brief.compose({ brief: {}, features: feats({ codeMode: true }) });
+    const words = cm.text.split(/\s+/).length;
+    assert.ok(words <= 260, `the Code Mode brief stays within the cap (${words} words)`);
+    assert.deepStrictEqual(cm.problems, []);
+    assert.doesNotMatch(cm.text, /\{\{/);
+    for (const want of [/`\$` for the shell/, /`file\(\)`, `edit\(\)` and `write\(\)`/, /`tools\.X\(\{\.\.\.\}\)`/,
+        /searchTools\('tgxcode'\)/, /describeTool\(name\)/, /Await every call/, /each call on its own card/]) {
+        assert.match(cm.text, want);
+    }
+    for (const id of ['sessions', 'tasks', 'secrets', 'browser']) assert.match(cm.text, new RegExp(`Topics: .*\\b${id}\\b`));
+    // Only for Code Mode.
+    assert.doesNotMatch(plain.text, /searchTools|tools\.X|secret-exec/);
+    assert.match(plain.text, /use it as \$NAME in Bash/);
+    // The secrets line names the wrapper this bridge's hook leaves alone.
+    assert.ok(cm.text.includes(brief.SECRET_EXEC), 'the wrapper call is spelled out');
+    assert.doesNotMatch(cm.text, /use it as \$NAME in Bash/);
+    const sec = cm.sections.find(s => s.id === 'secrets').text;
+    assert.ok(sec.includes(`${brief.SECRET_EXEC} API_KEY -- './deploy.sh --token $API_KEY'`));
+    assert.match(sec, /auto mode refuses a whole script/);
+    assert.doesNotMatch(cm.sections.find(s => s.id === 'secrets').text, /Use one by writing/);
+    assert.match(plain.sections.find(s => s.id === 'secrets').text, /Use one by writing/);
+    // With sudo on, the timeout goes on tools.Bash.
+    const sudo = brief.compose({ brief: {}, features: feats({ prefs: { sudo: { enabled: true } }, codeMode: true }) });
+    assert.match(sudo.text, /give `tools\.Bash\(\{command, timeout\}\)` a long timeout/);
+    ok('a Code Mode session is briefed in scripts: $, file/edit/write, tools.X, searchTools, the wrapper');
+}
+
+{
+    // The wrapper call the brief gives is one the hook leaves alone, so auto
+    // mode has no rewritten call to refuse the script over.
+    const hook = require('../bridge/secret-hook.js');
+    const secrets = require('../bridge/secrets.js');
+    const call = `${brief.SECRET_EXEC} API_KEY -- './deploy.sh --token $API_KEY'`;
+    assert.ok(secrets.unwrapCommand(call), 'spelled exactly as the hook writes it');
+    assert.strictEqual(hook.decide({ tool_name: 'Bash', tool_input: { command: call }, cwd: home }), null);
+    // `node` off the PATH is the same wrapper; anything after it is not.
+    const loose = `node '${secrets.EXEC}' API_KEY -- 'echo $API_KEY'`;
+    assert.strictEqual(secrets.callsWrapper(loose), true);
+    assert.strictEqual(hook.decide({ tool_name: 'Bash', tool_input: { command: loose }, cwd: home }), null);
+    assert.strictEqual(secrets.callsWrapper(`${loose}; echo $API_KEY`), false);
+    assert.strictEqual(secrets.callsWrapper(`node '/tmp/x/secret-exec.js' API_KEY -- 'ls'`), false);
+    ok('the hook leaves a wrapper call alone, the agent\'s own included');
 }
 
 {

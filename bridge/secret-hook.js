@@ -43,8 +43,11 @@ function decide(input) {
     }
 
     // Already wrapped: it is given its secrets, and wrapping it again would only
-    // nest a second shell.
-    if (secrets.unwrapCommand(command)) return null;
+    // nest a second shell. Wrapped by the agent itself counts too, which is what
+    // a Code Mode session does: in auto mode Claude Code refuses a whole script
+    // once a hook has changed one of its calls, so there has to be nothing here
+    // to change.
+    if (secrets.unwrapCommand(command) || secrets.callsWrapper(command)) return null;
 
     const mentioned = secrets.referencedNames(command);
     if (!mentioned.size) return null;

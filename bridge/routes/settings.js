@@ -40,13 +40,14 @@ let codexVersion = null;
 let evaluateKeepAwake = null;
 let hookScripts = null;
 let hookSources = null;
+let pool = null;
 let prefs = null;
 let registry = null;
 let spinner = null;
 
 function init(deps) {
     ({ briefFor, claudeConfig, claudeDocs, codexConfig, codexVersion, evaluateKeepAwake, hookScripts,
-        hookSources, prefs, registry, spinner } = deps);
+        hookSources, pool, prefs, registry, spinner } = deps);
 }
 
 /**
@@ -230,7 +231,13 @@ async function handle(req, res, url, pathname, seg, who) {
         const cwd = url.searchParams.get('cwd') || '';
         const asked = url.searchParams.get('role');
         const role = asked === 'worker' || asked === 'orchestrator' ? asked : null;
-        const composed = briefFor(cwd, role);
+        // Code Mode by `?codeMode=1`, or by `?session=` naming a session in it:
+        // the guide tool sends its own id, so a Code Mode agent reads the
+        // sections as they were written for it.
+        const session = url.searchParams.get('session');
+        const codeMode = url.searchParams.get('codeMode') === '1'
+            || (!!session && pool.codeModeOf(session) === true);
+        const composed = briefFor(cwd, role, { codeMode });
         if (pathname === '/api/brief/guide') return send(res, 200, brief.guide(composed, url.searchParams.get('topic')));
         return send(res, 200, { ...composed, role, featureNames: brief.FEATURES,
             words: composed.text ? composed.text.split(/\s+/).length : 0 });

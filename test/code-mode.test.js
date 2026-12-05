@@ -20,7 +20,9 @@
 //
 // The transcripts in test/fixtures/code-mode/ are real Code Mode runs (CLI
 // 2.1.337, haiku 5.5) cut down to the fields the reader uses, with every path
-// and id replaced by an invented one.
+// and id replaced by an invented one. hook-refused.jsonl is the exception: auto
+// mode's refusal of a script a hook changed has not been seen in a live run, so
+// that fixture is the auto-dispatch shape with the CLI's own refusal string.
 //
 // Everything that would write state runs under a temporary XDG_DATA_HOME, set
 // before the first require, so no flag, host socket or token of the user's is
@@ -86,7 +88,7 @@ process.env.FAKE_ARGV_LOG = argvLog;
 
 const claude = require('../bridge/runtimes/claude/process.js');
 const transcript = require('../bridge/runtimes/claude/transcript.js');
-const { RunnerPool } = require('../bridge/runner.js');
+const { RunnerPool, Runner } = require('../bridge/runner.js');
 const cfg = require('../bridge/config.js');
 
 assert.ok(cfg.STATE_DIR.startsWith(root), `state must be under the temp dir, got ${cfg.STATE_DIR}`);
@@ -347,6 +349,124 @@ const base = { sessionId: 'abc', cwd: root, permissionMode: 'default', isNew: fa
         const img = transcript.toolResultImage(file, read.id, 0);
         assert.ok(img && img.data.length > 0 && img.mediaType === 'image/png', 'and the image can be fetched');
         ok('an image an inner Read returned is found in hostContent');
+    }
+
+    // --- counts: the calls a script made, never the script ------------------------
+    {
+        for (const name of ['ask-plan.jsonl', 'auto-dispatch.jsonl', 'denied.jsonl', 'image.jsonl', 'mcp-search.jsonl']) {
+            const meta = transcript.scanMeta(path.join(FIX, name));
+            const t = tools(transcript.buildEvents(entriesOf(name)).events);
+            const inner = t.filter(e => e.ranBy).length;
+            assert.strictEqual(meta.toolCalls, inner, `${name}: toolCalls counts the ${inner} calls scripts made`);
+            const real = entriesOf(name).filter(e => e.type === 'assistant' && !e.isVirtual).length;
+            assert.strictEqual(meta.assistantMessages, real, `${name}: a script's calls are not messages`);
+        }
+        // The orchestrator's read of a worker, too.
+        const workerRead = require('../bridge/worker-read.js');
+        const d = await workerRead.digest(path.join(FIX, 'ask-plan.jsonl'), {});
+        assert.ok(!d.fields.tools.some(x => x.name === 'REPL'), 'no REPL in the digest');
+        assert.strictEqual(d.fields.tools.reduce((n, x) => n + x.n, 0), 5);
+        ok('tool counts are the calls scripts made: scanMeta (the Live board) and the worker digest');
+    }
+
+    // --- a long foreground command inside a script is not background work -------
+    {
+        const started = (over) => claude.read({ type: 'system', subtype: 'task_started', task_id: 'b1',
+            tool_use_id: 'toolu_cc_0001', task_type: 'local_bash', is_backgrounded: false, ...over });
+        assert.strictEqual(started()[0].state, 'foreground', 'a script\'s call the turn is waiting on');
+        assert.strictEqual(started({ is_backgrounded: true })[0].state, 'started', 'one sent off is background');
+        assert.strictEqual(started({ tool_use_id: 'toolu_01Agent' })[0].state, 'started',
+            'an ordinary foreground task (a subagent) is counted as before');
+        const moved = claude.read({ type: 'system', subtype: 'task_updated', task_id: 'b1', patch: { is_backgrounded: true } });
+        assert.deepStrictEqual(moved.map(e => e.state), ['started'], 'passing its timeout moves it to the background');
+
+        const r = new Runner({ sessionId: randomUUID(), cwd: root, isNew: true });
+        const logged = [];
+        r.on('agent-done', (a) => logged.push(a.taskId));
+        const notify = (id, status = 'completed') => claude.read({ type: 'system', subtype: 'task_notification',
+            task_id: id, tool_use_id: 'toolu_cc_0001', status, summary: 'sleep 25' });
+        r.proc = {};   // hasBackground counts only while there is a process
+        for (const ev of started()) r._onEvent(ev);
+        assert.strictEqual(r.hasBackground, false, 'not background work while the script waits on it');
+        for (const ev of notify('b1')) r._onEvent(ev);
+        assert.deepStrictEqual(logged, [], 'and its finish is not logged as a background task\'s');
+        for (const ev of started({ task_id: 'b2' })) r._onEvent(ev);
+        for (const ev of claude.read({ type: 'system', subtype: 'task_updated', task_id: 'b2', patch: { is_backgrounded: true } })) r._onEvent(ev);
+        assert.strictEqual(r.hasBackground, true, 'moved to the background, it is');
+        for (const ev of notify('b2', 'stopped')) r._onEvent(ev);
+        assert.strictEqual(r.hasBackground, false);
+        assert.deepStrictEqual(logged, ['b2'], 'and its finish is logged');
+        r.proc = null;
+        ok('a script\'s long foreground command is not a background task until it really moves there');
+    }
+
+    // --- Running script… ------------------------------------------------------------
+    {
+        const r = new Runner({ sessionId: randomUUID(), cwd: root, isNew: true });
+        r._work();
+        assert.strictEqual(r.state, 'busy');
+        r.noteScript(true);
+        assert.strictEqual(r.activity, 'Running script…', 'a script with no call of its own yet');
+        for (const ev of claude.read({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_cc_1', name: 'Bash', input: { command: 'ls' } }] } })) r._onEvent(ev);
+        assert.match(r.activity, /ls/, 'its call is the more specific half');
+        for (const ev of claude.read({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_cc_1', content: '' }] } })) r._onEvent(ev);
+        assert.strictEqual(r.activity, 'Running script…', 'and back to the script between calls');
+        r.noteScript(false);
+        assert.strictEqual(r.activity, 'Thinking…');
+        r._setState('idle', null);
+        ok('the status line says Running script… while a script runs between calls');
+    }
+
+    // --- the watch: scripts read from the transcript as it is written --------------
+    {
+        const { ScriptWatch } = require('../bridge/script-watch.js');
+        const feed = (name, { file = path.join(root, `watch-${name}`), stopAt = () => false } = {}) => {
+            fs.writeFileSync(file, '');
+            const watch = new ScriptWatch({ fileOf: () => file });
+            const seen = [];
+            for (const e of entriesOf(name)) {
+                fs.appendFileSync(file, JSON.stringify(e) + '\n');
+                const look = watch.poll('s', Date.parse('2026-01-01T00:00:00Z'));
+                seen.push({ e, ...look });
+                if (stopAt(e)) break;
+            }
+            return seen;
+        };
+        // Ask modes: open from the REPL call to its result.
+        const ask = feed('ask-plan.jsonl');
+        const isScript = (e) => e.type === 'assistant' && !e.isVirtual
+            && (e.message.content || []).some(b => b.name === 'REPL');
+        const opened = ask.findIndex(x => isScript(x.e));
+        assert.ok(opened >= 0 && ask[opened].running, 'running once the script\'s call is written');
+        assert.strictEqual(ask[ask.length - 1].running, false, 'and not once its result is');
+        // Auto mode: `(dispatched #1)` is not the end; the poll_events is.
+        const auto = feed('auto-dispatch.jsonl');
+        const dispatched = auto.findIndex(x => x.e.toolUseResult && x.e.toolUseResult.asyncDispatched);
+        assert.strictEqual(auto[dispatched].running, true, 'still running after (dispatched #1)');
+        const polled = auto.findIndex(x => x.e.type === 'attachment' && x.e.attachment.type === 'poll_events');
+        assert.strictEqual(auto[polled].running, false, 'done when its repl-eval arrives');
+        assert.ok(auto.every(x => !x.refused.length));
+        // A script older than the turn is not this turn's.
+        const old = new ScriptWatch({ fileOf: () => path.join(FIX, 'ask-plan.jsonl') });
+        assert.strictEqual(old.poll('s', Date.now()).running, false);
+        // The hook refusal, once.
+        const refused = feed('hook-refused.jsonl');
+        const ids = refused.flatMap(x => x.refused);
+        assert.deepStrictEqual(ids, ['toolu_01HookRefusedFixture0001']);
+        ok('the script watch follows a script from its call to its end, in ask and auto mode, and spots a hook refusal');
+    }
+
+    // --- the refusal on the Script row -----------------------------------------------
+    {
+        const s = tools(transcript.buildEvents(entriesOf('hook-refused.jsonl')).events).find(e => e.name === 'REPL');
+        assert.strictEqual(s.result.refusal, 'hook');
+        assert.strictEqual(s.status, 'error');
+        for (const name of ['ask-plan.jsonl', 'auto-dispatch.jsonl', 'denied.jsonl']) {
+            for (const e of tools(transcript.buildEvents(entriesOf(name)).events).filter(x => x.name === 'REPL')) {
+                assert.ok(!e.result.refusal, `${name}: not a hook refusal`);
+            }
+        }
+        ok('a script auto mode refused over a hook carries result.refusal "hook"');
     }
 
     console.log(`\n${pass} passed`);

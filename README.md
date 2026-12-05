@@ -719,6 +719,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/keymap.js` | The shortcuts that may be rebound, and the grammar for writing one down |
 | `bridge/models.js` | The models and effort levels every picker offers, with a line on when each fits — the one list the composer, the Start dialog, the orchestrator settings and `spawn_worker` read (`GET /api/models`, and the `tgx-models` `<meta>` tag) |
 | `bridge/spinner.js` | What a turn in progress calls itself, out of `~/.tgxcode/verbs/` |
+| `bridge/script-watch.js` | Whether a busy Code Mode session's script is running, read from its transcript (the stream never shows the script), for `Running script…`; and the auto-mode refusal a hook-changed call causes |
 | `bridge/spinner-verbs.json` | The verb catalogue, and the seed for that directory |
 | `bridge/suggestions.js` | What you did about a suggested follow-up |
 | `bridge/task-deps.js` | Which suggested tasks wait on which: readiness, cycles, and the prompt a started task gets with its acceptance checklist |
@@ -736,7 +737,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/beacon.js` | A `claude` started for four seconds and killed, so the quota percentages refresh with no terminal open |
 | `bridge/keepawake.js` | Holds off system sleep while an agent is working (`power.keepAwake`): one `powershell.exe` or `systemd-inhibit` child is the lock, with a stdin watchdog so a killed bridge cannot leak it |
 | `bridge/sudo.js` | Approving `sudo -A` from the app: the per-session key, `SUDO_ASKPASS` on a session's environment, reading and verifying the command from `/proc`, and the open asks. `bridge/sudo-askpass` (+ `.js`) is the helper sudo runs |
-| `bridge/secrets.js` | Secrets agents use as `$NAME` without seeing them: the per-project store outside the repo (keyed by the main repository, `0600`), name rules, the open asks, and the command rewrite. `bridge/secret-hook` (+ `.js`) is the PreToolUse hook that wraps a Bash command; `bridge/secret-exec.js` runs it with the values and redacts them from its output |
+| `bridge/secrets.js` | Secrets agents use as `$NAME` without seeing them: the per-project store outside the repo (keyed by the main repository, `0600`), name rules, the open asks, and the command rewrite. `bridge/secret-hook` (+ `.js`) is the PreToolUse hook that wraps a Bash command, and leaves alone one already wrapped (a Code Mode agent writes the wrapper itself); `bridge/secret-exec.js` runs it with the values and redacts them from its output |
 | `bridge/schedule.js` | Sessions that start on a clock — the store, the cron, and what counts as new since last time |
 | `bridge/scheduler.js` | The firing half: the tick, Run now's shared path, a schedule on the wire, and a finished turn attributed back; event triggers turned into deliveries and runs |
 | `bridge/schedule-triggers.js` | What else may start a schedule — pull request events and `/fire` — its filters, the event ids that dedup it, the prompt that keeps event data quoted, and the trigger and delivery stores beside `schedules.json` |
