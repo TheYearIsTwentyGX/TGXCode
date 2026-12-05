@@ -153,8 +153,11 @@
 //   {type:'writing'} | {type:'thinking'}
 //   {type:'turn-end', result:{isError, text, costUsd, durationMs, numTurns, stopReason}}
 //                     the turn the process was answering is over
-//   {type:'task', id, state:'started'|'done', taskType}
-//                     background work the process runs on its own
+//   {type:'task', id, state:'started'|'foreground'|'done', taskType}
+//                     background work the process runs on its own.
+//                     `foreground` is a task the turn is still waiting on (a
+//                     Code Mode script's long command): not background work
+//                     unless a later `started` for the same id says it moved
 //   {type:'agent-done', taskId, toolUseId, status, summary, durationMs}
 //   {type:'retry', attempt, max, status, notice}
 //                     the CLI is retrying the API; `notice` is said once
@@ -494,6 +497,14 @@ function sessionSettings(o) {
     return settings;
 }
 
+/**
+ * A call a Code Mode script made, by its id: Claude Code gives those `toolu_cc_`
+ * ids, and the model's own calls `toolu_` ones without the `cc_`.
+ */
+function isScriptCall(toolUseId) {
+    return typeof toolUseId === 'string' && toolUseId.startsWith('toolu_cc_');
+}
+
 /** The variable `claude` reads the Code Mode opt-in from. */
 const CODE_MODE_ENV = 'CLAUDE_CODE_EXPERIMENTAL_CODE_MODE';
 
@@ -795,12 +806,26 @@ function read(msg) {
             // a `task_notification` like any other, before their turn does.
             // `task_updated` is read for a terminal status in case a build sends
             // that without the notification.
+            //
+            // Except for a Code Mode script's foreground command. A long one
+            // (anything past a few seconds) gets a `task_started` with
+            // `is_backgrounded: false`, for a call the script is still awaiting:
+            // counted, it would read as background work and keep the process
+            // from being replaced after the turn. It is `foreground` until a
+            // `task_updated` says `is_backgrounded: true`, which is the command
+            // passing its timeout and really moving to the background.
             if (msg.subtype === 'task_started') {
+                if (msg.is_backgrounded === false && isScriptCall(msg.tool_use_id)) {
+                    return [{ type: 'task', id: msg.task_id, state: 'foreground', taskType: msg.task_type || null }];
+                }
                 return [{ type: 'task', id: msg.task_id, state: 'started', taskType: msg.task_type || null }];
             }
             if (msg.subtype === 'task_updated') {
-                return msg.patch && TASK_DONE.includes(msg.patch.status)
-                    ? [{ type: 'task', id: msg.task_id, state: 'done' }] : [];
+                if (msg.patch && TASK_DONE.includes(msg.patch.status)) return [{ type: 'task', id: msg.task_id, state: 'done' }];
+                if (msg.patch && msg.patch.is_backgrounded === true) {
+                    return [{ type: 'task', id: msg.task_id, state: 'started', taskType: msg.patch.task_type || null }];
+                }
+                return [];
             }
             if (msg.subtype === 'task_notification') {
                 // A background task finished — a subagent, or a command. The

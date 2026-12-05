@@ -498,7 +498,7 @@ project filter on `GET /api/sessions?project=`.
 |---|---|
 | `sessionId`, `title`, `titleSource`, `cwd`, `projectCwd`, `projectName`, `gitBranch`, `model`, `permissionMode`, `version`, `sessionKind`, `lastPrompt` | strings, any of them null |
 | `firstTs`, `lastTs`, `lastUserTs` | ISO 8601 strings or null |
-| `userMessages`, `assistantMessages`, `toolCalls`, `bytes`, `mtimeMs` | numbers |
+| `userMessages`, `assistantMessages`, `toolCalls`, `bytes`, `mtimeMs` | numbers. In a Code Mode session (§*Code Mode*) `toolCalls` counts the calls its scripts made, never the `REPL` script or `Poll` around them, and `assistantMessages` leaves out the virtual entries those calls are filed in |
 | `pinned`, `archived`, `test`, `active` | bools. These flags live in one file every bridge on the machine shares, and a bridge picks up another's change within about a second — so a session labelled `test` on a development bridge is hidden from the everyday bridge's lists too. (Until this release a bridge read them only at startup, so a test session started after the everyday bridge did was listed there, unlabelled.) **`archived` is also true for a Codex thread Codex itself has archived** — see §*Codex archived threads* |
 | **`worktree`** | **object or null** — `{name, branch, path, originalCwd}` |
 | **`codeMode`** | **bool**, always present — the session runs in Claude Code's experimental **Code Mode** (§*Code Mode*). True when it was started with `codeMode: true` here, or its transcript says it was started in Code Mode anywhere else. Fixed for the session's life: show it, never offer to change it. Always `false` on a Codex session |
@@ -1126,7 +1126,13 @@ In the events of a Code Mode transcript:
   ones: **`log`** (what the script printed), **`value`** (what it evaluated to, as
   Claude Code formatted it), **`error`** (why it failed) — each a string or null — and
   **`dispatched`**, a bool. `text` is `log` and `error` or `value`, joined, for a client
-  that shows one string. `status` is `"error"` when the script failed.
+  that shows one string. `status` is `"error"` when the script failed. **`refusal`** is
+  `"hook"` or null: `"hook"` when Claude Code refused the whole script in auto mode
+  because a hook had changed one of its calls ("This code was NOT run. In Code Mode, auto
+  mode doesn't run code after a hook changed its call…"). Nothing in it ran. The hook is
+  TGXCode's secrets hook, which wraps a Bash command naming a secret; say so, and that the
+  agent should call the `secret-exec` wrapper itself or the session should leave auto
+  mode. A `notice` of kind `code_mode_hook` says the same live.
 - **`dispatched: true`** means the script was handed off (auto mode) and its output has
   not been written yet. It arrives later as a `tool-result` patch on the script, with
   `dispatched: false` and the four fields filled. On a full read it is already merged.
@@ -1146,6 +1152,21 @@ In the events of a Code Mode transcript:
 
 On the stream, a refusal is a `notice` with `kind: "code_mode"` (§*Events*), and a
 resume Claude Code refused is a `send-failed` with `kind: "code-mode"`.
+
+While a script runs, the runner says so: **`detail` is `"Running script…"`** (§*`runner-status`*)
+whenever a script is running and none of its calls is in flight — before its first call,
+between two, or for a script that makes none. stream-json never shows the script itself,
+so the bridge reads it from the transcript, once a second while the turn is busy; the
+label can trail the script's start or end by about a second. A running script also stops
+the stall clock, as an open tool call does.
+
+A long command a script waits on (Claude Code reports it as a `task_started` with
+`is_backgrounded: false`) is not counted in `background`, and its end is not an
+`agent-done`; if it passes its timeout and moves to the background, it is counted from
+then on like any background command.
+
+Counts — `toolCalls` on a summary and a Live board card, the tool tally in a worker's
+digest — are the calls scripts made, never the script or `Poll` around them.
 
 ### `GET /api/sessions/:id/tool-image?toolUseId=<id>&n=<i>`
 
@@ -2841,11 +2862,14 @@ are drawn from — which is why the panel needed no route of its own. Read-only.
 Not local-only either: the names and contents of verb groups are not a
 capability worth refusing a phone.
 
-### `GET /api/brief?cwd=<path>&role=<role>`
+### `GET /api/brief?cwd=<path>&role=<role>&codeMode=1&session=<id>`
 
 The agent brief as a session in `cwd` with that role would be sent it — what the
 Settings preview draws. `role` is `"worker"` or `"orchestrator"`; anything else, or
-none, is an ordinary session. Read-only, and **not local-only**, for `/api/prefs`'s
+none, is an ordinary session. **`codeMode=1`**, or a `session` that runs in Code Mode
+(§*Code Mode*), composes the brief a Code Mode session is given: the same sections, with
+the tool guidance written for scripts and the sections listed by id only. Both are
+optional; an unknown `session` is an ordinary one. Read-only, and **not local-only**, for `/api/prefs`'s
 reason: it is the settings, read.
 
 | Field | Type | |
@@ -2856,23 +2880,29 @@ reason: it is the settings, read.
 | `role` | string or null | as understood |
 | `main` | object `{edited: bool, source: string, parts: [{text, on: bool, why?: string}]}` | `source` is the template in force (the shipped one unless edited); `parts` is it rendered, in order, with `on: false` for what a condition left out and `why` naming the condition (`"devbrowser"`, `"!headless"`, `"else of phone"`). Joining the `on` parts gives `text` before whitespace is tidied. |
 | `sections` | array of objects | one per section, in listing order: `{id, title, summary: string, requires: [string], enabled: bool, edited: bool, missing: [string], available: bool, source: string, text: string, parts: […]}`. `available` is `enabled && every requires is on && brief.enabled`; `missing` names the `requires` features that are off. `text` is rendered whether or not it is available. |
-| `features` | object `{devbrowser, headless, previewControl, projectCommands, worker, orchestrator}`, each bool | what the conditions test: `devbrowser.show`; `agentBrowser.mode === "headless"`; `preview.agentControl`; the project declares at least one command; and the role. The `preview` section requires `previewControl`. |
+| `features` | object `{devbrowser, headless, previewControl, projectCommands, worker, orchestrator, sudo, codeMode}`, each bool | what the conditions test: `devbrowser.show`; `agentBrowser.mode === "headless"`; `preview.agentControl`; the project declares at least one command; the role; `sudo.enabled`; and whether the session runs in Code Mode (from `codeMode`/`session` above, never a setting). The `preview` section requires `previewControl`. |
 | `featureNames` | object, feature → string | a one-line description of each feature, for a UI |
 | `problems` | [string] | template problems, prefixed with the text they are in (`"Main brief: …"`, `"Scheduling: …"`): an unclosed `{{#if}}`, a stray `{{/if}}` or `{{else}}` (each kept as literal text), an unknown condition name (treated as off), an unknown `{{variable}}` (kept as text) |
+
+The variables are `{{sections}}` (the list of available sections, one line each) and
+`{{sectionIds}}` (their ids, comma-separated), in the main text only, and
+`{{secretExec}}` anywhere: the start of a call to the secrets wrapper, `'<node>'
+'<bridge>/secret-exec.js'`, spelled exactly as the secrets hook writes it.
 
 A condition is a feature name, a section id (true when that section is available — so a
 main-brief line about a section goes when the section does), or `sections` (true when any
 is). A tag alone on its line removes the line with it.
 
-### `GET /api/brief/guide?cwd=<path>&role=<role>&topic=<id>`
+### `GET /api/brief/guide?cwd=<path>&role=<role>&topic=<id>&session=<id>`
 
 What the `tgxcode_guide` MCP tool returns: **always `200`** with `{ok: bool, text: string}`.
 With a `topic` that is available, `ok: true` and the section's rendered text. Without one,
 `ok: true` and the list of available topics. An unknown topic, one that is switched off or
 needs a feature that is off, or a brief that is off altogether, is `ok: false` with a
 sentence saying which and the list — an answer for the model, not a failure of the call.
-The tool passes its own working directory and role, so this is gated at read time as well
-as in the listing the session was started with.
+The tool passes its own working directory, role and session id, so this is gated at read
+time as well as in the listing the session was started with, and a Code Mode session reads
+the sections written for it (`codeMode=1` does the same without a session).
 
 ### `GET /api/sessions/:id/devservers`
 
@@ -5239,7 +5269,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
-| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue), `code_mode` (Claude Code's word on Code Mode for this session: it refused the opt-in — model, provider, tool list — or the session is not in Code Mode, or a resume was refused because it is; quoted in `text`. **Only this kind carries `refusal`**, Claude Code's reason code — `not_asked_headless`, `model`, `provider`, `tools`, … — or null. `level` is `error` for a refused resume, `warn` otherwise. The bridge sets the session's `codeMode` to match: on for `not_asked_headless`, off for the rest) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
+| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred` and `session_moved`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue), `code_mode_hook` (Claude Code refused a Code Mode script in auto mode because a hook changed one of its calls — TGXCode's secrets hook; nothing in the script ran. `text` says so and what to do. **Carries `toolId`**, the script's `tool` event id, which also has `result.refusal: "hook"` — §*Code Mode*. Once per script), `code_mode` (Claude Code's word on Code Mode for this session: it refused the opt-in — model, provider, tool list — or the session is not in Code Mode, or a resume was refused because it is; quoted in `text`. **Only this kind carries `refusal`**, Claude Code's reason code — `not_asked_headless`, `model`, `provider`, `tools`, … — or null. `level` is `error` for a refused resume, `warn` otherwise. The bridge sets the session's `codeMode` to match: on for `not_asked_headless`, off for the rest) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
 | `claude-version` | **the whole `GET /api/claude-version` payload**, so there is nothing to refetch. Ungated, no `sessionId`. Sent when the summary moved: the hourly registry check found a newer version, an update finished, or a process started or ended on a version that changes `staleSessions`. Debounced by about a second |
 | `codex-version` | **the whole `GET /api/codex-version` payload**. Ungated, no `sessionId`. Sent when it moved, like `claude-version` |
 | `quota` | **the whole `GET /api/quota` payload** (`runtimes.codex` included, which moves on its own readings), so there is nothing to refetch. Ungated, like `drafts-changed`. Fires only when a reading actually moved — the CLI sends an identical `rate_limit_event` on every turn and those are dropped rather than pushed. Note it carries **no `sessionId`**: quota is account-wide, and which session happened to observe it says nothing. A window that has been near a limit for an hour will therefore push nothing at all, which is why `usedPercentAt` matters more than the arrival time of this event |

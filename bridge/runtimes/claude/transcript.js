@@ -367,8 +367,14 @@ function scanMeta(filePath) {
                     if (t) meta.firstPrompt = commandText(t).slice(0, 400);
                 }
             } else {
-                meta.assistantMessages++;
-                if (line.includes('"type":"tool_use"')) meta.toolCalls++;
+                // A Code Mode script's calls are filed as virtual assistant
+                // entries after it: each is a tool call, none is a message. The
+                // script itself (`REPL`, and the virtual `REPL` row a failed one
+                // leaves) and `Poll`, which waits for one, are the machinery
+                // around the calls and not calls of their own, so a script that
+                // ran two commands counts two. See SCRIPT_TOOL.
+                if (!line.includes('"isVirtual":true')) meta.assistantMessages++;
+                if (line.includes('"type":"tool_use"') && !isScriptMachinery(line)) meta.toolCalls++;
                 // Not from a row Claude Code made up: a Code Mode script's inner
                 // calls are written as assistant entries of model `<synthetic>`,
                 // and the label would read that for the rest of the session.
@@ -871,7 +877,8 @@ function buildEvents(entries, ctx = {}) {
                         const known = ofScript && toolsById.get(ofScript);
                         if (ofScript && !(known && known.result && known.result.error)) {
                             const text = resultText(b, e) || 'The script failed.';
-                            patch(ofScript, e.timestamp, { status: 'error', result: { error: text } });
+                            patch(ofScript, e.timestamp, { status: 'error',
+                                result: { error: text, refusal: isScriptHookRefusal(text) ? 'hook' : null } });
                         }
                         continue;
                     }
@@ -1038,6 +1045,17 @@ function buildEvents(entries, ctx = {}) {
 // calls carry `ranBy` with its id, and puts its output and error on it.
 
 const SCRIPT_TOOL = 'REPL';
+// The tool that waits for a dispatched script's output, in auto mode.
+const POLL_TOOL = 'Poll';
+
+/**
+ * Whether a raw assistant line is a script's own call or a `Poll`, rather than
+ * a call a script made. Quotes inside a tool's input are escaped on disk, so
+ * only a real `name` field matches.
+ */
+function isScriptMachinery(line) {
+    return line.includes(`"name":"${SCRIPT_TOOL}"`) || line.includes(`"name":"${POLL_TOOL}"`);
+}
 const SCRIPT_ERROR_PREFIX = 'repl-error-';
 
 /** A tool event for a call a script made. */
@@ -1112,12 +1130,26 @@ function parseScriptEvent(env) {
     return out ? { ...out, evalId: m[1] } : null;
 }
 
+/**
+ * Claude Code refusing a whole script in auto mode because a PreToolUse hook
+ * rewrote one of its calls. The hook that rewrites calls here is TGXCode's own
+ * secrets hook (bridge/secret-hook.js), which wraps a Bash command naming a
+ * secret. In the ask modes the rewrite runs; in auto mode, which checks a
+ * script as a whole before it starts, the CLI refuses it with this text and
+ * nothing in the script runs. Matched on its opening, which names both halves.
+ */
+const HOOK_REFUSAL = /This code was NOT run\. In Code Mode, auto mode doesn't run code after a hook changed/;
+function isScriptHookRefusal(text) {
+    return typeof text === 'string' && HOOK_REFUSAL.test(text);
+}
+
 /** What a script's output makes of its event: the fields to merge. */
 function scriptOutcome(out, ts) {
     const text = [out.log, out.error || out.value].filter(Boolean).join('\n\n');
     return {
         status: out.error ? 'error' : 'ok', resultTs: ts,
-        result: { text, log: out.log, value: out.value, error: out.error, dispatched: false },
+        result: { text, log: out.log, value: out.value, error: out.error, dispatched: false,
+            refusal: isScriptHookRefusal(text) ? 'hook' : null },
     };
 }
 
@@ -1129,10 +1161,13 @@ function scriptPayload(payload, e) {
     const r = payload.result || {};
     const tur = e.toolUseResult && typeof e.toolUseResult === 'object' ? e.toolUseResult : {};
     if (tur.asyncDispatched) {
-        return { result: { ...r, text: '', log: null, value: null, error: null, dispatched: true } };
+        return { result: { ...r, text: '', log: null, value: null, error: null, dispatched: true, refusal: null } };
     }
     const out = parseScriptOutput(r.text);
-    if (!out) return { result: { ...r, log: null, value: r.text || null, error: null, dispatched: false } };
+    if (!out) {
+        return { result: { ...r, log: null, value: r.text || null, error: null, dispatched: false,
+            refusal: isScriptHookRefusal(r.text) ? 'hook' : null } };
+    }
     const done = scriptOutcome(out, payload.resultTs);
     return { status: payload.status === 'error' ? 'error' : done.status, result: { ...r, ...done.result } };
 }
@@ -1903,4 +1938,5 @@ module.exports = {
     toolResultImage, lastActivity, recentActivity, todoProgress, todoList, todoInput,
     describeTool, stripEnvelope, firstLine, stripCommandTags, parseCommand, commandText,
     parsePeerMessage, trailCheckout,
+    SCRIPT_TOOL, POLL_TOOL, SCRIPT_ERROR_PREFIX, isScriptHookRefusal,
 };

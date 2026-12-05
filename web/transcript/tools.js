@@ -339,6 +339,15 @@ function toolBody(ev) {
         // What it logged, then what it came to. The calls it made are drawn
         // under the row, each with its own output.
         if (r.dispatched) out.push(note('Running on its own; its output comes when it finishes.'));
+        // Auto mode turning the whole script down because a hook changed one of
+        // its calls — in practice TGXCode's own secrets hook. Said in our words
+        // above Claude Code's, because theirs never names the hook.
+        if (r.refusal === 'hook') {
+            out.push(note('Not run: TGXCode\'s secrets hook rewrote a command in this script, '
+                + 'and in auto mode Claude Code refuses a script once a hook has changed a call. '
+                + 'The agent should call the secret-exec wrapper itself (its brief says how), '
+                + 'or switch the session to Default or Accept edits.'));
+        }
         if (r.log) out.push(section('Log', codePre(r.log, null)));
         if (r.error) out.push(section('Error', codePre(r.error, null, true)));
         else if (r.value) out.push(section('Result', codePre(r.value, null)));

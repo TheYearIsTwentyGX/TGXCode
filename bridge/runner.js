@@ -141,6 +141,9 @@ const effortOrNull = (v, runtime = runtimes.DEFAULT) => (runtime === runtimes.DE
     ? (EFFORTS.includes(v) ? v : null)
     : (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,30}$/.test(v) ? v : null));
 
+/** What the status line says while a Code Mode script runs between calls. */
+const SCRIPT_DETAIL = 'Running script…';
+
 /** A session's Code Mode answer as a boolean; a lookup that throws is "no". */
 function codeMode(of, sessionId) {
     try { return of(sessionId) === true; } catch { return false; }
@@ -367,6 +370,16 @@ class Runner extends EventEmitter {
         // "background tasks didn't finish before the previous session ended".
         // Per process: cleared wherever the process goes. See `hasBackground`.
         this.background = new Map();
+        // Tasks the CLI reported that the turn is still waiting on — a Code Mode
+        // script's long command, `task_started` with `is_backgrounded: false`.
+        // Not background work, and its finish is not news either: the call's own
+        // result says it. Kept only so that finish is not logged as a background
+        // task's. taskId -> true; see _noteTask.
+        this._foreground = new Map();
+        // A Code Mode script running with none of its calls in flight, which the
+        // stream says nothing about. Told by bridge/script-watch.js, which reads
+        // it from the transcript. See noteScript.
+        this._script = false;
         // A model or effort change that arrived while `background` was not empty,
         // held until it is. {model, effort}, or null. Applied by the pool.
         this.pendingSettings = null;
@@ -459,6 +472,8 @@ class Runner extends EventEmitter {
         // provably safe does it itself, in `close`.
         this.inFlight.length = 0;
         this.background.clear();
+        this._foreground.clear();
+        this._script = false;
         this.lastError = null;
         this.errorKind = null;
         // A fresh process is not the one that was too busy to answer.
@@ -476,8 +491,11 @@ class Runner extends EventEmitter {
         this.role = role ? role.role : null;
         let preview = false;
         try { preview = this.previewControl(this.cwd) === true; } catch { /* off */ }
+        // Code Mode is asked once per start and told to both the brief (which
+        // speaks of scripts rather than tool calls) and the process.
+        const inCodeMode = codeMode(this.codeModeOf, this.sessionId);
         let general = null;
-        try { general = this.agentBrief(this.cwd, this.role); } catch { /* no brief beats no session */ }
+        try { general = this.agentBrief(this.cwd, this.role, { codeMode: inCodeMode }); } catch { /* no brief beats no session */ }
         const systemPrompt = [general, role && role.brief].filter(Boolean).join('\n\n');
         // `isNew`, `fork` and `branch` are facts about *this start*, not about
         // the runner — see the reset below the spawn, and the bug that reset fixes.
@@ -489,7 +507,7 @@ class Runner extends EventEmitter {
             model: this.model, effort: this.effort,
             isNew: this.isNew, fork: this.fork, branch: this.branch,
             role: this.role, preview, systemPrompt: systemPrompt || null, caps: this.caps,
-            codeMode: codeMode(this.codeModeOf, this.sessionId),
+            codeMode: inCodeMode,
         };
         const args = this.adapter.argv(startOpts);
 
@@ -647,6 +665,8 @@ class Runner extends EventEmitter {
             this._pendingTools.clear();
             // Whatever it was running in the background went with it.
             this.background.clear();
+            this._foreground.clear();
+            this._script = false;
             this.pendingSettings = null;
             this._abandonControl(`the ${this.adapter.label} process exited`);
             // The turn this process was answering, taken before any branch below
@@ -2259,6 +2279,10 @@ class Runner extends EventEmitter {
                 break;
 
             case 'agent-done':
+                // A command a script waited for in the foreground, finishing. Its
+                // call's result is the news; logging it as a background task's
+                // end would be reporting work nobody sent off.
+                if (this._foreground.delete(ev.taskId)) break;
                 // A background task finished — a subagent, or a command. The
                 // stream is here whether or not anybody is watching the session,
                 // which the transcript's copy of the same news is not: a log that
@@ -2312,14 +2336,16 @@ class Runner extends EventEmitter {
                     this._touch();
                 }
                 // The call is over, so its name would now be a lie — back to the
-                // verb alone until the next thing starts.
-                if (this.state === 'busy') this._work();
+                // verb alone until the next thing starts. Or, in Code Mode, to
+                // the script that made it, if that is still running.
+                if (this.state === 'busy') this._work(this._scriptDetail());
                 break;
 
             case 'turn-end': {
                 const { failed, detail } = this._readResult(ev.result);
                 this._limitInfo = null;     // read into lastResult.usageLimit
                 this._pendingTools.clear();
+                this._script = false;
                 this.inFlight.length = 0;   // safely in the transcript now
                 this._saveNote();
                 this.retry = null;
@@ -2461,6 +2487,32 @@ class Runner extends EventEmitter {
         this._say();
     }
 
+    /**
+     * Whether a Code Mode script is running, from bridge/script-watch.js.
+     *
+     * stream-json never shows the script — only the calls it makes, as ordinary
+     * tool starts — so a script that has made none yet, or is between two, left
+     * the status line on the bare verb, which reads as Claude thinking. The
+     * transcript does show it, and the watch reads it there. Said as
+     * `Running script…` only while no call of its own is in flight: a call's
+     * name is the more specific half. A script is an open tool call to the
+     * stall clock too (see _checkStall), and one ending is activity.
+     */
+    noteScript(running) {
+        running = !!running;
+        if (this._script === running) return;
+        this._script = running;
+        this._touch();
+        if (this.state !== 'busy' || this._pendingTools.size) return;
+        if (running && this._detail === null) this._work(SCRIPT_DETAIL);
+        else if (!running && this._detail === SCRIPT_DETAIL) this._work();
+    }
+
+    /** What the status line says between a script's calls: the script, or nothing. */
+    _scriptDetail() {
+        return this._script && !this._pendingTools.size ? SCRIPT_DETAIL : null;
+    }
+
     /** The timer firing: a new verb, the same detail. */
     _drift() {
         this._verb = this.thinking(this.cwd, this._verb);
@@ -2556,7 +2608,8 @@ class Runner extends EventEmitter {
      */
     _checkStall() {
         if (this.state !== 'busy' || this.stalled) return;
-        if (this.pendingPermission || this._pendingTools.size) return;
+        // A running script is an open tool call: the one the model made.
+        if (this.pendingPermission || this._pendingTools.size || this._script) return;
         const ms = this.stallAfter(this.cwd);
         if (!(ms > 0)) return;
         const since = Math.max(this.lastActivityAt || 0, this.busySince || 0);
@@ -2609,7 +2662,17 @@ class Runner extends EventEmitter {
         const id = ev.id;
         if (!id) return;
         const before = this.background.size;
+        if (ev.state === 'foreground') {
+            // Kept small: a finish that never came must not grow this for good.
+            this._foreground.set(id, true);
+            if (this._foreground.size > 50) this._foreground.delete(this._foreground.keys().next().value);
+            return;
+        }
         if (ev.state === 'started') {
+            // Moved to the background after starting in the foreground: from
+            // here on it is background work like any other, and its finish is.
+            this._foreground.delete(id);
+            if (this.background.has(id)) return;
             this.background.set(id, { type: ev.taskType || null, startedAt: Date.now() });
         } else if (ev.state === 'done') {
             this.background.delete(id);
@@ -3048,7 +3111,7 @@ class RunnerPool extends EventEmitter {
             sudoAskFor: (id) => this.sudoAskFor(id),
             secretAskFor: (id) => this.secretAskFor(id),
             previewControl: (dir) => this.previewControl(dir),
-            agentBrief: (dir, role) => this.agentBrief(dir, role) });
+            agentBrief: (dir, role, o) => this.agentBrief(dir, role, o) });
         // Read through `r.sessionId` rather than closing over the id it was
         // created with: a fork changes it, and the viewer check has to follow.
         r.hasViewer = () => this.hasViewer(r.sessionId);

@@ -37,6 +37,7 @@ const { HookSources } = require('./hook-sources');
 const keymap = require('./keymap');
 const models = require('./models');
 const { Spinner } = require('./spinner');
+const { ScriptWatch } = require('./script-watch');
 const { Suggestions } = require('./suggestions');
 const { Drafts } = require('./drafts');
 const { Later } = require('./later');
@@ -1141,6 +1142,37 @@ pool.codeModeOf = (id) => {
     return !!(rec && rec.meta && rec.meta.codeMode);
 };
 
+// And whether its script is running, which the stream never says — see
+// bridge/script-watch.js. Once a second, for busy Code Mode sessions only: what a
+// look costs is the bytes appended since the last one. A session that stops being
+// busy, or in Code Mode, is forgotten, so the next turn starts a fresh look.
+const scriptWatch = new ScriptWatch({ fileOf: (id) => {
+    const rec = index.get(id);
+    return (rec && rec.file) || null;
+} });
+const SCRIPT_HOOK_REFUSED = 'Claude Code did not run a script: in Code Mode, auto mode '
+    + 'refuses a script once a hook has changed one of its calls, and TGXCode\'s secrets '
+    + 'hook rewrites any Bash command that names a secret. Nothing in that script ran. '
+    + 'Ask the agent to run the command through the secret-exec wrapper itself, as its '
+    + 'brief says, or switch the session to Default or Accept edits, where the '
+    + 'rewritten command runs.';
+setInterval(() => {
+    for (const [id, r] of pool.runners) {
+        if (r.state !== 'busy' || !pool.codeModeOf(id)) {
+            if (scriptWatch.has(id)) { scriptWatch.drop(id); r.noteScript(false); }
+            continue;
+        }
+        let look;
+        try { look = scriptWatch.poll(id, r.busySince); } catch { continue; }
+        r.noteScript(look.running);
+        for (const toolId of look.refused) {
+            pool.emit('notice', { sessionId: id, level: 'warn', kind: 'code_mode_hook',
+                toolId, text: SCRIPT_HOOK_REFUSED });
+        }
+    }
+    for (const id of [...scriptWatch.states.keys()]) if (!pool.runners.has(id)) scriptWatch.drop(id);
+}, 1000).unref();
+
 // And what it says while it works. Every surface that shows a session working
 // reads `runner.activity` off one SSE message, so deciding it here is what makes
 // all of them — a phone included — agree. See bridge/spinner.js.
@@ -1177,15 +1209,16 @@ pool.secretAskFor = (sessionId) => secretAsks.forSession(sessionId);
 // system prompt at each spawn, new or resumed. See bridge/brief.js. Composed from
 // the settings in force for the session's directory, the project's commands and
 // its role, so a section the session cannot use is not mentioned to it.
-function briefFor(cwd, role = null) {
+// And whether it runs in Code Mode, where the brief speaks of scripts.
+function briefFor(cwd, role = null, { codeMode = false } = {}) {
     const p = prefs.forCwd(cwd);
     let declared = null;
     try { const l = projectCommands.load(cwd); declared = l && l.commands; } catch { /* none, then */ }
     return brief.compose({ brief: p.brief,
-        features: brief.featuresFor({ prefs: p, role, commands: declared }) });
+        features: brief.featuresFor({ prefs: p, role, commands: declared, codeMode }) });
 }
-pool.agentBrief = (cwd, role) => {
-    const c = briefFor(cwd, role);
+pool.agentBrief = (cwd, role, o) => {
+    const c = briefFor(cwd, role, o);
     return c.enabled && c.text ? c.text : null;
 };
 
