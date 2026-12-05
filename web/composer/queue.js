@@ -145,7 +145,7 @@ function drawQueue() {
         return;
     }
 
-    const sig = state.queue.map(x => x.id + (x.handed ? '*' : '') + (x.steer ? '!' : '')).join(',')
+    const sig = state.queue.map(x => x.id + (x.handed ? '*' : '') + (x.steer ? '!' : '') + (x.origin ? '~' : '')).join(',')
         + '|' + [...state.queueOpen].sort().join(',');
     if (sig === state.queueSig && dom.queueList.children.length === list.length) {
         render(tree, dom.queueList);
@@ -241,13 +241,18 @@ function queueItem(entry, i, total, roving) {
     // The 📎 is a count, not the names. The chip is one line and the message is
     // what it is for; the point is only that Edit will bring files back with it,
     // so dropping this chip is dropping them too.
+    // Written by the bridge, not typed (`origin`): an orchestrator's message, a
+    // handoff, a wake-up that had to wait behind a turn. Said as such, and never
+    // offered back to the box — there is nothing of yours in it to edit.
+    const ours = originWords(entry.origin);
     const cls = 'queue-item' + (open ? ' open' : '') + (handed ? ' handed' : '')
-        + (steer ? ' steer' : '') + (dragging ? ' dragging' : '');
+        + (steer ? ' steer' : '') + (dragging ? ' dragging' : '') + (ours ? ' bridge' : '');
     const steerable = !steer && can('steerNow');
     return html`<li key=${entry.id} class=${cls} data-id=${entry.id}
         draggable=${fixed ? 'false' : 'true'}
         tabindex=${entry.id === roving ? '0' : '-1'}
-        aria-label=${`${steer ? 'Steering message, sent next' : handed ? 'Message for the next step' : 'Waiting message'} `
+        aria-label=${`${steer ? 'Steering message, sent next' : handed ? 'Message for the next step'
+            : ours ? `Waiting ${ours}` : 'Waiting message'} `
             + `${i + 1} of ${total}: ${clip(entry.text, 80)}`}
         onFocus=${() => {
             if (state.queueFocus === entry.id) return;
@@ -263,6 +268,7 @@ function queueItem(entry, i, total, roving) {
             ? html`<span class="queue-grip" title=${`${agentOf().name} reads this after the current step`}>↳</span>`
             : html`<span class="queue-grip" title="Drag to reorder" aria-hidden="true">⠿</span>`}
         <span class="queue-n">${String(i + 1)}</span>
+        ${ours ? html`<span class="queue-origin" title="Written by TGXCode, not typed by you">${ours}</span>` : null}
         ${files.length ? html`<span class="queue-files"
             title=${files.map(f => f.name || f.relPath).join('\n')}>${`📎${files.length > 1 ? files.length : ''}`}</span>` : null}
         <button class="queue-text" type="button" data-part="text" tabindex="-1"
@@ -272,9 +278,9 @@ function queueItem(entry, i, total, roving) {
             ${steerable ? html`<button class="queue-act steer-act" type="button" data-part="steer" tabindex="-1"
                 title=${keys.hint(`Interrupt ${agentOf().name} and send this now`, 'composer.steer')}
                 onClick=${() => steerQueued(entry)}>Steer now</button>` : null}
-            <button class="queue-act" type="button" data-part="edit" tabindex="-1"
+            ${ours ? null : html`<button class="queue-act" type="button" data-part="edit" tabindex="-1"
                 title="Take it out of the queue and back into the box"
-                onClick=${() => editQueued(entry)}>Edit</button>
+                onClick=${() => editQueued(entry)}>Edit</button>`}
             <button class="queue-act danger" type="button" data-part="drop" tabindex="-1"
                 title="Drop this message" aria-label=${`Drop waiting message ${i + 1}`}
                 onClick=${() => dropQueued(entry)}>×</button>
@@ -345,7 +351,7 @@ function onChipKey(e, entry, i, toggleOpen) {
     }
     if (e.key === 'Enter') {
         e.preventDefault();
-        editQueued(entry);
+        if (!entry.origin) editQueued(entry);
         return;
     }
     if (e.key === 'Escape') {
@@ -455,9 +461,20 @@ async function steerQueued(entry) {
     }
 }
 
+/** What to call a waiting message the bridge wrote, by its `origin`; null for one typed. */
+function originWords(origin) {
+    if (!origin) return null;
+    return {
+        'orchestrator-inbox': 'inbox nudge', 'orchestrator-message': 'from the orchestrator',
+        'orchestrator-spawn': 'from the orchestrator', handoff: 'handoff', wake: 'wake-up',
+        limit: 'wake-up', autopilot: 'autopilot', schedule: 'schedule', 'pr-review': 'review fix',
+    }[origin] || 'from TGXCode';
+}
+
 /** Pull a waiting message back into the composer, where it can be rewritten. */
 async function editQueued(entry) {
-    if (!state.current) return;
+    // Only one somebody typed: a bridge message has no Edit, and this holds the rule.
+    if (!state.current || entry.origin) return;
     try {
         const r = await del(`/api/sessions/${state.current.sessionId}/queue/${entry.id}`);
         applyRunner(r.status);
@@ -473,17 +490,19 @@ async function editQueued(entry) {
 
 async function clearQueue() {
     if (!state.current || !state.queue.length) return;
-    const dropped = state.queue.map(q => q.text);
+    // Undo re-sends as the user, so only what the user wrote comes back with it.
+    const dropped = state.queue.filter(q => !q.origin).map(q => q.text);
+    const count = state.queue.length;
     try {
         const r = await del(`/api/sessions/${state.current.sessionId}/queue`);
         if (r.status) applyRunner(r.status); else applyQueue(null);
-        toast(dropped.length === 1 ? 'Message dropped.' : `${dropped.length} messages dropped.`,
-            'info', {
+        toast(count === 1 ? 'Message dropped.' : `${count} messages dropped.`,
+            'info', dropped.length ? {
                 action: {
                     label: 'Undo',
                     onClick: async () => { for (const t of dropped) await sendMessage({ text: t }); },
                 },
-            });
+            } : {});
     } catch (err) {
         toast(`Could not clear the queue: ${err.message}`, 'error');
         refreshQueue();

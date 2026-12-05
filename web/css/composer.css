@@ -215,6 +215,17 @@
     cursor: default;
 }
 
+/* Written by the bridge, not typed (`origin`): an orchestrator's message, a
+   handoff, a wake-up waiting behind a turn. A word in front of the text, the
+   text itself in italics, and no Edit — so it never reads as yours. */
+.queue-origin {
+    flex: none;
+    font: 500 var(--fs-xs)/var(--lh-base) var(--sans);
+    color: var(--text-3);
+    cursor: default;
+}
+.queue-item.bridge .queue-text { font-style: italic; color: var(--text-3); }
+
 .queue-text {
     flex: 1;
     min-width: 0;

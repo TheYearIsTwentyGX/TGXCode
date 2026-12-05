@@ -412,10 +412,28 @@ class Runner extends EventEmitter {
         /**
          * Why this session's queue is held when nothing is running — `budget`,
          * `setup` or `move` — or null. Reported, never consulted: `holdQueue` is
-         * the gate, and asking it has side effects (the checkpoint gate starts a
-         * snapshot), so status() asks this instead.
+         * the gate, and asking it (or `prepareTurn`, where the checkpoint gate
+         * starts a snapshot) may have side effects, so status() asks this instead.
          */
         this.heldWhy = opts.heldWhy || (() => null);
+        /**
+         * Work that has to happen before the next turn is written, and is not a
+         * hold: the checkpoint gate's snapshot of the tree (bridge/checkpoints.js).
+         * `true` means "not yet": the front of the queue stays ours, and the gate
+         * lets it go with `pool.release` when it is done. Asked after `holdQueue`,
+         * so nothing is snapshotted while a budget, a setup step or a move holds it.
+         *
+         * Kept apart from `holdQueue` because of what the user sees. A held queue
+         * is a chip with a reason; a message being prepared is one that was sent,
+         * and drawing it as a chip for the length of a snapshot made every message
+         * — an orchestrator's nudge included — flash into the queue on its way out
+         * (#290). See `_preparing` and status().
+         */
+        this.prepareTurn = opts.prepareTurn || null;
+        // The entry `prepareTurn` is working on: still on `queue`, so every path
+        // that hands the queue back covers it, but reported as sent, not waiting.
+        this._preparing = null;
+        this._preparingSince = 0;
         // The interrupt a Steer now sent and is waiting on, so a second steer
         // joins it rather than sending another. See _steer.
         this._steering = null;
@@ -803,7 +821,7 @@ class Runner extends EventEmitter {
      * Returns the queue entry, so a caller can tell whether its message went
      * out immediately or is still waiting.
      */
-    send(text, attachments = [], { review = null } = {}) {
+    send(text, attachments = [], { review = null, origin = null } = {}) {
         // A review is a turn the adapter starts with its own request rather than
         // as a message (Codex's `review/start`, for the PR gate): `text` is only
         // what its chip says. Refused before anything is queued by a runtime that
@@ -819,6 +837,11 @@ class Runner extends EventEmitter {
         // untouched. Only _flushQueue knows these are here.
         const entry = { id: `q${++queueSeq}`, uuid: randomUUID(), text, at: Date.now(), attachments };
         if (review) entry.review = review;
+        // Written by the bridge rather than typed: an orchestrator's nudge or
+        // message, a handoff, a wake-up, a schedule's prompt — `origin` names
+        // which (docs/api.md, `queue[].origin`). Such a message is never handed
+        // back to the composer: see _splitOwed, which drops it with a notice.
+        if (origin) entry.origin = String(origin);
         // A card answered by the next turn (`followUp`) is answered by this one:
         // typing past a plan or a question is the reply to it.
         if (this.pendingPermission && this.pendingPermission.followUp) {
@@ -862,6 +885,15 @@ class Runner extends EventEmitter {
         // written here, it would start one more turn in the directory being left,
         // and the move would wait for that one too.
         if (this.queue.length && this.holdQueue && this.holdQueue()) return;
+        // Not a hold: work before the turn (the checkpoint gate's snapshot). The
+        // entry waits here, where a death or a Stop still covers it, and is
+        // reported as on its way rather than as a chip. `pool.release` comes back.
+        if (this.queue.length && this.prepareTurn && this.prepareTurn()) {
+            if (this._preparing !== this.queue[0]) this._preparingSince = Date.now();
+            this._preparing = this.queue[0];
+            return;
+        }
+        this._preparing = null;
         const entry = this.queue.shift();
         if (!entry) return;
         // Held until a result arrives: if the process dies first, this text
@@ -1197,7 +1229,10 @@ class Runner extends EventEmitter {
         // Handed-over messages are in the CLI's queue in the order they were
         // written, so they keep their place at the front whatever the drag said —
         // behind a steering message, which is going next whatever it said too.
-        const fixed = (q) => q.handed || q.steer;
+        // And a message being sent (`_preparingNow`): no client can see it to
+        // mention it, and left out of `ids` it would go to the back.
+        const prep = this._preparingNow();
+        const fixed = (q) => q.handed || q.steer || q === prep;
         const byId = new Map(this.queue.filter(q => !fixed(q)).map(q => [q.id, q]));
         const next = this.queue.filter(fixed);
         for (const id of ids) {
@@ -1231,7 +1266,8 @@ class Runner extends EventEmitter {
         if (!this.proc || !this.proc.hosted) return;
         const entry = (q) => ({ uuid: q.uuid, text: q.text, at: q.at,
             attachments: q.attachments || [], ...(q.handed && { handed: true }),
-            ...(q.steer && { steer: true }), ...(q.reclaim && { reclaim: true }) });
+            ...(q.steer && { steer: true }), ...(q.reclaim && { reclaim: true }),
+            ...(q.origin && { origin: q.origin }) });
         this.proc.note({
             v: 1,
             sessionId: this.sessionId,
@@ -1281,10 +1317,45 @@ class Runner extends EventEmitter {
      *   that was in flight, where the branch has decided it was never recorded
      */
     _handBack(kind, message, extra = []) {
-        const unsent = extra.concat(this.queue).map(q => q.text).filter(Boolean);
+        const unsent = this._splitOwed(extra.concat(this.queue), kind).map(q => q.text).filter(Boolean);
         this.queue.length = 0;
         this.emit('failed', { kind, message, unsent });
         this._queueChanged();
+    }
+
+    /**
+     * What, of messages leaving the queue unsent, is owed back to the composer.
+     *
+     * Only what somebody typed. A message the bridge wrote (`origin` set by the
+     * caller of send — an orchestrator's nudge or message, a handoff, a wake-up,
+     * a schedule's or a review's prompt) is not the user's to edit, and pasting
+     * an `<orchestrator-inbox>` envelope into somebody's composer is how a Stop
+     * at the wrong moment turned a nudge into a message they had apparently
+     * typed. Every path that hands the queue back goes through here, so a new
+     * one cannot forget.
+     *
+     * The bridge's are **dropped, never re-queued**, and said so with an
+     * `internal-dropped` event (the pool files a notice, and tells an
+     * orchestrator its message to a worker did not arrive). Re-queueing is not
+     * on: from a Stop it restarts work the user just ended — the rule
+     * test/runner.test.js holds the in-flight turn to — and from a death it
+     * puts a stale envelope ahead of the next thing the user sends. The source
+     * of each keeps its own record and can say it again: unread inbox items stay
+     * unread, a wake-up's row is in Send later's sent list.
+     *
+     * @param {Array} entries queue entries, in send order
+     * @param {string} why the hand-back's kind, or `stopped`
+     * @returns {Array} the entries owed back, in the same order
+     */
+    _splitOwed(entries, why) {
+        const owed = [];
+        const ours = [];
+        for (const q of entries) (q && q.origin ? ours : owed).push(q);
+        if (ours.length) {
+            this.emit('internal-dropped', { why,
+                entries: ours.map(q => ({ id: q.id, origin: q.origin, text: q.text })) });
+        }
+        return owed;
     }
 
     /**
@@ -1317,11 +1388,12 @@ class Runner extends EventEmitter {
                 this.queue.length = 0;
                 this._queueChanged();
             }
-            return { ok: false, how: null, dropped: orphaned };
+            return { ok: false, how: null, dropped: this._splitOwed(orphaned, 'stopped') };
         }
 
-        // Taken before either path clears it, so both can hand it back.
-        const dropped = this.queue.slice();
+        // Taken before either path clears it, so both can hand it back — what
+        // the user typed, that is; the bridge's own go (_splitOwed).
+        const dropped = this._splitOwed(this.queue.slice(), 'stopped');
 
         // An unanswered ask is holding the turn open. Whichever path we take, it
         // has to be answered first — the CLI is blocked waiting on us and will
@@ -2035,7 +2107,8 @@ class Runner extends EventEmitter {
         const entry = (q) => ({ id: `q${++queueSeq}`, uuid: q.uuid || randomUUID(),
             text: q.text, at: q.at, attachments: q.attachments || [],
             ...(q.handed && { handed: true }),
-            ...(q.steer && { steer: true }), ...(q.reclaim && { reclaim: true }) });
+            ...(q.steer && { steer: true }), ...(q.reclaim && { reclaim: true }),
+            ...(q.origin && { origin: String(q.origin) }) });
         this.queue = (note.queue || []).map(entry);
         this.inFlight = (note.inFlight || []).map(entry);
         this._lifecycle = !!note.lifecycle;
@@ -2685,7 +2758,24 @@ class Runner extends EventEmitter {
         if (!this.background.size) this.emit('background-drained');
     }
 
+    /**
+     * The entry `prepareTurn` is working on, while it is still the next to go
+     * and nothing has been written since — or null. See status().
+     */
+    _preparingNow() {
+        const p = this._preparing;
+        if (!p || this.queue[0] !== p || p.handed || this.inFlight.length || !this.proc) return null;
+        return this.state === 'idle' ? p : null;
+    }
+
     status() {
+        // A message the checkpoint gate is snapshotting the tree for has been
+        // sent as far as anyone looking is concerned: before #290 it was written
+        // at once and the session went busy. So it is left out of `queue`, and
+        // the session reads as busy with it, rather than flashing a chip — and a
+        // nudge, which nobody typed, flashing one in somebody's composer.
+        const prep = this._preparingNow();
+        const waiting = prep ? this.queue.filter(q => q !== prep) : this.queue;
         return {
             sessionId: this.sessionId,
             // Which CLI this is and what it can do — static for the runner's
@@ -2694,14 +2784,14 @@ class Runner extends EventEmitter {
             capabilities: this.capabilities,
             // What clients call this CLI: `{name, product}`.
             agent: this.agent,
-            state: this.state,
-            activity: this.activity,
+            state: prep ? 'busy' : this.state,
+            activity: prep ? (this.activity || 'Sending…') : this.activity,
             // The two halves `activity` is composed of, so a surface too narrow
             // for both can choose. The rail is the one that does: it has room
             // for about twenty characters, and the informative half is `detail`.
             // Everything wider just draws `activity` and needs neither of these.
             verb: this._verb,
-            detail: this._detail,
+            detail: prep ? 'Saving a checkpoint' : this._detail,
             model: this.model,
             effort: this.effort,
             permissionMode: this.permissionMode,
@@ -2716,7 +2806,7 @@ class Runner extends EventEmitter {
             errorKind: this.errorKind,
             retry: this.retry,
             lastResult: this.lastResult,
-            queued: this.queue.length,
+            queued: waiting.length,
             // A busy turn gone quiet past the threshold; see the header.
             stalled: this.stalled,
             lastActivityAt: this.lastActivityAt,
@@ -2738,15 +2828,18 @@ class Runner extends EventEmitter {
             // step: still cancellable, no longer reorderable. See _handOver.
             // `steer` marks the message a Steer now put at the front: it goes out
             // as the next turn once the interrupted one has ended. See _steer.
-            queue: this.queue.map(q => ({
+            // `origin` is null for a message somebody typed, and names the kind
+            // for one the bridge wrote (send's `origin`): a client draws that one
+            // as the bridge's, and never offers to edit it back into the box.
+            queue: waiting.map(q => ({
                 id: q.id, text: q.text, at: q.at, attachments: q.attachments || [],
-                handed: !!q.handed, steer: !!q.steer,
+                handed: !!q.handed, steer: !!q.steer, origin: q.origin || null,
             })),
             // What is keeping the queue from being sent when nothing is running —
             // `budget`, `setup` (a prepared worktree's setup step) or `move` — or
             // null. The pool's `heldWhy`; a steering chip says it at once, so a
             // Steer now that cannot go yet never looks like one that did nothing.
-            held: this.queue.length ? (this.heldWhy() || null) : null,
+            held: waiting.length ? (this.heldWhy() || null) : null,
             // A window opening onto a session that is already blocked on an ask
             // has to be able to draw the card without having seen the event.
             pendingPermission: this.pendingPermission ? publicAsk(this.pendingPermission) : null,
@@ -2763,7 +2856,8 @@ class Runner extends EventEmitter {
             canPrompt: this.caps.permissionPrompt,
             // Lets the UI show how long a turn has been going, which matters
             // when the API is being retried for minutes at a time.
-            busySince: this.state === 'busy' ? this.busySince : null,
+            busySince: this.state === 'busy' ? this.busySince
+                : prep ? (this._preparingSince || null) : null,
         };
     }
 }
@@ -2981,6 +3075,10 @@ class RunnerPool extends EventEmitter {
         // And whether a session's queue waits for a move at the end of its turn
         // — `(sessionId, runner) => boolean`. See Runner#_flushQueue.
         this.holdFor = () => false;
+        // Work before a turn that is not a hold — `(sessionId, runner) =>
+        // boolean`, true for "not yet", answered later with `release`. The
+        // checkpoint gate (bridge/checkpoints.js). See Runner#prepareTurn.
+        this.prepareFor = () => false;
         // And why, in a word, for status() — `(sessionId) => 'budget' | 'setup'
         // | 'move' | null`. Replaced by the server. See Runner#heldWhy.
         this.heldWhy = () => null;
@@ -3120,6 +3218,7 @@ class RunnerPool extends EventEmitter {
         r.roleOf = (id) => this.roleOf(id);
         r.codeModeOf = (id) => this.codeModeOf(id);
         r.holdQueue = () => this.holdFor(r.sessionId, r);
+        r.prepareTurn = () => this.prepareFor(r.sessionId, r);
         r.heldWhy = () => this.heldWhy(r.sessionId);
         r.on('status', (s) => this.emit('status', s));
         r.on('notice', (n) => this.emit('notice', { sessionId: r.sessionId, ...n }));
@@ -3133,6 +3232,7 @@ class RunnerPool extends EventEmitter {
         r.on('turn-complete', (res) => this.emit('turn-complete', { sessionId: r.sessionId, ...res }));
         r.on('turn-id', (t) => this.emit('turn-id', { sessionId: r.sessionId, ...t }));
         r.on('failed', (f) => this.emit('failed', { sessionId: r.sessionId, ...f }));
+        r.on('internal-dropped', (d) => this.emit('internal-dropped', { sessionId: r.sessionId, ...d }));
         r.on('agent-done', (a) => this.emit('agent-done', a));
         r.on('steered', (st) => this.emit('steered', { sessionId: r.sessionId, ...st }));
         r.on('stalled', (p) => this.emit('stalled', p));
@@ -3233,7 +3333,7 @@ class RunnerPool extends EventEmitter {
     }
 
     /** Create a brand-new session and deliver its first prompt. */
-    create({ cwd, model, effort, permissionMode, prompt, attachments = [], sessionId = randomUUID(), runtime, review = null }) {
+    create({ cwd, model, effort, permissionMode, prompt, attachments = [], sessionId = randomUUID(), runtime, review = null, origin = null }) {
         // `sessionId` is for a caller that has to file the id somewhere before the
         // process starts — an orchestrator's worker, whose role decides the argv.
         const dir = resolveWorkdir(cwd);
@@ -3244,7 +3344,9 @@ class RunnerPool extends EventEmitter {
         // started with the screenshot that was the reason for starting it.
         // `review` makes the first turn a native review (Runner#send), which the
         // PR gate asks of a Codex schedule; `prompt` is then its chip's text.
-        r.send(prompt, attachments, review ? { review } : undefined);
+        // `origin` marks a first prompt the bridge wrote — a schedule's, an
+        // orchestrator's worker's, a review's — as not the user's (Runner#send).
+        r.send(prompt, attachments, (review || origin) ? { review, origin } : undefined);
         return { sessionId, status: r.status() };
     }
 

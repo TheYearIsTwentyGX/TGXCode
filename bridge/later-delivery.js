@@ -187,7 +187,11 @@ async function deliverLater(row) {
     let entry;
     try {
         r = pool.ensure(row.sessionId, asIs ? { cwd } : { cwd, model, effort, permissionMode: mode });
-        entry = r.send(wakeUps.deliveredText(row), files);
+        // A wake-up, a limit wake or an autopilot nudge is the bridge's to say;
+        // a Send later message is the user's, typed earlier, and owed back like
+        // any other if it cannot go (Runner#_splitOwed).
+        entry = r.send(wakeUps.deliveredText(row), files,
+            row.kind && row.kind !== 'message' ? { origin: row.kind } : undefined);
     } catch (err) {
         return { ok: false, error: err.message };
     }

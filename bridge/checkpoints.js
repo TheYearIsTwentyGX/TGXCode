@@ -331,7 +331,7 @@ function assertId(sessionId) {
  *   drops the checkpoint (the tree may have moved under it)
  * @returns {Promise<object>} the manifest entry, `skipped` set when none was taken
  */
-async function take(sessionId, cwd, { kind, uuid = null, deadline, stale } = {}) {
+async function take(sessionId, cwd, { kind, uuid = null, deadline, stale, onTree = null } = {}) {
     assertId(sessionId);
     const at = Date.now();
     deadline = deadline || at + limits().timeoutMs;
@@ -346,6 +346,11 @@ async function take(sessionId, cwd, { kind, uuid = null, deadline, stale } = {})
                 skipped: { reason: 'timeout', detail: 'waited too long for another snapshot' } });
         }
         const t = await treeOf(repo, deadline);
+        // The tree is the snapshot: its objects are written, and nothing the turn
+        // does from here can change what it holds. The commit, the ref and the
+        // manifest are bookkeeping, and a caller holding a turn back for this
+        // (the gate in wire) need not wait for them.
+        if (onTree) { try { onTree(); } catch { /* the caller's */ } }
         if (t.skipped) return record(sessionId, { kind, uuid, at, top: repo.top, commonDir: repo.commonDir, skipped: t.skipped });
         return withManifest(sessionId, async () => {
             const m = readManifest(sessionId);
@@ -803,13 +808,22 @@ function resolveTurns(entries, codexTurns) {
 /**
  * Hook checkpoints into the runner pool, without touching the runner's queue.
  *
- * **Before a turn** rides `pool.holdFor`, the gate worktree prep already uses:
- * the runner asks it just before it writes the next queued message, while
- * nothing is in flight, and a `true` leaves the message queued. The snapshot is
- * taken then, and the queue let go (`pool.release`) when it is done — or when
- * `beforeMs` runs out, in which case the turn goes anyway and its record says
- * it has no checkpoint. The previous turn's `after` is usually the same tree,
- * and then no new commit is made.
+ * **Before a turn** rides `pool.prepareFor`: the runner asks it just before it
+ * writes the next queued message, while nothing is in flight and once every
+ * hold (`pool.holdFor`: a budget, a setup step, a move) has let it go. A `true`
+ * leaves the message where it is. The snapshot is taken then, and the turn let
+ * go (`pool.release`) as soon as the tree is written — the commit and ref after
+ * it are bookkeeping that need not hold anybody up — or when `beforeMs` runs
+ * out, in which case the turn goes anyway and its record says it has no
+ * checkpoint. The previous turn's `after` is usually the same tree, and then no
+ * new commit is made.
+ *
+ * **Not `holdFor`**, which it rode until the fix for every message flashing
+ * through the queue. A held message is a chip with a reason; one waiting on a
+ * snapshot was sent, and status() reports it so (Runner#prepareTurn). On
+ * `holdFor` every message, an orchestrator's nudge included, sat on the queue
+ * as a chip for the length of a snapshot, and a Stop in that moment handed the
+ * nudge to the user's composer.
  *
  * **After a turn**, on `turn-complete`, nothing waits. If the next turn is let
  * go while it is still reading the tree, the result is thrown away: it may hold
@@ -831,8 +845,8 @@ function wire(pool, { enabled, changed = () => {} }) {
     };
     const on = (cwd) => { try { return !!enabled(cwd); } catch { return false; } };
 
-    const prev = pool.holdFor || (() => false);
-    pool.holdFor = (id, r) => {
+    const prev = pool.prepareFor || (() => false);
+    pool.prepareFor = (id, r) => {
         if (prev(id, r)) return true;
         const entry = r && r.queue && r.queue[0];
         if (!entry || !entry.uuid || done.has(entry.uuid)) return false;
@@ -840,11 +854,14 @@ function wire(pool, { enabled, changed = () => {} }) {
         if (!r.cwd || !ID_RE.test(String(id)) || !on(r.cwd)) { mark(entry.uuid); return false; }
         pending.add(entry.uuid);
         const ms = limits().beforeMs;
-        const taking = take(id, r.cwd, { kind: 'before', uuid: entry.uuid, deadline: Date.now() + ms })
+        let treeDone;
+        const tree = new Promise((resolve) => { treeDone = resolve; });
+        const taking = take(id, r.cwd, { kind: 'before', uuid: entry.uuid, deadline: Date.now() + ms,
+            onTree: () => treeDone() })
             .then(() => changed(id), (err) => console.warn(`[tgxcode] checkpoint before ${entry.uuid}: ${err.message}`));
         let timer;
         const cap = new Promise((resolve) => { timer = setTimeout(resolve, ms + 250); });
-        Promise.race([taking, cap]).then(() => {
+        Promise.race([taking, tree, cap]).then(() => {
             clearTimeout(timer);
             pending.delete(entry.uuid);
             mark(entry.uuid);

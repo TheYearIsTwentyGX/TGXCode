@@ -148,7 +148,7 @@ import { updateMentionMenu } from './composer/mentions.js';
 import { applyQueue, renderQueue, wireQueue } from './composer/queue.js';
 import { cancelBranch } from './composer/branch.js';
 import {
-    autoGrow, clearPendingSend, enableSend, enterSends, grow, handleSendFailure,
+    autoGrow, clearPendingSend, enableSend, enterSends, grow, handleSendFailure, owedBack,
     paintComposerHint, sendMessage,
 } from './composer/send.js';
 import {
@@ -3584,6 +3584,11 @@ function connect() {
         // right answer there, and silencing the notice on the wire would take
         // the signal away from a client with nowhere else to put it.
         if (n.kind === 'rate_limit') return;
+        // A message the bridge wrote left a queue unsent. Worth a word on the
+        // session you are looking at — it is why nothing came back to the box —
+        // and noise about any other.
+        if (n.kind === 'internal_dropped'
+            && !(state.current && state.current.sessionId === n.sessionId)) return;
         toast(n.text, n.level === 'warn' ? 'warn' : 'info', 7000);
     });
 
@@ -4544,12 +4549,15 @@ dom.btnStop.addEventListener('click', async () => {
         // Either way the send queue went with the turn — but those messages never
         // reached the process, so they come back to the box rather than being
         // binned. Said as part of the stop toast, not a second one.
+        // Only what was typed: the bridge keeps its own messages (a nudge, an
+        // orchestrator's message) out of `dropped`, and owedBack makes sure.
         let back = '';
-        if (out.dropped && out.dropped.length) {
-            restoreToComposer(out.dropped.join('\n\n'));
-            back = out.dropped.length === 1
+        const owed = owedBack(out.dropped);
+        if (owed.length) {
+            restoreToComposer(owed.join('\n\n'));
+            back = owed.length === 1
                 ? 'The message that was waiting is back in the box.'
-                : `The ${out.dropped.length} waiting messages are back in the box.`;
+                : `The ${owed.length} waiting messages are back in the box.`;
         }
         if (out.how === 'soft') {
             // The status line says it is stopping; only the messages put back

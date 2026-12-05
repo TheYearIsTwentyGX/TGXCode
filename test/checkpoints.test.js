@@ -363,17 +363,22 @@ const ok = (what) => { pass++; console.log(`ok - ${what}`); };
         const pool = new EventEmitter();
         const released = [];
         const r = { sessionId: 'eeeeeeee-2222-3333-4444-555555555555', cwd: repo, queue: [{ uuid: 'q1' }] };
-        pool.holdFor = () => false;
+        pool.prepareFor = () => false;
         pool.release = (id) => released.push(id);
         pool.get = () => r;
         const changed = [];
         cp.wire(pool, { enabled: () => true, changed: (id) => changed.push(id) });
-        assert.strictEqual(pool.holdFor(r.sessionId, r), true, 'the first message waits for its checkpoint');
-        assert.strictEqual(pool.holdFor(r.sessionId, r), true, 'and asking again does not start a second one');
+        assert.strictEqual(pool.prepareFor(r.sessionId, r), true, 'the first message waits for its checkpoint');
+        assert.strictEqual(pool.prepareFor(r.sessionId, r), true, 'and asking again does not start a second one');
         await new Promise(res => { const t = setInterval(() => { if (released.length) { clearInterval(t); res(); } }, 10); });
-        assert.strictEqual(pool.holdFor(r.sessionId, r), false, 'then it goes');
+        assert.strictEqual(pool.prepareFor(r.sessionId, r), false, 'then it goes');
         assert.deepStrictEqual(released, [r.sessionId]);
-        const before = cp.list(r.sessionId).find(e => e.uuid === 'q1');
+        // Let go once the tree is written: the commit, ref and manifest follow.
+        let before = null;
+        for (let i = 0; i < 200 && !before; i++) {
+            before = cp.list(r.sessionId).find(e => e.uuid === 'q1');
+            if (!before) await new Promise(res => setTimeout(res, 10));
+        }
         assert.ok(before && before.kind === 'before' && before.commit);
 
         // Slow: the turn goes at the cap, recorded as having no checkpoint.
@@ -384,7 +389,7 @@ const ok = (what) => { pass++; console.log(`ok - ${what}`); };
         write(repo, 'a.txt', 'changed\n');
         r.queue = [{ uuid: 'q2' }];
         const t0 = Date.now();
-        assert.strictEqual(pool.holdFor(r.sessionId, r), true);
+        assert.strictEqual(pool.prepareFor(r.sessionId, r), true);
         await new Promise(res => { const t = setInterval(() => { if (released.length > 1) { clearInterval(t); res(); } }, 10); });
         process.env.PATH = PATH;
         assert.ok(Date.now() - t0 < 2000, 'a slow snapshot holds the turn back only to the cap');
@@ -395,10 +400,10 @@ const ok = (what) => { pass++; console.log(`ok - ${what}`); };
 
         // Off: no hold at all.
         const pool2 = new EventEmitter();
-        pool2.holdFor = () => false; pool2.release = () => {}; pool2.get = () => r;
+        pool2.prepareFor = () => false; pool2.release = () => {}; pool2.get = () => r;
         cp.wire(pool2, { enabled: () => false });
         r.queue = [{ uuid: 'q3' }];
-        assert.strictEqual(pool2.holdFor(r.sessionId, r), false, 'checkpoints off: the turn is not held');
+        assert.strictEqual(pool2.prepareFor(r.sessionId, r), false, 'checkpoints off: the turn is not held');
 
         // After a turn: an `after` checkpoint, not waited for.
         r.queue = [];
@@ -407,13 +412,14 @@ const ok = (what) => { pass++; console.log(`ok - ${what}`); };
         await new Promise(res => setTimeout(res, 800));
         const after = cp.list(r.sessionId).filter(e => e.kind === 'after').pop();
         assert.ok(after && after.commit && after.uuid === 'q2', 'an after checkpoint for the turn just ended');
-        // An earlier hold wins: worktree prep's gate is still asked first.
+        // An earlier step wins. (A hold — budget, setup, a move — is asked before
+        // prepareFor at all, by the runner: test/queue-origin.test.js.)
         const pool3 = new EventEmitter();
-        pool3.holdFor = () => true; pool3.release = () => {}; pool3.get = () => r;
+        pool3.prepareFor = () => true; pool3.release = () => {}; pool3.get = () => r;
         cp.wire(pool3, { enabled: () => true });
         r.queue = [{ uuid: 'q4' }];
-        assert.strictEqual(pool3.holdFor(r.sessionId, r), true);
-        assert.ok(!cp.list(r.sessionId).some(e => e.uuid === 'q4'), 'no checkpoint while another gate holds');
+        assert.strictEqual(pool3.prepareFor(r.sessionId, r), true);
+        assert.ok(!cp.list(r.sessionId).some(e => e.uuid === 'q4'), 'no checkpoint while an earlier step is still going');
         assert.ok(changed.length >= 2);
         ok('the pool gate holds a turn for its checkpoint, caps the wait, and checkpoints after');
     }

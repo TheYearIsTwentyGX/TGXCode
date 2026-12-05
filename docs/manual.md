@@ -556,6 +556,15 @@ Everything that stays visible is genuinely still cancellable:
   so they come back to the composer instead of vanishing.
 - **A process that dies** hands back everything it was holding, the turn it died
   on and the queue behind it, in the order you wrote them.
+- **Only what you typed comes back.** A message TGXCode wrote — an orchestrator's
+  inbox nudge or message, a handoff, a wake-up, a schedule's prompt — is drawn as a
+  chip with a word saying whose it is and no *Edit*, and when a Stop or a death
+  catches it on the queue it is dropped with a note rather than pasted into your
+  composer. An orchestrator whose message to a worker was dropped hears so in its
+  inbox.
+- **A message being sent is not a chip.** Before a turn, a file checkpoint may hold
+  the message for a moment while it snapshots the tree; the session shows as busy
+  (*Saving a checkpoint*), not as a message waiting.
 - **A model, effort or permission change** replaces the process; the queue moves
   across, because those messages belong to you, not to the process. So does
   **Restart process** (see *Picking up new code*).

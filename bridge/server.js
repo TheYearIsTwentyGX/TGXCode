@@ -1410,9 +1410,10 @@ pool.on('steered', (st) => {
         orchestration.noteSteer(st.sessionId, st.text);
     }
 });
-// And file checkpoints wrap both, outermost, so a message the budget holds is
-// not snapshotted until it can go: the snapshot before a turn is taken while
-// that turn's message waits in the queue. See bridge/checkpoints.js.
+// And file checkpoints, on `prepareFor` rather than `holdFor`: the runner asks it
+// only once every hold above has let the message go, so a message the budget
+// holds is not snapshotted until it can go, and a message being snapshotted is
+// reported as sent rather than as a queued chip. See bridge/checkpoints.js.
 require('./checkpoints').wire(pool, {
     enabled: (cwd) => require('./routes/checkpoints').enabledFor(cwd),
     changed: (sessionId) => broadcast('checkpoints-changed', { sessionId }),
@@ -1643,6 +1644,32 @@ pool.on('turn-complete', (r) => {
             budgets.onSpend(r.sessionId, out);
         }
     }).catch(() => { /* the next request catches up */ });
+});
+// A message the bridge wrote — a nudge, an orchestrator's message, a handoff, a
+// wake-up — left the queue unsent: a Stop, a death, a retire. It is never handed
+// to the composer (Runner#_splitOwed), so this is where it is accounted for: a
+// notice says so, and an orchestrator hears that its message to a worker did not
+// arrive, since it assumed it had.
+const DROPPED_WORDS = {
+    'orchestrator-inbox': 'an inbox nudge', 'orchestrator-message': "an orchestrator's message",
+    'orchestrator-spawn': "an orchestrator's first prompt", handoff: 'a handoff', wake: 'a wake-up',
+    limit: 'a usage-limit wake-up', autopilot: 'an autopilot nudge', schedule: "a schedule's prompt",
+    'pr-review': 'a review fix prompt',
+};
+pool.on('internal-dropped', (d) => {
+    const entries = d.entries || [];
+    if (!entries.length) return;
+    const what = [...new Set(entries.map(e => DROPPED_WORDS[e.origin] || 'a message from TGXCode'))];
+    const how = d.why === 'stopped' ? 'when the session was stopped' : 'when its process ended';
+    broadcast('notice', { sessionId: d.sessionId, level: 'info', kind: 'internal_dropped',
+        origins: entries.map(e => e.origin),
+        text: `${what.join(', ')} ${entries.length === 1 ? 'was' : 'were'} not sent ${how}. `
+            + 'Nothing was put in the box: TGXCode wrote it, not you.' });
+    const orch = entries.filter(e => e.origin === 'orchestrator-message' || e.origin === 'orchestrator-spawn');
+    if (orch.length) {
+        orchestration.noteUndelivered(d.sessionId, orch.map(e => e.text),
+            d.why === 'stopped' ? 'it was stopped before it read this.' : 'its process ended before it read this.');
+    }
 });
 pool.on('failed', (f) => {
     const v = notifyRules.verdict({ event: 'send-failed', sessionId: f.sessionId });
