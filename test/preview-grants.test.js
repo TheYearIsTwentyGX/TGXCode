@@ -12,7 +12,7 @@
 // an agent reads them and the orchestrating session forwards them.
 
 const assert = require('assert');
-const { PreviewGrants, TEXT, cleanOrigin, MAX_SESSION, MAX_ALWAYS, DENY_MS, RENOTIFY_MS } = require('../app/preview-grants');
+const { PreviewGrants, TEXT, cleanOrigin, popupBounds, previewUserAgent, POPUP_DEFAULT, MAX_SESSION, MAX_ALWAYS, DENY_MS, RENOTIFY_MS } = require('../app/preview-grants');
 
 let pass = 0;
 const ok = (name) => { pass++; console.log(`  ok  ${name}`); };
@@ -182,6 +182,66 @@ const flush = () => new Promise(r => setImmediate(r));
         assert.strictEqual(g.linkDecision('https://example.com/next', true), 'allow');
         assert.strictEqual(g.popupDecision('https://example.com/new', true), 'load', 'an approved popup loads in place');
         ok('a link, redirect or popup is gated only while an agent is driving the page');
+    }
+
+    // ── pop-ups: a window when one is asked for, the browser for a tab ───
+    //
+    // The details are what Electron 31 hands setWindowOpenHandler, measured:
+    // <a target=_blank>, rel=opener and a bare window.open(url) are all the
+    // TAB shape, which is why they go to the browser.
+    {
+        const g = store();
+        const TAB = { disposition: 'foreground-tab', frameName: '', features: '' };
+        const SIZED = { disposition: 'new-window', frameName: 'oauth', features: 'width=500,height=600' };
+        const signIn = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=x';
+
+        assert.strictEqual(g.popupDecision(signIn, false, SIZED), 'popup', 'a sized sign-in pop-up gets a real window');
+        assert.strictEqual(g.popupDecision(signIn, false, { ...SIZED, frameName: '' }), 'popup', 'size alone is enough');
+        assert.strictEqual(g.popupDecision(signIn, false, { ...TAB, frameName: 'login' }), 'popup', 'so is a name of its own');
+        assert.strictEqual(g.popupDecision('about:blank', false, SIZED), 'popup', 'open blank, fill in later');
+        assert.strictEqual(g.popupDecision('', false, TAB), 'popup');
+        assert.strictEqual(g.popupDecision('http://localhost:5173/cb', false, SIZED), 'popup', 'loopback too');
+
+        assert.strictEqual(g.popupDecision('https://example.com/docs', false, TAB), 'external', 'a target=_blank link: the browser');
+        assert.strictEqual(g.popupDecision('https://example.com/docs', false, { ...TAB, frameName: '_blank' }), 'external');
+        assert.strictEqual(g.popupDecision('https://example.com/docs', false, { ...TAB, disposition: 'background-tab' }), 'external');
+        assert.strictEqual(g.popupDecision('https://example.com/docs', false), 'external', 'no details means a tab');
+
+        for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'data:text/html,hi', 'mailto:x@example.com', 'vscode://open', 'tgxcode://x']) {
+            for (const driven of [false, true]) {
+                assert.strictEqual(g.popupDecision(url, driven, SIZED), 'blocked', `${url}, driven=${driven}`);
+            }
+        }
+        assert.strictEqual(g.list().length, 0, 'a blocked scheme asks nobody');
+        ok('with nobody driving, a page that asks for a window gets one and a tab goes to the browser');
+
+        assert.strictEqual(g.popupDecision(signIn, true, SIZED), 'blocked', 'driving: no window, even sized');
+        assert.deepStrictEqual(g.list().map(a => a.host), ['accounts.google.com'], 'and the user is asked');
+        assert.strictEqual(g.popupDecision('about:blank', true, SIZED), 'blocked', 'nor a blank one to fill in');
+        g.answer('https://accounts.google.com', 'once');
+        assert.strictEqual(g.popupDecision(signIn, true, SIZED), 'load', 'approved: in place, never a window');
+        assert.strictEqual(g.popupDecision('http://localhost:5173/cb', true, SIZED), 'load');
+        ok('with an agent driving, a pop-up never gets a window of its own');
+    }
+
+    // ── a pop-up's size, and the preview's user agent ────────────────────
+    {
+        assert.deepStrictEqual(popupBounds('width=500,height=600'), { width: 500, height: 600 });
+        assert.deepStrictEqual(popupBounds(' Width = 450 , HEIGHT=700,left=10'), { width: 450, height: 700 });
+        assert.deepStrictEqual(popupBounds(''), POPUP_DEFAULT);
+        assert.deepStrictEqual(popupBounds(undefined), POPUP_DEFAULT);
+        assert.deepStrictEqual(popupBounds('width=10,height=99999'), { width: 320, height: 1000 }, 'clamped');
+        assert.deepStrictEqual(popupBounds('width=abc,height=-5'), POPUP_DEFAULT, 'nonsense is ignored');
+        ok('a pop-up opens at the size it asked for, kept sensible');
+
+        const shell = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) tgxcode/1.0.0 Chrome/126.0.6478.234 Electron/31.7.7 Safari/537.36';
+        const chrome = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.234 Safari/537.36';
+        assert.strictEqual(previewUserAgent(shell, 'tgxcode'), chrome);
+        assert.strictEqual(previewUserAgent(shell.replace('tgxcode', 'TGXCode'), 'tgxcode'), chrome, 'either spelling of the name');
+        assert.strictEqual(previewUserAgent(chrome, 'tgxcode'), chrome, 'idempotent');
+        assert.strictEqual(previewUserAgent(shell.replace(' tgxcode/1.0.0', ''), ''), chrome, 'no name given: Electron still goes');
+        assert.strictEqual(previewUserAgent('x a.b/1 Electron/1', 'a.b'), 'x', 'the name is matched literally');
+        ok('the preview reports Chrome, without Electron or the app');
     }
 
     await flush();

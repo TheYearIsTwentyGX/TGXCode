@@ -2591,6 +2591,25 @@ an older shell or a plain browser tab those links go to the browser as before.
 Once a site is open you can browse around it; a link from it to another site
 still leaves for the browser, and so does a sign-in that hops through one.
 
+#### Sign-in pop-ups
+
+A page that opens a window of its own, such as *Continue with Google* or another
+*Sign in with…*, gets a real pop-up beside the preview. It shares the preview's
+cookies, so you stay signed in when it closes. The page still talks to it, which
+is what most sign-ins need. The rule is the one a browser shows you. A window the
+page asks for, with a size, a name or a blank page to fill in, opens here. A
+link that opens a new tab (`target=_blank`) still goes to your browser. The
+pop-up can't open windows of its own, can't hand anything to another app, and
+closes with the preview page that opened it. Pop-ups don't open while an agent is
+driving the page (see below). To sign in, do it yourself first; the agent keeps
+the cookies.
+
+The preview, and only the preview, reports itself as plain Chrome: its user agent
+leaves out `Electron`. Google refuses to sign anyone in to a browser that says
+Electron ("This browser or app may not be secure"). The app's own window still
+says what it is. **Both need the rebuilt desktop app.** An older shell drops every
+pop-up and `target=_blank` link from the preview without a word.
+
 #### Letting an agent drive it
 
 *Let agents drive the preview* (Settings → Browser preview, off by default) lets
@@ -2634,7 +2653,9 @@ one bar. A Deny is not asked again for ten minutes.
 
 The same check covers where the page goes on its own while an agent drives it: a
 link it clicks, a form, a popup or a redirect to a site you have not approved is
-stopped and asks, rather than loading — or escaping to your browser. With no
+stopped and asks, rather than loading — or escaping to your browser. A popup to a
+site you have approved loads in the page itself, never in a window of its own: a
+window would be out of the agent's sight and outside these checks. With no
 agent connected, the preview behaves exactly as before.
 
 *Sites agents may open*, under the checkbox, lists every *Always allow*, each with

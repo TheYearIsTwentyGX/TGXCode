@@ -27,7 +27,7 @@ const http = require('http');
 const { spawn, execFile } = require('child_process');
 const titlebar = require('./titlebar');
 const { PreviewCdp } = require('./preview-cdp');
-const { PreviewGrants, originOf } = require('./preview-grants');
+const { PreviewGrants, originOf, popupBounds, previewUserAgent } = require('./preview-grants');
 const { Updater } = require('./updater');
 const { Readable } = require('stream');
 
@@ -529,6 +529,12 @@ function createWindow() {
         webPreferences.contextIsolation = true;
         webPreferences.webSecurity = true;
         params.partition = PREVIEW_PARTITION;
+        // A <webview> without `allowpopups` has `window.open` return null before
+        // any handler sees it, so pop-ups and target=_blank links did nothing at
+        // all. They are let through here, and decided one by one by the guest's
+        // setWindowOpenHandler below. Not as the attribute in web/preview.js: the
+        // page is served live, and would switch this on under an older shell.
+        webPreferences.disablePopups = false;
         if (!isPreviewable(params.src) && params.src !== 'about:blank') event.preventDefault();
     });
 
@@ -751,7 +757,7 @@ function ensurePreviewCdp() {
         navigationRefusal: (url) => grants.navigationRefusal(url, 'cdp'),
         focusGuest,
         product: `Chrome/${process.versions.chrome}`,
-        userAgent: app.userAgentFallback,
+        userAgent: PREVIEW_UA,
     });
     previewCdp.on('state', () => sendToShell('preview-agent-state', agentState()));
     // A prompt a refused navigation raised was for whoever was connected; once
@@ -775,6 +781,90 @@ function focusGuest(wc) {
     })()`).catch(() => {});
 }
 
+// ── a guest's pop-ups ──────────────────────────────────────────────────
+//
+// A sign-in pop-up opened by a preview page, as a child of this window. It shares
+// the preview's partition — Chromium puts a window with an opener in its opener's
+// session regardless, and saying so keeps it true — so the cookies a sign-in
+// sets are the ones the preview reads. Sandboxed, isolated, no Node and no
+// preload: the shell can neither read it nor be reached from it.
+//
+// It is not a preview guest. It is not listed for the agent endpoint, the toolbar
+// does not see it, and it opens only while nobody is driving (popupDecision). So
+// it gets a narrower set of rules than a guest instead of the guest's: no window
+// of its own (no nested pop-ups, no openExternal), only http(s) at the top level,
+// no external protocol from any frame, and it closes with the page that opened it.
+
+const previewPopups = new WeakSet();
+let PREVIEW_UA = '';   // the preview's user agent; set by setUpPreviewSession
+
+function popupWindowOptions(features) {
+    const { width, height } = popupBounds(features);
+    return {
+        width,
+        height,
+        parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+        autoHideMenuBar: true,
+        backgroundColor: '#ffffff',
+        icon: path.join(__dirname, VIA_WSL ? 'icon.ico' : 'icon.png'),
+        webPreferences: {
+            partition: PREVIEW_PARTITION,
+            preload: undefined,
+            contextIsolation: true,
+            sandbox: true,
+            nodeIntegration: false,
+            nodeIntegrationInSubFrames: false,
+            webviewTag: false,
+            webSecurity: true,
+        },
+    };
+}
+
+const webOrBlank = (url) => url === 'about:blank' || Boolean(originOf(url));
+
+function openPreviewPopup(guest, win) {
+    const wc = win.webContents;
+    previewPopups.add(wc);
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    wc.on('will-navigate', (event, url) => { if (!webOrBlank(url)) event.preventDefault(); });
+    wc.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
+        const main = typeof event.isMainFrame === 'boolean' ? event.isMainFrame : isMainFrame;
+        if (main && !webOrBlank(url)) event.preventDefault();
+    });
+    // window.close() from the page closes it on its own; this is for the page
+    // that opened it going away first.
+    const closeWithGuest = () => { if (!win.isDestroyed()) win.destroy(); };
+    guest.once('destroyed', closeWithGuest);
+    win.once('closed', () => { if (!guest.isDestroyed()) guest.removeListener('destroyed', closeWithGuest); });
+}
+
+/**
+ * The preview partition's session, set up once, before any window: its user
+ * agent, and what a pop-up may not ask for.
+ *
+ * The user agent is Chrome's, without Electron (previewUserAgent says why), and
+ * it takes three settings to put it on the preview and only there. A guest gets
+ * the partition's. A window Chromium makes for window.open gets neither the
+ * partition's nor a setUserAgent called after it exists — measured: its first
+ * request and its navigator both said Electron — but the app-wide fallback. So
+ * the fallback becomes the preview's, and the shell's own session is pinned to
+ * the string it always had. The shell denies every window.open of its own, so
+ * the preview's pop-ups are the only thing the fallback still reaches.
+ */
+function setUpPreviewSession() {
+    const shellUA = app.userAgentFallback;
+    PREVIEW_UA = previewUserAgent(shellUA, app.getName());
+    session.defaultSession.setUserAgent(shellUA);
+    app.userAgentFallback = PREVIEW_UA;
+    const part = session.fromPartition(PREVIEW_PARTITION);
+    part.setUserAgent(PREVIEW_UA);
+    // A permission handler replaces the default, which allows everything, so
+    // everything but a pop-up's openExternal keeps being allowed exactly as before.
+    part.setPermissionRequestHandler((wc, permission, callback) => {
+        callback(!(permission === 'openExternal' && wc && previewPopups.has(wc)));
+    });
+}
+
 /** Whether an agent is attached to this guest — which changes what its links do. */
 const agentDriven = (contents) => Boolean(previewCdp && previewCdp.isControlled(contents));
 
@@ -791,12 +881,19 @@ app.on('web-contents-created', (_event, contents) => {
     // site loads here, and one to anywhere else is stopped and asks the user —
     // the same ask a refused Page.navigate raises. Only the page's own top-level
     // navigations are gated; what it loads into frames and requests is its own.
-    contents.setWindowOpenHandler(({ url }) => {
-        const d = grants.popupDecision(url, agentDriven(contents));
+    //
+    // A page that asks for a *window* — a sign-in pop-up, mostly — gets a real
+    // one, with its opener, while nobody is driving: see popupDecision in
+    // app/preview-grants.js for where the line is and why, and openPreviewPopup
+    // above for what that window may do.
+    contents.setWindowOpenHandler(({ url, disposition, frameName, features }) => {
+        const d = grants.popupDecision(url, agentDriven(contents), { disposition, frameName, features });
+        if (d === 'popup') return { action: 'allow', overrideBrowserWindowOptions: popupWindowOptions(features) };
         if (d === 'load') contents.loadURL(url).catch(() => { /* reported by the page */ });
         else if (d === 'external') shell.openExternal(url);
         return { action: 'deny' };
     });
+    contents.on('did-create-window', (win) => openPreviewPopup(contents, win));
     contents.on('will-navigate', (event, url) => {
         const d = grants.linkDecision(url, agentDriven(contents));
         if (d === 'allow') return;
@@ -1075,6 +1172,8 @@ app.whenReady().then(async () => {
     // has one.
     if (!isOnlyInstance) return;
     console.log(`TGXCode shell ${app.getVersion()}`);
+    // Before the window, so no guest exists yet to miss the user agent.
+    setUpPreviewSession();
     const cfg = loadConfig();
     const win = createWindow();
     // Before the bridge: a shell that cannot reach its bridge is the one most in
