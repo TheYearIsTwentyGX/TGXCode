@@ -167,12 +167,44 @@ class PreviewGrants extends EventEmitter {
         return 'blocked';
     }
 
-    /** A new window the guest asked for: 'load' it in place, 'external', or 'blocked'. */
-    popupDecision(url, driven) {
-        if (!driven) return originOf(url) ? 'external' : 'blocked';
-        if (this.isGranted(url)) return 'load';
-        this.navigationRefusal(url, 'cdp');
-        return 'blocked';
+    /**
+     * A new window the guest asked for: a real child window ('popup'), 'load' it
+     * in place, 'external' (the system browser), or 'blocked'. `how` is the rest
+     * of Electron's window-open details: {disposition, frameName, features}.
+     *
+     * With nobody driving, **a page that asks for a window gets one, and a page
+     * that asks for a tab goes to the browser.** A sign-in ("Continue with
+     * Google") needs a real window with `window.opener` intact, so the provider's
+     * page can postMessage the result back and close itself; neither loading it
+     * in place nor the system browser gives it that. Those pages ask for a window:
+     * a size (disposition 'new-window' — Google Identity Services, Firebase, MSAL,
+     * Auth0 and Apple's all pass one), a name of their own to reuse it by, or a
+     * blank one they fill in afterwards. A link with target=_blank asks for a tab,
+     * and belongs in the browser, as it always has.
+     *
+     * The line is there because nothing finer is visible. Measured in Electron 31:
+     * `<a target=_blank>`, the same with rel=opener, and a bare `window.open(url)`
+     * all arrive as {frameName: '', features: '', disposition: 'foreground-tab'}.
+     * So a script that opens a sign-in with no size and no name goes to the
+     * browser too; none of the common libraries does that.
+     *
+     * With an agent driving, never a window: one would not be a preview guest,
+     * so the agent could neither see nor steer what it opened, and a sign-in walks
+     * through sites nobody approved. An approved site loads in place, as before,
+     * and anything else is stopped and asked about.
+     */
+    popupDecision(url, driven, { disposition = 'foreground-tab', frameName = '', features = '' } = {}) {
+        const blank = url === '' || url === 'about:blank';
+        if (!blank && !originOf(url)) return 'blocked';
+        if (driven) {
+            if (blank) return 'blocked';
+            if (this.isGranted(url)) return 'load';
+            this.navigationRefusal(url, 'cdp');
+            return 'blocked';
+        }
+        const named = Boolean(frameName) && frameName !== '_blank';
+        if (disposition === 'new-window' || named || blank) return 'popup';
+        return 'external';
     }
 
     // ── asks ─────────────────────────────────────────────────────────────
@@ -272,4 +304,43 @@ class PreviewGrants extends EventEmitter {
     }
 }
 
-module.exports = { PreviewGrants, TEXT, originOf, hostOf, cleanOrigin, isLoopbackUrl, MAX_SESSION, MAX_ALWAYS, DENY_MS, RENOTIFY_MS };
+// ── a pop-up's window and the preview's user agent (app/main.js) ─────────
+
+const POPUP_DEFAULT = { width: 520, height: 680 };
+const POPUP_MIN = { width: 320, height: 320 };
+const POPUP_MAX = { width: 1200, height: 1000 };
+
+/** The size a pop-up's window opens at: what its features asked for, kept sensible. */
+function popupBounds(features) {
+    const asked = {};
+    for (const part of String(features || '').split(',')) {
+        const [k, v] = part.split('=').map(s => s && s.trim().toLowerCase());
+        if ((k === 'width' || k === 'height') && /^\d+$/.test(v || '')) asked[k] = Number(v);
+    }
+    const fit = (k) => Math.min(POPUP_MAX[k], Math.max(POPUP_MIN[k], asked[k] || POPUP_DEFAULT[k]));
+    return { width: fit('width'), height: fit('height') };
+}
+
+/**
+ * The user agent a preview page sees: the shell's, without `Electron/x` and the
+ * app's own `name/version`, which leaves an ordinary Chrome string.
+ *
+ * Google refuses sign-in ("This browser or app may not be secure") to a browser
+ * whose user agent says Electron, which is what an embedded sign-in looks like
+ * from outside. Here the shell has no preload in the page and no way to read
+ * what is typed, so the preview reports what it is underneath, Chromium. Only the
+ * preview's partition gets this; the shell's own pages keep the real string.
+ */
+function previewUserAgent(ua, appName = '') {
+    let out = String(ua).replace(/ Electron\/\S+/gi, '');
+    if (appName) {
+        const name = String(appName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        out = out.replace(new RegExp(` ${name}\\/\\S+`, 'gi'), '');
+    }
+    return out;
+}
+
+module.exports = {
+    PreviewGrants, TEXT, originOf, hostOf, cleanOrigin, isLoopbackUrl, popupBounds, previewUserAgent,
+    MAX_SESSION, MAX_ALWAYS, DENY_MS, RENOTIFY_MS, POPUP_DEFAULT,
+};
