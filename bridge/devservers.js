@@ -44,6 +44,11 @@
 // the time anyone asks, the chain is gone. Measured on this machine, every
 // agent-started server had systemd as its ancestor.
 //
+// One case overrules the environment. An orchestrator starts a server for a
+// worker from the worker's own worktree — `cd <worktree> && node server.js` in
+// the orchestrator's Bash — and the environment then names the orchestrator for
+// what is plainly the worker's work. See attribute().
+//
 // What the kernel cannot answer is a port with no Linux process behind it. WSL
 // runs with mirrored networking, so a server on the Windows side answers on
 // 127.0.0.1 with no pid this side. Those fall back to the transcript, and only
@@ -55,6 +60,7 @@ const net = require('net');
 const { execFile } = require('child_process');
 const { PORT_DENYLIST } = require('./config');
 const { workspaceOf } = require('./transcript');
+const { worktreeBaseOf } = require('./places');
 
 // Commands that plausibly start a long-lived server.
 const DEV_COMMAND = /\b(?:pnpm|npm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve|preview)\b|\bvite\b|\bnext\s+dev\b|\bnodemon\b|\bdotnet\s+(?:run|watch)\b|\bflask\s+run\b|\buvicorn\b|\brails\s+s(?:erver)?\b|\bng\s+serve\b|\bhttp-server\b/;
@@ -314,7 +320,9 @@ function ephemeralRange() {
  * once mentioned it.
  *
  * Attribution, strongest first:
- *   1. The holder's environment names a session. It is ours iff that is us.
+ *   1. The holder's environment names a session (or, for an orchestrator's
+ *      process in a worker's worktree, that worker: attribute()). It is ours iff
+ *      that is us.
  *   2. The holder names no session (started by hand). It is ours iff its cwd
  *      is in our workspace.
  *   3. Nothing on this side holds it (a Windows-side server). It is ours on
@@ -323,9 +331,11 @@ function ephemeralRange() {
  * @param {Array}  candidates  the values of the map from detect()
  * @param {object} titles      DevBrowser's port -> name map; names chips, decides nothing
  * @param {object} session     {id, workspace, worktreeName, projectName, lastTs}
+ * @param {{held?: Map}} [opts] a heldPorts() sweep already made, for a caller
+ *                             asking about many sessions at once
  */
-async function enrich(candidates, titles = {}, session = {}) {
-    const held = await heldPorts();
+async function enrich(candidates, titles = {}, session = {}, opts = {}) {
+    const held = opts.held || await heldPorts();
     noteHolders(held);
     const me = session.id || null;
     const mine = workspaceOf(session.workspace);
@@ -563,6 +573,58 @@ function sessionOf(pid) {
     return codex || claude;
 }
 
+/** `{orchestrators, summaryOf}`, or null before init: who works for whom. */
+let crew = null;
+
+/**
+ * Told once by the bridge. Without it every process belongs to whoever its
+ * environment names.
+ *
+ * @param {object|null} d  orchestrators — bridge/orchestrators.js;
+ *                         summaryOf(sessionId) — the index's summary, or null
+ */
+function init(d) {
+    crew = d && d.orchestrators ? d : null;
+}
+
+/** The worktree a directory is in, or null for a main checkout or none. */
+function worktreeAt(dir) {
+    const at = workspaceOf(dir);
+    return at && worktreeBaseOf(at) ? at : null;
+}
+
+/**
+ * Whose a process is, given the session its environment names and where it runs.
+ *
+ * The named session, except for an orchestrator's process running in one of its
+ * workers' own worktrees: the more specific of the two sessions has it. Only
+ * downwards, from an orchestrator to its own worker, and only into a worktree
+ * that is not the orchestrator's — two sessions sharing a checkout are told
+ * apart by the environment, and a directory must not take that back.
+ *
+ * Several workers can share one worktree (a reviewer started beside the author).
+ * The one it was made for wins, then the earliest spawned.
+ */
+function attribute(starter, cwd) {
+    if (!crew || !starter || !cwd) return starter;
+    const o = crew.orchestrators.get(starter);
+    if (!o || !o.workers.length) return starter;
+    const here = worktreeAt(cwd);
+    if (!here) return starter;
+    const treeOf = (s) => worktreeAt(s && s.worktree && s.worktree.path);
+    if (treeOf(crew.summaryOf(starter)) === here) return starter;
+    const claims = [];
+    for (const w of o.workers) {
+        const s = crew.summaryOf(w.id);
+        // A deleted worker has no card to put the server on.
+        if (!s) continue;
+        if (treeOf(w) === here) claims.push({ w, rank: 0 });
+        else if (treeOf(s) === here || worktreeAt(w.cwd) === here) claims.push({ w, rank: 1 });
+    }
+    claims.sort((a, b) => a.rank - b.rank || a.w.spawnedAt - b.w.spawnedAt);
+    return claims.length ? claims[0].w.id : starter;
+}
+
 /**
  * Which session and workspace each listening port belongs to, from the kernel.
  *
@@ -577,7 +639,8 @@ async function heldPorts() {
     const byPort = await ssListening();
     const out = new Map();
     for (const [port, pids] of byPort) {
-        const sessions = [...new Set(pids.map(sessionOf).filter(Boolean))];
+        const sessions = [...new Set(
+            pids.map(pid => attribute(sessionOf(pid), cwdOf(pid))).filter(Boolean))];
         const workspaces = [...new Set(
             pids.map(cwdOf).filter(Boolean).map(workspaceOf).filter(Boolean))];
         // A bridge or a `claude` is never somebody's dev server, however
@@ -613,10 +676,11 @@ async function owners(port) {
     return pids.map((pid) => {
         let cmdline = '';
         try { cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8'); } catch { /* gone */ }
+        const cwd = cwdOf(pid);
         return {
             pid,
-            cwd: cwdOf(pid),
-            session: sessionOf(pid),
+            cwd,
+            session: attribute(sessionOf(pid), cwd),
             command: clip(cmdline.split('\0').filter(Boolean).join(' '), 120),
             protectedAs: pid === process.pid || pid === process.ppid
                 ? 'this bridge' : protectedAs(cmdline),
@@ -675,4 +739,6 @@ async function stop(port, { graceMs = 2500, hardMs = 1500 } = {}) {
     };
 }
 
-module.exports = { detect, enrich, isListening, isHttp, owners, heldPorts, sessionOf, stop, protectedAs };
+module.exports = {
+    init, detect, enrich, isListening, isHttp, owners, heldPorts, sessionOf, attribute, stop, protectedAs,
+};

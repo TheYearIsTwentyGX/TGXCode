@@ -31,7 +31,7 @@ const UNIT = ['auth.test.js', 'code-mode.test.js', 'dom-ids.test.js', 'temp.test
     'titles.test.js', 'tasks.test.js', 'prefs.test.js', 'paths.test.js', 'link-policy.test.js',
     'startup.test.js', 'live-over.test.js',
     'logwidth.test.js',
-    'platform.test.js', 'preview.test.js', 'devservers.test.js',
+    'platform.test.js', 'preview.test.js', 'devservers.test.js', 'devserver-board.test.js',
     'claude-config.test.js', 'claude-docs.test.js', 'ask-result.test.js',
     'commands.test.js', 'message-date.test.js', 'folded.test.js',
     'claude-version.test.js', 'wispr.test.js', 'legacy.test.js',

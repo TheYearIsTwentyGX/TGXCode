@@ -66,7 +66,7 @@ function channelChip(p) {
     // session's own output: nothing on the Linux side holds the port, which on
     // this machine means a server on the Windows side of the mirror.
     const why = p.ours
-        ? (p.session ? 'Started by this session' : `Running in ${p.workspace}`)
+        ? (p.session ? 'This session\'s own server' : `Running in ${p.workspace}`)
         : (p.unverified ? 'No local process holds this port — shown because this '
             + 'session started it' : '');
     const chip = el('div', {

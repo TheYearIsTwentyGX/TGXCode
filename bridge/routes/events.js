@@ -15,7 +15,7 @@
 const { randomUUID } = require('crypto');
 const cfg = require('../config');
 const {
-    buildBoard, clients, dropClient, listPeers, sendBoardNow, sendTaskboardNow, sseSend,
+    clients, dropClient, listPeers, pollBoard, sendBoardNow, sendTaskboardNow, sseSend,
     startAgentWatch, startWatch, stopAgentWatch, stopWatch, syncBoard, syncTaskboard,
 } = require('../events');
 const { NEXT, readJson, send } = require('../http');
@@ -117,7 +117,7 @@ async function handle(req, res, url, pathname, seg, who) {
     // makes one payload enough for a screenful of sessions — see overview.js.
     // Pollable by anything; the UI takes it over SSE instead.
     if (pathname === '/api/overview' && req.method === 'GET') {
-        return send(res, 200, buildBoard());
+        return send(res, 200, pollBoard());
     }
 
     // Everything outstanding at once: open suggested tasks beside every
