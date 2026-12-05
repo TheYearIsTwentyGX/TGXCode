@@ -107,6 +107,14 @@
 // repository that wants no `refs/tgxcode/*` in it is the one to say so, and
 // turning it off grants nothing.
 //
+// `handoff` is what a message from one session to another (`message_session`)
+// may do to the recipient's permission mode: a default policy — the sender
+// chooses, plan is forced, or the mode is never changed — and an override for
+// each kind of recipient (orchestrator, currently active, inactive). See
+// bridge/handoff-mode.js, which also holds the cap no setting loosens.
+// **User-only**: a checked-in file that let agents raise each other's modes
+// would be a repository granting privilege on your machine.
+//
 // `codeMode` is whether the Start dialog offers Code Mode (experimental) ticked.
 // Off by default. A default only: the mode belongs to each session from the
 // moment it starts (bridge/flags.js). **User-only**, like `agentBrowser`.
@@ -156,6 +164,7 @@ const brief = require('./brief');
 const { projectRootOf } = require('./transcript');
 const wispr = require('./wispr');
 const models = require('./models');
+const handoffMode = require('./handoff-mode');
 
 const VERSION = 1;
 
@@ -645,6 +654,13 @@ const DEFAULTS = {
         // Read at the start and end of every turn, so a save applies to the next.
         enabled: true,
     },
+    handoff: {
+        // Read on every handoff. `default` is 'sender' | 'plan' | 'never'; each
+        // override is one of those or 'default'. The shipped values: the sender
+        // chooses, except that an orchestrator is never changed and a session the
+        // message has to resume is put in plan. See bridge/handoff-mode.js.
+        ...handoffMode.DEFAULT_POLICY,
+    },
 };
 
 for (const id of brief.SECTION_IDS) {
@@ -701,9 +717,13 @@ for (const id of brief.SECTION_IDS) {
 //
 // `codeMode` is whether a new session starts in Claude Code's experimental Code
 // Mode, which is a choice about how your agents run, made per session.
+//
+// `handoff` is whether one of your agents may change another's permission mode,
+// which is a grant of privilege, and privilege on this machine is yours.
 const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
     'preview', 'devbrowser', 'standing', 'startup', 'agentBrowser', 'orchestrator',
-    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications', 'codeMode']);
+    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications', 'codeMode',
+    'handoff']);
 
 // What each key is allowed to be. A file is a thing people edit, so a bad value
 // is dropped and the default kept rather than taken at face value — a
@@ -915,6 +935,12 @@ const SHAPE = {
     },
     checkpoints: {
         enabled: (v) => typeof v === 'boolean',
+    },
+    handoff: {
+        default: (v) => handoffMode.POLICIES.includes(v),
+        orchestrator: (v) => handoffMode.OVERRIDES.includes(v),
+        active: (v) => handoffMode.OVERRIDES.includes(v),
+        inactive: (v) => handoffMode.OVERRIDES.includes(v),
     },
     brief: briefShape(),
 };
@@ -1506,6 +1532,7 @@ class Prefs {
             push: { ...DEFAULTS.push },
             autoSettle: { ...DEFAULTS.autoSettle },
             checkpoints: { ...DEFAULTS.checkpoints },
+            handoff: { ...DEFAULTS.handoff },
             brief: { ...DEFAULTS.brief },
             reviews: { types: DEFAULTS.reviews.types.map(t => ({ ...t })) },
             sources: [],

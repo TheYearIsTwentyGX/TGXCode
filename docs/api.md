@@ -906,7 +906,7 @@ strings by a client that then rendered `[object Object]`:
 | `agent-done` | `taskId`, `toolUseId`, `status` (`"completed"` unless the notification said otherwise), `summary`, `result` — all strings or null — plus `tokens`, `toolUses`, `durationMs`, numbers or null, and `hasTranscript`, a boolean. **`toolUseId` is not on its own a subagent you can open.** A background shell reports itself through the same notification and its `toolUseId` names a `Bash` call, which has nothing filed under `subagents/`; `GET /api/sessions/:id/subagent` then answers `404`. Offer a way in only when `hasTranscript` is true |
 | `suggestion` | `prompt` string · `why`, `title` strings or null · `cwd` string · `acceptance` string[] · `blockedBy` string[] (as filed: `<sessionId>:<toolUseId>` or a bare `<toolUseId>` meaning the same session) — follow-up work an agent offered rather than did. Both arrays are always present, often empty |
 | `peer-message` | `from` (socket address), `fromName` (the peer's name, which is its address), `text` |
-| `handoff` | `text` string — work another session handed this one, which is what woke it · `from` (the sending session's id), `fromTitle`, `fromProject`, `title`, all strings or null |
+| `handoff` | `text` string — work another session handed this one, which is what woke it · `from` (the sending session's id), `fromTitle`, `fromProject`, `title`, all strings or null · `mode` string or null — the permission mode the message was delivered in · `modeNote` string or null — one sentence, written by the bridge, saying why (the setting, the sender's choice, or the cap); draw it as is. Both null on a handoff from before they were recorded, which was delivered asking for `plan` |
 | `orchestrator-inbox` | `count` number · **`counts` object or null** — `{<kind>: n}` over the inbox item kinds (`plan`, `permission`, `ask`, `question`, `update`, `done`, `turn`, `note`, `task`); `null` on a nudge written before the bridge recorded it · `summary` string or null — the prose the model was sent, e.g. `"1 plan to approve, 2 turn reports"`, the fallback when `counts` is null. The bridge waking an idle orchestrator; nobody typed it |
 | `orchestrator-message` | `text` string — an instruction from the orchestrator this session is a worker for · `from` (the orchestrator's session id), `fromTitle`, strings or null |
 | `compact` | `text` string |
@@ -2314,9 +2314,10 @@ rather than taken at face value; the default stands. Without `?cwd=` you get the
 user-level answer, which is also what every page is served in a `tgx-prefs`
 `<meta>` tag (minus `sources` and `problems`).
 
-**Seventeen sections may only be set in the user's own file**: `quota`, `keyboard`,
+**Twenty sections may only be set in the user's own file**: `quota`, `keyboard`,
 `projects`, `toolbar`, `wispr`, `preview`, `devbrowser`, `standing`, `startup`, `agentBrowser`,
-`orchestrator`, `digest`, `power`, `sudo`, `secrets`, `push` and `autoSettle`. A project file that carries one is ignored and says so in
+`orchestrator`, `digest`, `power`, `sudo`, `secrets`, `push`, `autoSettle`, `notifications`,
+`codeMode` and `handoff`. A project file that carries one is ignored and says so in
 `problems`. What directory this app starts `claude` in, and which keys your
 hands use, are not a repository's business — and a repository that could rebind
 your keys could make the window unusable with hand-editing the file as the only
@@ -2335,7 +2336,8 @@ what your window opens to is not a repository's to arrange. `agentBrowser` is th
 opens on your desktop is yours. `orchestrator` caps how much of the account an
 orchestrator may spend, which is not a checked-in file's to raise. `digest` is when
 you count as having walked away, which is about you. `power` is whether this machine
-may sleep, which is the machine's. `sudo` is root on this machine.
+may sleep, which is the machine's. `sudo` is root on this machine. `handoff` decides
+whether one agent may change another's permission mode, which is a grant of privilege.
 
 `transcript` today: `groupToolCalls` (fold a run of tool calls into one row once
 a message closes it), `groupMinCalls` (how long a run has to be — at least 2),
@@ -2670,6 +2672,20 @@ project file may turn it off for its repository.
 | Key | Type | |
 |---|---|---|
 | `enabled` | **boolean**, default `true` | Take checkpoints. Off takes none; those already taken stay until pruned, and can still be restored. |
+
+`handoff` is what a message from one session to another (`POST …/handoff`, the
+`message_session` tool) may do to the recipient's permission mode — §`POST
+/api/sessions/:id/handoff` has the whole rule. **User file only**, and **applied by the
+bridge**, read on every handoff. A policy is `"sender"` (the sender's `permissionMode`
+counts, capped), `"plan"` (always put in plan) or `"never"` (the mode is never changed);
+an override is one of those or `"default"`, which defers to `default`:
+
+| Key | Type | |
+|---|---|---|
+| `default` | **`"sender"` \| `"plan"` \| `"never"`**, default `"sender"` | The policy for a recipient whose override is `"default"`. |
+| `orchestrator` | **`"default"` \| `"sender"` \| `"plan"` \| `"never"`**, default `"never"` | A recipient marked as an orchestrator. Wins over the two below. |
+| `active` | same, default `"sender"` | A recipient this bridge holds a live process for: idle, starting or mid-turn. |
+| `inactive` | same, default `"plan"` | A recipient with no process, or a stopped or failed one, which the handoff resumes (`woke: true`). |
 
 `digest` is the desktop's "while you were away" card. **User file only**, and
 **applied by the client** — the bridge stores it and `GET /api/digest` does not read
@@ -7747,8 +7763,8 @@ window installs from), and for a second call while one runs (that one also carri
 
 ### `POST /api/sessions/:id/handoff`
 
-`{from, text, title?}` → `{ok, id, sessionId, cwd, woke, status, queued}`. **Local
-callers only.**
+`{from, text, title?, permissionMode?}` → `{ok, id, sessionId, cwd, woke, status, queued,
+mode}`. **Local callers only.**
 
 One session telling another something it needs to know, and waking it to deal with
 it. Reached by the `message_session` tool in `bridge/mcp.js`; `:id` comes from
@@ -7760,9 +7776,10 @@ was missing was an address an agent could use, since a peer name only exists whi
 process does. So this is `/send` with four differences, and they are the reason it is
 not a flag on `/send`:
 
-- **The mode is not the caller's to choose.** Forced to `plan`, so a woken session
-  comes back with a plan for you rather than editing a checkout nobody is watching.
-  There is no `permissionMode` field to send.
+- **The mode is the user's setting first and the caller's second.** See *The
+  recipient's permission mode* below. Shipped so that a session the handoff has to
+  resume still wakes in `plan` and comes back with a plan for you, rather than editing
+  a checkout nobody is watching.
 - **Refusals a person would never hit.** `400` for handing work to yourself (checked
   before the lookup, so the answer cannot be used to ask which ids are real), `409`
   for a target whose `state` is `elsewhere` — which `/send` only discovers by failing
@@ -7776,6 +7793,71 @@ not a flag on `/send`:
 
 `woke` says whether this resumed a stopped session or joined one already up — the one
 thing the sender cannot work out for itself.
+
+#### The recipient's permission mode
+
+`permissionMode` is optional: `"inherit"` (the same as leaving it out — keep the
+recipient's mode), or one of `plan`, `manual`, `acceptEdits`, `auto`, `dontAsk`,
+`bypassPermissions`. Anything else is `400 {error}`, checked before the session is
+looked up. What happens to it is decided in `bridge/handoff-mode.js`, in three steps.
+
+**1. What kind of recipient.** `orchestrator` if the session is marked as one (it wins
+over the other two); otherwise `active` if this bridge holds a live process for it —
+idle, starting or mid-turn — and `inactive` if it has none, or a stopped or failed one,
+so that this handoff resumes it. Active and inactive are exactly `woke: false` and
+`woke: true`. An idle process is shut down after fifteen minutes (sooner when more than
+four are live), which makes a quiet session inactive. `elsewhere` is still `409`.
+
+**2. Which policy.** The `handoff` section of §`GET /api/prefs`: the recipient type's
+override, or `default` when that says `"default"`. Shipped: `default: "sender"`,
+`orchestrator: "never"`, `active: "sender"`, `inactive: "plan"`.
+
+| Policy | Result |
+|---|---|
+| `"never"` | The mode is left as it is, whatever was asked. |
+| `"plan"` | Put in `plan`, whatever was asked. Always allowed: it only lowers. |
+| `"sender"` | `inherit` leaves it. A mode is applied **unless the cap refuses it**. |
+
+**3. The cap**, which no setting loosens. Modes rank, least to most permissive, by what
+runs with no person approving it: `plan` < `manual` < `acceptEdits` < `auto` <
+`dontAsk` < `bypassPermissions`. A sender may not ask for a mode above its own — its
+live process's mode, else the one it was last seen in; with no `from`, or one that is
+not a session, the ceiling is `plan`. And `bypassPermissions` is never set by a
+handoff, even by a sender in it. **A refused request is not clamped** down to the
+sender's mode. The recipient's mode is left as it was, the message is **still
+delivered (`200`)**, and both ends are told: the sender in `mode`, the recipient on
+its card (`modeNote` on the `handoff` transcript event).
+
+What the cap is and is not: it holds `message_session`, where the bridge's own MCP
+server fills in `from` and the agent only picks the mode. It is not a boundary against
+a local caller holding the token, which could put any `from` in the body, and could
+choose any mode through `POST …/send` anyway. `from` is still provenance; the cap
+reads it because the tool is the path agents are given.
+
+**A recipient mid-turn keeps its mode.** `pool.ensure` does not restart or switch a
+process whose turn is running for a queued message, so when the decision would have
+changed the mode of a `busy` recipient, the mode is left and `reason` is `"busy"`. The
+message, and the ones after it, run in that mode until someone changes it. This was
+true before this field existed, when the route asked for `plan` and a busy recipient
+silently did not get it. Otherwise a mode change on an idle process restarts it with
+`--resume` in the new mode, as `/send` does; one running background work is switched
+in place instead.
+
+`mode` in the answer:
+
+| Field | Type | |
+|---|---|---|
+| `recipient` | `"orchestrator"` \| `"active"` \| `"inactive"` | Step 1. |
+| `policy` | `"sender"` \| `"plan"` \| `"never"` | Step 2, after `"default"` is resolved. |
+| `requested` | string | What was asked: `"inherit"` when absent. |
+| `before` | string | The recipient's mode before the handoff. |
+| `after` | string | The mode the message is delivered in. |
+| `changed` | bool | `after !== before`. |
+| `reason` | `"policy-never"` \| `"policy-plan"` \| `"inherit"` \| `"sender"` \| `"cap-sender"` \| `"cap-bypass"` \| `"busy"` | Why `after` is what it is. The two `cap-` reasons mean the request was refused. |
+| `note` | string | One sentence saying the same for a reader, e.g. *"Permission mode left as acceptEdits (the sender asked for bypassPermissions, which a message may not set)."* The same sentence is on the recipient's card. |
+
+The remote refusal on `bypassPermissions` and `dontAsk` is checked too, but this route
+is local-only, so it never fires.
 
 **A handoff that did not land is not reported as delivered.** `502` when the wake
 failed — a session id still locked by a process that was killed, a transcript another

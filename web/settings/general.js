@@ -87,6 +87,14 @@ const LIVE_OVER_ROWS = [
     ['overDrafts', 'Drafts'], ['overSchedules', 'Schedules'], ['overSettings', 'Settings'],
 ].map(([key, label]) => ({ key, type: 'radio', label, options: LIVE_OVER_OPTIONS }));
 
+// The three policies for `handoff` (bridge/handoff-mode.js), in the words the
+// request for them used.
+const HANDOFF_POLICY_OPTIONS = [
+    ['sender', 'Sender chooses permission mode'],
+    ['plan', 'Force Plan Mode'],
+    ['never', 'Never change permission mode'],
+];
+
 // The headings the groups below are filed under — in the contents list, where
 // each is a label over its groups, and in the body, where each is a heading
 // between the cards. Seventeen groups in one flat list was a column of names to
@@ -368,6 +376,38 @@ export const SETTINGS = [
             { key: 'workerAddendum', type: 'text',
                 label: 'Instructions for every worker',
                 note: 'The same, for the workers they start.' },
+        ],
+    },
+    {
+        title: 'Messages between sessions', section: 'handoff', category: 'workspace', userOnly: true,
+        note: 'What a message from one session to another (message_session) may do to the '
+            + 'recipient’s permission mode. Whatever is chosen, a sender can never set a mode more '
+            + 'permissive than its own, nor Bypass permissions. The recipient’s card says which mode '
+            + 'it ended up in, and why.',
+        rows: [
+            { key: 'default', type: 'choice',
+                label: 'When a session messages another',
+                note: 'Sender chooses: the sender may pass a mode, or inherit, which leaves it as it '
+                    + 'is — and leaving it out means inherit.',
+                options: HANDOFF_POLICY_OPTIONS },
+            { type: 'heading', label: 'By recipient',
+                note: 'Each one can follow the default above or have a rule of its own. An '
+                    + 'orchestrator follows its own rule whether it is running or not.' },
+            { key: 'orchestrator', type: 'choice',
+                label: 'Orchestrator',
+                options: [['default', 'Use default'], ...HANDOFF_POLICY_OPTIONS] },
+            { key: 'active', type: 'choice',
+                label: 'Currently active',
+                note: 'This window has a process for it — idle, starting or mid-turn. A session '
+                    + 'mid-turn keeps its mode for the message either way; it is not changed under '
+                    + 'the turn it is running.',
+                options: [['default', 'Use default'], ...HANDOFF_POLICY_OPTIONS] },
+            { key: 'inactive', type: 'choice',
+                label: 'Inactive',
+                note: 'No process, so the message resumes it, likely with nobody watching. An idle '
+                    + 'process is shut down after fifteen minutes, or sooner when more than four '
+                    + 'are open, which makes its session inactive.',
+                options: [['default', 'Use default'], ...HANDOFF_POLICY_OPTIONS] },
         ],
     },
     {

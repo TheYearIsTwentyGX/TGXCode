@@ -480,7 +480,7 @@ ok('an order saves resolved, refuses a bad entry, and is user-only');
 // because the call sites passed no cwd. A page that prints which file wins for
 // each key cannot rely on that.
 assert.deepStrictEqual([...USER_ONLY].sort(),
-    ['agentBrowser', 'autoSettle', 'codeMode', 'devbrowser', 'digest', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
+    ['agentBrowser', 'autoSettle', 'codeMode', 'devbrowser', 'digest', 'handoff', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
         'push', 'quota', 'secrets', 'standing', 'startup', 'sudo', 'toolbar', 'wispr']);
 
 clear();
@@ -636,6 +636,19 @@ assert.throws(() => prefs.save({ scope: 'user', patch: { codeMode: { newSessions
 prefs.save({ scope: 'user', patch: { codeMode: { newSessions: null } } });
 assert.deepStrictEqual(prefs.forCwd().codeMode, DEFAULTS.codeMode);
 ok('codeMode.newSessions saves, refuses a non-boolean, and clears');
+
+// The handoff policy: four keys, each a word from its own list.
+assert.deepStrictEqual(DEFAULTS.handoff,
+    { default: 'sender', orchestrator: 'never', active: 'sender', inactive: 'plan' });
+prefs.save({ scope: 'user', patch: { handoff: { default: 'plan', active: 'default' } } });
+assert.deepStrictEqual(prefs.forCwd().handoff,
+    { default: 'plan', orchestrator: 'never', active: 'default', inactive: 'plan' });
+assert.throws(() => prefs.save({ scope: 'user', patch: { handoff: { default: 'default' } } }),
+    'the default cannot defer to itself');
+assert.throws(() => prefs.save({ scope: 'user', patch: { handoff: { inactive: 'bypassPermissions' } } }));
+prefs.save({ scope: 'user', patch: { handoff: { default: null, active: null } } });
+assert.deepStrictEqual(prefs.forCwd().handoff, DEFAULTS.handoff);
+ok('handoff saves per key, refuses a word it does not know, and clears back to the shipped policy');
 
 assert.deepStrictEqual(DEFAULTS.digest, { enabled: true, awayMinutes: 20 });
 prefs.save({ scope: 'user', patch: { digest: { enabled: false, awayMinutes: 45 } } });
