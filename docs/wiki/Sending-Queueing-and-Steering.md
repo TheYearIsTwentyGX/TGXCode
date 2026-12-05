@@ -34,7 +34,8 @@ From the keyboard, <kbd>Shift</kbd>+<kbd>Tab</kbd> out of the composer reaches t
 
 Gotchas:
 - **Stop clears the queue**, and the messages come back to the composer, because they were
-  never sent.
+  never sent. Only the ones you typed: a message TGXCode wrote (an orchestrator's nudge, a
+  handoff, a wake-up) is labelled on its chip, has no Edit, and is dropped with a note.
 - **Changing the model, effort or mode** replaces the agent's process, and the queue moves
   across with it.
 - A rail row with **+N queued** has messages waiting.

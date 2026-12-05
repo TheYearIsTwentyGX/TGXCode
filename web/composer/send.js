@@ -310,9 +310,11 @@ async function branchAsNewSession(text, files, opts) {
 /** A turn that never started: give the text back, and offer the way forward. */
 export function handleSendFailure(f) {
     // Everything the process was holding, in send order — the turn it died on
-    // plus whatever was still queued behind it.
-    const text = (f.unsent && f.unsent.length)
-        ? f.unsent.join('\n\n')
+    // plus whatever was still queued behind it. Only what somebody typed: the
+    // bridge leaves its own messages out of `unsent`, and owedBack makes sure.
+    const owed = owedBack(f.unsent);
+    const text = owed.length
+        ? owed.join('\n\n')
         : (state.unsent.get(f.sessionId) || '');
     state.unsent.delete(f.sessionId);
     // The turn never started, so nothing is coming to replace the row. This arrives
@@ -347,6 +349,28 @@ export function handleSendFailure(f) {
     }
 }
 
+
+/**
+ * Is this text one the bridge wrote into a conversation, rather than one a
+ * person typed? The envelopes of bridge/envelopes.js and a wake-up's heading —
+ * anchored at the start, as the transcript's own parsers are.
+ *
+ * The bridge already keeps these out of everything it hands back (`origin` on a
+ * queue entry, Runner#_splitOwed). This is the client's half of the same rule,
+ * for the strings that come back without an origin — a Stop's `dropped`, a
+ * `send-failed`'s `unsent` — and for a bridge older than the rule: an
+ * `<orchestrator-inbox>` nudge pasted into somebody's composer reads as a
+ * message they wrote.
+ */
+const BRIDGE_TEXT = /^\s*(?:<orchestrator-inbox[\s>]|<orchestrator-message[\s>]|<session-handoff[\s>]|\(TGXCode wake-up you set at )/;
+export function isBridgeText(text) {
+    return BRIDGE_TEXT.test(String(text || ''));
+}
+
+/** Of texts handed back by the bridge, the ones owed to the composer. */
+export function owedBack(texts) {
+    return (texts || []).filter(t => t && !isBridgeText(t));
+}
 
 /**
  * Does this Enter send, or break the line?

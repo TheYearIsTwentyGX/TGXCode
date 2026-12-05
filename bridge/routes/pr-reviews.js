@@ -237,7 +237,7 @@ async function handle(req, res, url, pathname, seg, who) {
         const sessionId = randomUUID();
         if (worktree.created) worktree.prep = await worktreePrep.prepare(worktree.path, { sessionId });
         try {
-            const out = pool.create({ sessionId, cwd: worktree.path, prompt, permissionMode: mode });
+            const out = pool.create({ sessionId, cwd: worktree.path, prompt, permissionMode: mode, origin: 'pr-review' });
             flags.set(out.sessionId, {
                 title: sessionTitle(pr.number, findings),
                 ...(body.test ? { test: true } : {}),

@@ -552,7 +552,7 @@ function nudge(orchId) {
     const runner = r || pool.ensure(orchId, {
         cwd: sessionCwd(summary), permissionMode: normalizeMode(summary.permissionMode),
     });
-    runner.send(text);
+    runner.send(text, [], { origin: 'orchestrator-inbox' });
     store.noteNudged(orchId, Math.max(...unread.map(i => i.seq)));
     return true;
 }
@@ -958,7 +958,7 @@ async function place(orchId, opts, free, { o, base, title, sessionId, wantTree }
             sessionId, cwd: startIn, prompt: String(opts.prompt),
             model: opts.model || null, effort: opts.effort || null,
             permissionMode: normalizeMode(opts.permissionMode || 'auto'),
-            runtime,
+            runtime, origin: 'orchestrator-spawn',
         });
     } catch (err) {
         store.closeWorker(orchId, sessionId);
@@ -1032,7 +1032,7 @@ function sendTo(orchId, workerId, text, { task = null } = {}) {
     if (item && !String(text || '').trim()) text = item.task.prompt;
     if (!String(text || '').trim()) throw refuse(400, 'text is required');
     const r = runnerFor(w);
-    const entry = r.send(envelope(orchId, text));
+    const entry = r.send(envelope(orchId, text), [], { origin: 'orchestrator-message' });
     if (item) {
         store.settle(orchId, item.id, { status: 'resolved', outcome: 'sent-to-worker', by: 'orchestrator' });
         emit(orchId);
@@ -1109,22 +1109,39 @@ function answer(orchId, itemId, decision, extra = {}) {
  * hands it to the composer.
  */
 function stopKeeping(r, why, opts = {}) {
-    const owner = store.orchestratorOf(r.sessionId);
-    if (owner) {
+    if (store.orchestratorOf(r.sessionId)) {
         const mine = r.queue.filter(q => isOrchestratorMessage(q.text));
         if (mine.length) {
             r.queue = r.queue.filter(q => !mine.includes(q));
-            const w = store.worker(owner.id, r.sessionId);
-            file(owner.id, {
-                workerId: r.sessionId, kind: 'note',
-                text: `Not delivered to ${w && w.title ? `"${w.title}"` : 'that worker'} — ${why} `
-                    + `Send again once it is running if it still applies:\n\n`
-                    + mine.map(q => parseOrchestratorMessage(q.text).text).join('\n\n---\n\n'),
-            });
+            noteUndelivered(r.sessionId, mine.map(q => q.text), why);
         }
     }
     r.handOverQueue(why);
     return r.stop(opts);
+}
+
+/**
+ * Messages an orchestrator sent a worker that will not arrive after all: back to
+ * the orchestrator's inbox as a note, since it assumed delivery. `texts` are the
+ * queue entries' text: an `<orchestrator-message>` envelope is unwrapped, and
+ * anything else (a worker's first prompt) is quoted as it is. Shared by
+ * stopKeeping and the pool's `internal-dropped` (a Stop, a death or a retire that
+ * found one still queued). Null when there is nothing to say or nobody to say it to.
+ */
+function noteUndelivered(sessionId, texts, why) {
+    const owner = store.orchestratorOf(sessionId);
+    const said = (texts || []).filter(Boolean).map((t) => {
+        const m = parseOrchestratorMessage(t);
+        return m ? m.text : String(t);
+    });
+    if (!owner || !said.length) return null;
+    const w = store.worker(owner.id, sessionId);
+    return file(owner.id, {
+        workerId: sessionId, kind: 'note',
+        text: `Not delivered to ${w && w.title ? `"${w.title}"` : 'that worker'} — ${why} `
+            + `Send again once it is running if it still applies:\n\n`
+            + said.join('\n\n---\n\n'),
+    });
 }
 
 /**
@@ -1864,5 +1881,5 @@ module.exports = {
     fileTask, withdrawTask, list,
     report, noteAutoResume, resume, drainSpawns, moveTo, moveToCheckout, cancelMove, settleMove, usageFor, setSummary, answerDecision, onPrsChanged, checkUsage, checkWakes, rearmPause, armWake, forget, nudge, scheduleNudge, emit, defaultSettings,
     onPermissionRequest, onPermissionResolved, onTurnComplete, onStatus, stopKeeping, noteBudget,
-    noteSteer, movePending,
+    noteSteer, noteUndelivered, movePending,
 };

@@ -542,7 +542,7 @@ async function runSchedule(row, { force = false, who = LOCAL_CALLER, target = nu
     let out;
     try {
         out = pool.create({ cwd: row.cwd, prompt, model: row.model,
-            effort: row.effort, permissionMode: mode, runtime, ...(review ? { review } : {}) });
+            effort: row.effort, permissionMode: mode, runtime, origin: 'schedule', ...(review ? { review } : {}) });
     } catch (err) {
         // The marker is untouched, which is the point of doing this in this
         // order: a directory that has moved since you saved the schedule should

@@ -24,7 +24,7 @@ const UNIT = ['auth.test.js', 'code-mode.test.js', 'dom-ids.test.js', 'temp.test
     'drafts.test.js', 'later.test.js', 'wakes.test.js', 'pr-autopilot.test.js',
     'snippets.test.js', 'snippet-trigger.test.js', 'caret.test.js', 'diff-comments.test.js', 'composer-find.test.js', 'composer-markup.test.js', 'templates.test.js',
     'notifications.test.js', 'attempts.test.js', 'attempts-route.test.js',
-    'schedule.test.js', 'usage.test.js', 'harvester.test.js', 'runner.test.js', 'steer.test.js', 'codex-steer.test.js', 'steer-route.test.js', 'ask-hold.test.js', 'push.test.js',
+    'schedule.test.js', 'usage.test.js', 'harvester.test.js', 'runner.test.js', 'steer.test.js', 'queue-origin.test.js', 'codex-steer.test.js', 'steer-route.test.js', 'ask-hold.test.js', 'push.test.js',
     'codex-rpc.test.js', 'codex-transcript.test.js', 'codex-gaps.test.js', 'codex-envelopes.test.js', 'codex-orchestrator.test.js', 'codex-review.test.js', 'codex-quota.test.js', 'codex-features.test.js',
     'restart-process.test.js', 'move-session.test.js',
     'host.test.js',

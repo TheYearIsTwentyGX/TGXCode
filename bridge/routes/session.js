@@ -814,7 +814,7 @@ async function handle(req, res, url, pathname, seg, who) {
                 title: body.title ? String(body.title).trim() : null,
                 mode: decision.after,
                 modeNote: note,
-            }));
+            }), [], { origin: 'handoff' });
             // A handoff that never landed must not be reported as delivered. The
             // sender is about to finish its turn and tell the user it passed the
             // work on; there is nobody to hand the message back to. So when the
