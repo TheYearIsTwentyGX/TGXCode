@@ -55,6 +55,33 @@ export function hostOf(url) {
     try { return new URL(url).host; } catch { return String(url || ''); }
 }
 
+/**
+ * Whether a URL is Google refusing to sign someone in because the browser is
+ * embedded: "This browser or app may not be secure" (`/signin/rejected`, under
+ * `/v3/` or not), or an OAuth error whose `authError` is `disallowed_useragent`,
+ * which Google sends base64-encoded. The paths are what Google shows today, not
+ * a documented contract, so this matches on them loosely and on nothing else.
+ *
+ * The preview cannot get past either: its user agent already says Chrome, and
+ * Google identifies it by other means, and by device-bound session cookies on top.
+ * What it can do is say so, and point at the site's own email sign-in (the hint in
+ * web/preview.js). app/preview-grants.js has the same function for pop-ups, which
+ * the page cannot see; test/preview-pages.test.js holds the two to one table.
+ */
+export function embeddedSignInRefusal(url) {
+    let u;
+    try { u = new URL(String(url)); } catch { return false; }
+    if (u.protocol !== 'https:' || u.hostname !== 'accounts.google.com') return false;
+    if (/(^|\/)signin\/rejected(\/|$)/.test(u.pathname)) return true;
+    if (!/^\/(v\d+\/)?signin\/oauth\/error(\/|$)/.test(u.pathname)) return false;
+    const err = u.searchParams.get('authError') || '';
+    if (err.includes('disallowed_useragent')) return true;
+    try {
+        const b64 = err.replace(/-/g, '+').replace(/_/g, '/');
+        return atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)).includes('disallowed_useragent');
+    } catch { return false; }
+}
+
 /** A URL as the bar shows it while nobody is editing it. See the header. */
 export function displayAddress(url) {
     let u;

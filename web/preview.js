@@ -42,7 +42,7 @@
 // and why a page an agent is on outlives its keep-alive.
 
 import { PICKER_SOURCE } from './preview-picker.js';
-import { displayAddress, originOf, pageRows, parseAddress, pinnedPage } from './preview-pages.js';
+import { displayAddress, embeddedSignInRefusal, originOf, pageRows, parseAddress, pinnedPage } from './preview-pages.js';
 
 // The webview path needs the tag *and* the shell's clipboard doors: an old shell
 // with neither gets the iframe rather than buttons that throw.
@@ -61,6 +61,10 @@ export const canPreviewUrls = HAS_WEBVIEW
     && typeof window.claudeShell?.allowPreviewOrigin === 'function';
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+// "Don't show again" on the sign-in hint. Per window, like the rail's folds.
+const HINT_OFF_KEY = 'tgx.preview.signInHint';
+const hintOff = () => { try { return localStorage.getItem(HINT_OFF_KEY) === 'off'; } catch { return false; } };
 
 const VIEWPORTS = {
     fit: null,
@@ -121,6 +125,9 @@ export class PreviewPane {
             frames: q('[data-pv="frames"]'),
             badge: q('[data-pv="badge"]'),
             empty: q('[data-pv="empty"]'),
+            hint: q('[data-pv="hint"]'),
+            hintNever: q('[data-pv="hint-never"]'),
+            hintClose: q('[data-pv="hint-close"]'),
         };
         this.entries = new Map();   // port or origin -> entry
         this.active = null;         // the entry on screen, or null
@@ -163,6 +170,15 @@ export class PreviewPane {
         e.output.onclick = () => this.active && o.onOutput && o.onOutput(this.active);
         e.devbrowser.onclick = () => this.active && o.onDevBrowser && o.onDevBrowser(this.active);
         e.max.onclick = () => this.setMaximized(!this.maximized);
+        e.hintClose.onclick = () => this.dismissSignInHint();
+        e.hintNever.onclick = () => {
+            try { localStorage.setItem(HINT_OFF_KEY, 'off'); } catch { /* storage refused */ }
+            this.dismissSignInHint();
+        };
+        // A sign-in pop-up Google refused. The shell closes it and says which
+        // page opened it; an older shell never says, and the hint shows only for
+        // a refusal the page navigated to itself.
+        window.claudeShell?.onSignInRefused?.((m) => this.signInRefused(m.webContentsId));
 
         // Esc cancels a pick from the toolbar too, not only from inside the
         // guest, and goes no further — the app's own Esc ladder would otherwise
@@ -332,7 +348,7 @@ export class PreviewPane {
     create({ key, port = null, base = null, url }) {
         const entry = {
             key, port, base, title: null, runId: null, url, timer: null, node: null, ready: false,
-            sessionId: null, pageTitle: null, wcId: null, parked: false,
+            sessionId: null, pageTitle: null, wcId: null, parked: false, signInHint: false,
         };
         if (HAS_WEBVIEW) {
             const v = document.createElement('webview');
@@ -486,6 +502,9 @@ export class PreviewPane {
     onNavigate(entry) {
         if (HAS_WEBVIEW && entry.ready) {
             try { entry.url = entry.node.getURL() || entry.url; } catch { /* guest going away */ }
+            // Stays up as the user goes back to the site to sign in another way;
+            // Dismiss, or closing the page, takes it down.
+            if (embeddedSignInRefusal(entry.url)) entry.signInHint = true;
         }
         // A navigation throws the injected picker away with the old document.
         if (entry === this.active) {
@@ -517,6 +536,33 @@ export class PreviewPane {
         e.devbrowser.hidden = !(a && a.port && this.o.onDevBrowser && this.o.showDevBrowser && this.o.showDevBrowser());
         e.empty.hidden = Boolean(a);
         this.paintAddress();
+        this.paintHint();
+    }
+
+    // ── the sign-in hint ──────────────────────────────────────────────────
+    //
+    // Google will not sign anyone in inside the preview, whatever its user agent
+    // says (embeddedSignInRefusal in web/preview-pages.js). Most sites have an
+    // email sign-in that does not go through Google, and that works here. An
+    // emailed *link*, clicked in the mail app, signs in the system browser
+    // instead; pasted into the address bar, it signs in the preview.
+
+    paintHint() {
+        const a = this.active;
+        this.el.hint.hidden = !(a && a.signInHint && !hintOff());
+    }
+
+    /** The shell closed a pop-up Google refused; `wcId` is the guest that opened it. */
+    signInRefused(wcId) {
+        for (const entry of this.entries.values()) {
+            if (entry.wcId != null && entry.wcId === wcId) entry.signInHint = true;
+        }
+        this.paintHint();
+    }
+
+    dismissSignInHint() {
+        if (this.active) this.active.signInHint = false;
+        this.paintHint();
     }
 
     paintAddress() {

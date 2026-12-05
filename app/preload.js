@@ -14,7 +14,8 @@
 // inside the guest after the click that would have granted clipboard access
 // has already been swallowed. Neither returns anything but a status. A third
 // tells the main process a site from a chat link may be loaded in a guest,
-// which it otherwise refuses for anything but loopback.
+// which it otherwise refuses for anything but loopback. And one message comes
+// the other way: a sign-in pop-up that Google refused, for the page's hint.
 //
 // The titlebar (app/titlebar.js) adds the rest: the top bar is the window's
 // titlebar, so the page tells the shell the colours and height for the native
@@ -50,6 +51,11 @@ contextBridge.exposeInMainWorld('claudeShell', {
     capturePreview: (webContentsId) => ipcRenderer.invoke('preview-capture', webContentsId),
     copyText: (text) => ipcRenderer.invoke('preview-copy-text', String(text)),
     allowPreviewOrigin: (origin) => ipcRenderer.invoke('preview-allow-origin', String(origin)),
+    // A preview pop-up reached Google's "this browser may not be secure" and was
+    // closed; the page shows its sign-in hint on the guest that opened it.
+    onSignInRefused: (fn) => {
+        ipcRenderer.on('preview-signin-refused', (_e, m) => fn({ webContentsId: Number(m && m.webContentsId) }));
+    },
     titlebar: {
         style: TITLEBAR,
         platform: process.platform,

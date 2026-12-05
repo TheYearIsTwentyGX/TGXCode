@@ -27,7 +27,7 @@ const http = require('http');
 const { spawn, execFile } = require('child_process');
 const titlebar = require('./titlebar');
 const { PreviewCdp } = require('./preview-cdp');
-const { PreviewGrants, originOf, popupBounds, previewUserAgent } = require('./preview-grants');
+const { PreviewGrants, originOf, popupBounds, previewUserAgent, embeddedSignInRefusal } = require('./preview-grants');
 const { Updater } = require('./updater');
 const { Readable } = require('stream');
 
@@ -831,6 +831,17 @@ function openPreviewPopup(guest, win) {
         const main = typeof event.isMainFrame === 'boolean' ? event.isMainFrame : isMainFrame;
         if (main && !webOrBlank(url)) event.preventDefault();
     });
+    // Google refusing to sign in an embedded browser is a dead end in a window
+    // the page cannot see. Close it, and have the preview say why and what to do
+    // instead (web/preview.js, the sign-in hint). The guest's id is all that goes.
+    // Google's sign-in is a single-page app, so it may get there in-page too.
+    const refused = (url) => {
+        if (!embeddedSignInRefusal(url)) return;
+        sendToShell('preview-signin-refused', { webContentsId: guest.id });
+        if (!win.isDestroyed()) win.close();
+    };
+    wc.on('did-navigate', (_event, url) => refused(url));
+    wc.on('did-navigate-in-page', (_event, url, isMainFrame) => { if (isMainFrame) refused(url); });
     // window.close() from the page closes it on its own; this is for the page
     // that opened it going away first.
     const closeWithGuest = () => { if (!win.isDestroyed()) win.destroy(); };

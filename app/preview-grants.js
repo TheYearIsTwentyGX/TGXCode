@@ -330,6 +330,11 @@ function popupBounds(features) {
  * from outside. Here the shell has no preload in the page and no way to read
  * what is typed, so the preview reports what it is underneath, Chromium. Only the
  * preview's partition gets this; the shell's own pages keep the real string.
+ *
+ * It is not enough for Google, which still tells the preview apart by other means
+ * (client hints, the engine's age), and we chose not to disguise it further. Where
+ * Google refuses, the preview says so and suggests the site's email sign-in
+ * instead: embeddedSignInRefusal below.
  */
 function previewUserAgent(ua, appName = '') {
     let out = String(ua).replace(/ Electron\/\S+/gi, '');
@@ -340,7 +345,28 @@ function previewUserAgent(ua, appName = '') {
     return out;
 }
 
+/**
+ * Whether a URL is Google refusing an embedded browser's sign-in. The same
+ * function as embeddedSignInRefusal in web/preview-pages.js, which says what it
+ * matches and why; that one sees the preview's own pages, and this one sees its
+ * pop-ups, which the page cannot. test/preview-pages.test.js holds both to one
+ * table of URLs.
+ */
+function embeddedSignInRefusal(url) {
+    const u = parse(url);
+    if (!u || u.protocol !== 'https:' || u.hostname !== 'accounts.google.com') return false;
+    if (/(^|\/)signin\/rejected(\/|$)/.test(u.pathname)) return true;
+    if (!/^\/(v\d+\/)?signin\/oauth\/error(\/|$)/.test(u.pathname)) return false;
+    const err = u.searchParams.get('authError') || '';
+    if (err.includes('disallowed_useragent')) return true;
+    try {
+        const b64 = err.replace(/-/g, '+').replace(/_/g, '/');
+        return atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)).includes('disallowed_useragent');
+    } catch { return false; }
+}
+
 module.exports = {
+    embeddedSignInRefusal,
     PreviewGrants, TEXT, originOf, hostOf, cleanOrigin, isLoopbackUrl, popupBounds, previewUserAgent,
     MAX_SESSION, MAX_ALWAYS, DENY_MS, RENOTIFY_MS, POPUP_DEFAULT,
 };
