@@ -323,7 +323,7 @@ prefs.cache.clear();
 got = prefs.forCwd();
 assert.deepStrictEqual(got.preview,
     { keepAliveMinutes: 10, overLive: true, links: false, listMode: 'block', list: [],
-        agentControl: false, agentOrigins: [] });
+        agentControl: false, agentOrigins: [], remoteProxy: true });
 assert.deepStrictEqual(got.devbrowser, { show: true, openIn: 'devbrowser', whenClosed: 'launch' });
 clear();
 write(userFile, { version: VERSION,
@@ -369,6 +369,23 @@ const removed = prefs.save({ scope: 'user', patch: { preview: { agentOrigins: nu
 assert.deepStrictEqual(removed.prefs.preview.agentOrigins, [], 'cleared back to none');
 clear();
 ok('preview.agentControl is off by default, and agentOrigins holds only http(s) origins, at most 100');
+
+// Phone access to dev servers (bridge/preview-proxy.js): on by default, a
+// boolean only, and user-only — a checked-in file turning it on would be a
+// repository opening this machine's ports to the internet.
+clear();
+write(userFile, { version: VERSION, preview: { remoteProxy: 'no' } });
+prefs.cache.clear();
+assert.strictEqual(prefs.forCwd().preview.remoteProxy, true, 'a string is not a no');
+const proxyOff = prefs.save({ scope: 'user', patch: { preview: { remoteProxy: false } } });
+assert.strictEqual(proxyOff.prefs.preview.remoteProxy, false);
+write(projFile, { preview: { remoteProxy: true } });
+prefs.cache.clear();
+assert.strictEqual(prefs.forCwd(project).preview.remoteProxy, false, 'a project turned phone access back on');
+assert.throws(() => prefs.save({ scope: 'project', dir: project, patch: { preview: { remoteProxy: true } } }),
+    (e) => e.code === 'readonly');
+clear();
+ok('preview.remoteProxy is on by default, boolean, and only the user file sets it');
 
 // The stall threshold: whole minutes, 0 for off, and read per workspace — a
 // project with slow silent builds is exactly the one that wants a longer one.

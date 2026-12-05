@@ -113,6 +113,17 @@ const HOME = os.homedir();
     check('building a shell', (await call('POST', '/api/shell-build/release', { headers: PHONE, body: {} })).status, 403);
     check('devservers stop', (await call('POST', '/api/devservers/stop', { headers: PHONE, body: { port: 1 } })).status, 403);
     check('devbrowser status', (await call('GET', '/api/devbrowser/status', { headers: PHONE })).status, 403);
+    // The browser preview is local, with one exact exception: the phone's ticket
+    // for a dev server (bridge/preview-proxy.js). Port 1 is never a dev server, so
+    // the route answers it — 404, or 503 where no domain is set — rather than the
+    // refusal. Its neighbours, and its own GET, stay refused.
+    const ticket = await call('POST', '/api/preview/proxy/ticket', { headers: PHONE, body: { port: 1024 } });
+    check('a phone may ask for a preview ticket', ticket.status !== 403 || !(ticket.body && ticket.body.remote), true);
+    check('preview proxy status', (await call('GET', '/api/preview/proxy', { headers: PHONE })).status, 403);
+    check('a GET of the ticket route', (await call('GET', '/api/preview/proxy/ticket', { headers: PHONE })).status, 403);
+    check('preview ticket by another name', (await call('POST', '/api/preview/proxy/ticket/x', { headers: PHONE, body: {} })).status, 403);
+    check('preview agent', (await call('GET', '/api/preview/agent', { headers: PHONE })).status, 403);
+    check('preview open', (await call('POST', '/api/preview/open', { headers: PHONE, body: { url: 'http://localhost:1' } })).status, 403);
     check('reveal', (await call('POST', '/api/sessions/abc/reveal', { headers: PHONE, body: {} })).status, 403);
     // `tgx open`: it raises a desktop window, which a phone is not in front of.
     check('opening a session in the desktop window',

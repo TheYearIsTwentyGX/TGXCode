@@ -83,6 +83,7 @@ const { send, NEXT } = require('./http');
 const { laterPayload } = require('./routes/later');
 const { resolveAttachments } = require('./routes/files');
 const viewers = require('./viewers');
+const previewProxy = require('./preview-proxy');
 
 const WEB_DIR = path.join(__dirname, '..', 'web');
 // The CSRF header every non-GET /api/ call must carry. The old name is still
@@ -303,6 +304,21 @@ standing.on('changed', (p) => { broadcast('standing-changed', p); tickBoard(); }
 // ---------------------------------------------------------------------------
 
 const server = http.createServer(async (req, res) => {
+    // `https://5173.tgxcode.com/…` — a dev server opened on the phone. First,
+    // ahead of every check below, because none of them applies: this traffic is
+    // not for the bridge, carries no bridge token (it is refused if it does), and
+    // never reaches the API, the static files or /pair. It has its own gate —
+    // the pref, a per-port cookie, the port allowlist — in bridge/preview-proxy.js,
+    // and that is the whole of what a remote caller gets on these hosts.
+    const proxied = previewProxy.match(req);
+    if (proxied) {
+        try { return await previewProxy.handle(req, res, proxied); } catch (err) {
+            console.error(`[tgxcode] preview proxy ${req.method} ${proxied.host} failed: ${err.message}`);
+            if (!res.headersSent) return send(res, 502, { error: 'preview proxy failed' });
+            return res.destroy();
+        }
+    }
+
     const url = new URL(req.url, 'http://127.0.0.1');
     const pathname = decodeURIComponent(url.pathname);
 
@@ -549,6 +565,17 @@ function remoteRefusal(pathname, method) {
     }
     // The endpoint registered here drives a page on this desktop, and the page
     // asked for opens in a window somebody is sitting at. See bridge/preview-agent.js.
+    //
+    // **One exception: the phone's ticket for a dev server**, POST
+    // /api/preview/proxy/ticket. It drives nothing on this desktop — it mints a
+    // one-use, one-minute ticket for one port that is already a detected dev
+    // server or a running `web` command, and that ticket opens only that port's
+    // subdomain (bridge/preview-proxy.js). The traffic on those subdomains never
+    // comes through here at all: it is routed by Host before the API is reached,
+    // under its own gate. Everything else under /api/preview/ — the agent
+    // endpoint, open_in_preview, and the proxy's status, which lists ports for
+    // Settings — stays local. docs/api.md and docs/remote.md say the same.
+    if (pathname === '/api/preview/proxy/ticket' && method === 'POST') return null;
     if (pathname.startsWith('/api/preview/')) {
         return 'the browser preview is only reachable from the machine it runs on';
     }
@@ -934,6 +961,19 @@ const ROUTE_DEPS = {
     phoneInstalls, briefFor, sudoAsks, secretAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
+previewProxy.init({ prefs, runs, index });
+
+// WebSocket upgrades. Only the preview proxy takes them — a dev server's HMR
+// socket. Anything else is closed, which is what Node did before there was a
+// listener: the bridge's own streams are SSE.
+server.on('upgrade', (req, socket, head) => {
+    const proxied = previewProxy.match(req);
+    if (!proxied) { socket.destroy(); return; }
+    previewProxy.upgrade(req, socket, head, proxied).catch((err) => {
+        console.error(`[tgxcode] preview proxy upgrade ${proxied.host} failed: ${err.message}`);
+        socket.destroy();
+    });
+});
 
 async function api(req, res, url, pathname, who) {
     const seg = pathname.split('/').filter(Boolean); // ['api', ...]

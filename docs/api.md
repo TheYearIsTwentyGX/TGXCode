@@ -270,7 +270,7 @@ everything under `/api/secrets` except `GET /api/secrets`, `POST /api/secrets/as
 **saving or starting a draft**, and on **saving a snippet**; all
 of `/api/terminals/*`; all of `/api/runs/*`; `POST /api/commands/run`; all of
 `/api/commands-config*`;
-`/api/shutdown`; `/api/restart` (both methods); `/api/shell-build*` (both methods); `POST /api/claude-version/update`; `/api/devservers/stop`; `/api/devbrowser/*`; `/api/preview/*`;
+`/api/shutdown`; `/api/restart` (both methods); `/api/shell-build*` (both methods); `POST /api/claude-version/update`; `/api/devservers/stop`; `/api/devbrowser/*`; `/api/preview/*` **except `POST /api/preview/proxy/ticket`** (§*Dev servers on the phone*);
 `POST /api/sessions/:id/reveal`; `POST /api/sessions/:id/open-file`;
 `POST /api/sessions/:id/checkpoints/:cid/restore` (the list and the preview stay open);
 `POST /api/sessions/:id/handoff`; `POST /api/fs/mkdir`; `POST /api/github/publish`; `POST /api/github/clone`;
@@ -2530,7 +2530,7 @@ User file only. In a file a bad entry is dropped alone with one `problems` line;
 `PUT` it refuses the whole call, as every value does. The array is one key, so a
 `PUT` naming it replaces the list whole — send all of it, and `null` to empty it.
 
-`preview` is the desktop page's in-window browser preview, and is seven keys:
+`preview` is the desktop page's in-window browser preview, and is eight keys:
 
 | Key | Type | |
 |---|---|---|
@@ -2541,6 +2541,7 @@ User file only. In a file a bad entry is dropped alone with one `problems` line;
 | `list` | **array of strings**, default `[]`, at most 200, each 1–200 characters with no line break | domain and URL patterns. `example.com` matches that host and its subdomains, `*.example.com` subdomains only, and an entry containing `/` is a URL prefix with an optional scheme. `#` entries are comments. Entries are trimmed and repeats dropped silently; in a file a bad entry is dropped alone with one `problems` line, in a `PUT` it refuses the whole call. The array is one key: a `PUT` replaces it whole, and `null` empties it. Matching is the client's (`web/link-policy.js`); the bridge only checks shape. |
 | `agentControl` | **bool**, default `false` | whether agents may drive the preview with Playwright (§*An agent driving the preview*). **Applied by the bridge when it spawns `claude`**, like `agentBrowser`: on, each session started from then on gets the `preview` MCP server and the `open_in_preview` tool, both auto-approved. A session already running keeps what it was started with. The desktop window also reads it, to start or stop the shell's endpoint. |
 | `agentOrigins` | **array of strings**, default `[]`, at most 100, each an http(s) **origin exactly** (`"https://example.com"` — no path, no trailing slash) | the sites the user answered *Always allow* for when an agent asked to open one in the preview. Loopback never needs to be here. In a file a bad entry is dropped alone with one `problems` line (a trailing `/` is forgiven there); in a `PUT` it refuses the whole call. One key: a `PUT` replaces it whole, and `null` empties it. Written by the desktop window when the user answers *Always allow*; removing an entry is how an Always is taken back. |
+| `remoteProxy` | **bool**, default `true` | whether a paired phone may open this machine's dev servers at `https://<port>.<domain>` (§*Dev servers on the phone*). `false` answers `403` on every such host, to pages, sockets and `/__tgx/enter` alike, and `403 {error, off: true}` to `POST /api/preview/proxy/ticket`. Read on every request, so it takes effect at once. **Turning it off does not revoke a cookie a WebView already holds**: back on, that cookie works again until it expires. Rotating the bridge token is what revokes them. User-only, with the rest of `preview`. |
 
 `devbrowser` is whether DevBrowser is part of the app, and where a "show me this
 port" click goes. Three keys:
@@ -9502,6 +9503,146 @@ Listed by the `tgxcode` server only for a session started with
 `POST /api/preview/open` with the session's id and reads back the outcome: `opened`
 as a plain result, `waiting` as a plain result too (it is not an error, and the text
 says not to retry), anything else as an error result with the bridge's sentence.
+
+## Dev servers on the phone
+
+A dev server running on this machine (Vite on 5173, say) can be opened on the phone,
+in a WebView, as `https://5173.tgxcode.com/`. That host goes through the same
+Cloudflare tunnel as the API, to the same bridge, which routes it **by `Host`** to
+`http://127.0.0.1:5173` (or `[::1]:5173` for a server bound there only). Nothing else
+is involved: the desktop window need not be open. `bridge/preview-proxy.js` is the
+whole of it.
+
+**Which hostnames.** Exactly `<port>.<suffix>`: one label of digits, 1024–65535, no
+leading zero, above a configured suffix — never deeper (`a.5173.tgxcode.com` is not
+one, and Cloudflare's free certificate would not cover it). The suffixes are
+`TGXCODE_PREVIEW_PROXY_SUFFIX` (comma-separated; empty turns the proxy off), or when
+that is unset, the hostnames in `TGXCODE_ORIGINS` — `tgxcode.com` on the user's
+machine. Any other `Host` is the bridge's, exactly as before. **On a proxy host
+nothing of the bridge's is served**: `/api/…`, `/pair` and the page are all the dev
+server's paths there, behind the gate below. Only `/__tgx/` is reserved.
+
+**Which ports.** A port is reachable while either
+
+- the board shows it as a session's dev server **and it answered as HTTP**: an entry
+  in some session's `devservers` on `GET /api/overview` with `http: true`; or
+- a project command declaring `web: true` is running on it (§*Project commands*).
+
+A port a session holds that did not answer as HTTP (a database, a debugger) is not
+reachable, and neither is any other listening port. These are refused even if they
+appear on that list: the bridge's own port, `45888`, `45899`–`45918` (development
+bridges), the ports in the bridge's port denylist (DevBrowser's `45777`, `5432`,
+`6379`, …), the desktop preview's CDP endpoint (§*An agent driving the preview*),
+and any port held by a bridge, a `claude` process or a session's preview relay. The
+answer is cached for 3 seconds. **It is eventually consistent with the board**: a
+session that falls off the board (or a dev server that stops) closes within a few
+seconds, cookie or not, and a port that was never on it is opened by asking for a
+ticket with that `sessionId` (below), which looks first.
+
+### `POST /api/preview/proxy/ticket`
+
+Normal token auth, and **the one route under `/api/preview/` a remote caller may
+use**. Body `{port: integer, sessionId?: string}`. `sessionId` is the session whose
+chip was tapped; when the port is not reachable yet, the bridge looks at that
+session's dev servers first, so a just-restarted bridge does not refuse a port the
+phone can see.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{port: number, ticket: string, url: string, expiresAt: number (epoch ms)}` | `url` is `https://<port>.<first suffix>/__tgx/enter?t=<ticket>`; open it in the WebView |
+| 400 | `{error}` | `port` is not an integer in 1024–65535, or the body is not JSON |
+| 403 | `{error, off: true}` | `preview.remoteProxy` is off |
+| 404 | `{error}` | the port is not reachable (above) |
+| 503 | `{error}` | no suffix is configured on this machine |
+
+A ticket is 256 random bits, **good once, for one minute, on its own port's host
+only**. Using it on another port's host spends it. At most 64 are outstanding;
+issuing more drops the oldest.
+
+**Why this one route is let through for a remote caller**, when every other
+`/api/preview/*` route is refused: those drive a page on this desktop, in a window
+somebody is sitting at. This one drives nothing. It mints a short-lived credential
+for one port that is already a detected dev server or a running web command, and
+that credential opens only that port's subdomain. The subdomains themselves never
+pass through the remote refusals at all: they are routed by `Host` before the API is
+reached, and have their own gate. `GET /api/preview/proxy`, which lists the ports
+for Settings, stays local.
+
+### `GET https://<port>.<suffix>/__tgx/enter?t=<ticket>`
+
+Spends the ticket, and answers `302 Location: /` with
+
+```
+Set-Cookie: __Host-tgx_proxy=v1.<port>.<expiry>.<mac>; Path=/; Max-Age=43200; HttpOnly; Secure; SameSite=Lax
+```
+
+**Host-only** (no `Domain`) and `__Host-`-prefixed, so a page on a sibling
+subdomain cannot plant one. It is signed for that exact host and port, with a key
+derived from the bridge token, and lasts 12 hours. **Rotating the bridge token
+revokes every one**; nothing else does (turning `preview.remoteProxy` off blocks them
+while it is off). It needs HTTPS: it is `Secure`, so over plain HTTP the WebView
+drops it. A spent, expired or wrong-port ticket gets `401` and a short HTML page.
+
+### Every other request on a proxy host
+
+Checked in this order; each refusal is a small HTML page:
+
+| Status | When |
+|---|---|
+| 403 | `preview.remoteProxy` is off |
+| 404 | the path is under `/__tgx/` (other than `enter`) |
+| 400 | **the request carries the bridge token anywhere** — `Authorization: Bearer`, `?token=`, or a `tgx_token`/`cs_token` cookie. Refused, never stripped and forwarded: nothing legitimate sends it here |
+| 401 | no valid `__Host-tgx_proxy` cookie for this host and port. **The phone's answer to a 401 is a new ticket** (the cookie expired, or the token was rotated) |
+| 404 | the port is not reachable |
+| 502 | the dev server did not answer |
+
+Otherwise the request is streamed to the dev server, and its answer back:
+
+- **To the dev server:** `Host: localhost:<port>`; `Origin` (when sent) becomes
+  `http://localhost:<port>`, and a `Referer` on the public origin likewise. Dropped:
+  `x-forwarded-*`, `forwarded`, `x-real-ip`, `true-client-ip`, `cf-*`, `cdn-loop`,
+  hop-by-hop headers, `__Host-tgx_proxy` and the bridge's cookies (the rest of
+  `Cookie` is kept). The body and every other header pass through.
+- **To the phone:** `Cache-Control: private, no-store`, `CDN-Cache-Control:
+  no-store` and `Cloudflare-CDN-Cache-Control: no-store` on **every** response,
+  replacing the dev server's (Cloudflare caches by file extension and ignores cookies
+  in its key, so a cacheable authenticated `/src/main.js` would be served to anyone).
+  `Surrogate-Control` and `Expires` are dropped. A `Location` pointing at
+  `localhost`, `127.0.0.1`, `0.0.0.0` or `[::1]` **on the same port** becomes
+  `https://<port>.<suffix>/…` (`wss://` for `ws://`); any other is left alone. Each
+  `Set-Cookie` loses its `Domain` attribute, so it is host-only on the subdomain, and
+  one naming `__Host-tgx_proxy`, `tgx_token` or `cs_token` is dropped.
+- **Bodies are never rewritten.** A page that hard-codes `http://localhost:5173` in
+  its HTML or scripts fails for that resource on the phone. The common case is HMR:
+  Vite's client may aim its socket at the port rather than the page's origin, and then
+  live reload does not connect. The page still works; reload it by hand.
+
+**WebSockets** (`Upgrade: websocket`) are proxied on the same terms: the same checks,
+the same request rewriting, the `101` relayed with `Cache-Control: no-store` added,
+then the bytes piped both ways. A refused upgrade gets the status above and the
+socket is closed. An upgrade on any non-proxy host is closed, as it always was.
+
+**For the phone client:**
+
+- Never put the bridge token into the WebView — no cookie, no header, no query.
+  The ticket URL is the only thing it is given, and the proxy refuses the token if
+  it arrives anyway.
+- The WebView's cookie store keeps `__Host-tgx_proxy`; on a `401` page, fetch a new
+  ticket and load its `url`.
+- `5173.tgxcode.com` and `tgxcode.com` are the same *site*, so `SameSite=Lax` does not
+  separate them. What keeps a dev server's page from using a bridge cookie a phone
+  *browser* may hold for the apex is the bridge's own checks: that cookie is host-only,
+  a cross-origin `Origin` is refused, and every write needs `X-TGXCode-Client`. A
+  shadowing `tgx_token` a page plants on the apex does not log the browser out: every
+  value of the cookie is tried.
+
+### `GET /api/preview/proxy`
+
+Local only. `200 {enabled: bool, suffix: string or null, suffixes: string[], ports:
+[{port: number, url: string, source: "session" | "command", sessionId: string or
+null, title: string or null, label: string or null}]}` — what Settings → Browser
+preview shows as *Phone access*. `ports` is the reachable list (empty when no suffix
+is configured); `url` has no path.
 
 ## Publishing to GitHub
 

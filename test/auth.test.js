@@ -153,4 +153,20 @@ assert.ok(forget.some(c => c.startsWith('tgx_token=;')) && forget.some(c => c.st
     'unpairing expires the old cookie name as well as the new');
 ok('pairCookie sets HttpOnly/Lax, and Secure only over HTTPS');
 
+// Host-only: no Domain attribute, on any of them. With one, the cookie would go
+// to every subdomain of the bridge's hostname — `5173.tgxcode.com` included,
+// which is a dev server's page (bridge/preview-proxy.js).
+for (const c of [setCookie, auth.pairCookie(token, { secure: false }), ...forget]) {
+    assert.ok(!/;\s*domain=/i.test(c), `a bridge cookie names a Domain: ${c}`);
+}
+ok('the bridge cookie is host-only, so it never reaches a preview subdomain');
+
+// A page on a sibling subdomain can plant `tgx_token` on the parent domain with
+// a longer Path, which the browser then sends first. Every value counts, so the
+// planted one cannot log the device out.
+assert.deepStrictEqual(creds({ cookie: `tgx_token=planted; tgx_token=${token}` }), ['planted', token]);
+assert.strictEqual(auth.authenticate(req('127.0.0.1', { cookie: `tgx_token=planted; tgx_token=${token}` }), u()), true);
+assert.deepStrictEqual(auth.cookieValues(req('127.0.0.1', { cookie: 'a=1; b=2; a=3' }), 'a'), ['1', '3']);
+ok('a shadowing cookie does not hide the real one');
+
 console.log(`\n${pass} groups passed`);

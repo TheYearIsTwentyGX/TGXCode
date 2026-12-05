@@ -490,7 +490,19 @@ export const SETTINGS = [
                 empty: 'None yet. When an agent asks to open a site, “Always allow” puts it here.',
                 note: 'Sites you answered “Always allow” for. Remove one and an agent has to ask '
                     + 'again. Local pages are always allowed and are not listed.' },
+            { key: 'remoteProxy', type: 'bool',
+                label: 'Let the phone open dev servers',
+                note: 'Your paired phone can open the pages your sessions’ dev servers serve, over '
+                    + 'the internet, at an address like https://5173.tgxcode.com. Only ports a session '
+                    + 'is running a web server on, or a project command marked as a web app, are '
+                    + 'reachable, and only from the app on a phone you paired; nothing else on this '
+                    + 'computer is. Whatever those pages can do — read their data, change it — the '
+                    + 'phone can do too. Off refuses every such address at once. Turning it off does '
+                    + 'not sign a phone out of a page it already opened: to take that back, rotate the '
+                    + 'access token — delete ~/.local/share/tgxcode/token, restart the bridge, and '
+                    + 'pair the phone again.' },
         ],
+        status: () => html`<${PhoneAccessStatus} />`,
     },
     {
         title: 'Session status line', section: 'standing', category: 'workspace', userOnly: true,
@@ -899,6 +911,37 @@ function KeepAwakeStatus() {
     else if (ka.holding && ka.lingerUntil) text = 'Keeping the PC awake for a couple of minutes after the last turn.';
     else if (ka.holding) text = `Keeping the PC awake — ${ka.reason || 'an agent is working'}.`;
     return text ? html`<p class="settings-group-note">${text}</p>` : null;
+}
+
+/**
+ * Which dev servers the phone can reach right now, under the switch. Read from
+ * GET /api/preview/proxy (bridge/preview-proxy.js), on mount and every ten
+ * seconds while Settings is open, because the list is ports coming and going.
+ */
+function PhoneAccessStatus() {
+    const [st, setSt] = useState(null);
+    useEffect(() => {
+        let live = true;
+        const load = () => get('/api/preview/proxy')
+            .then(r => { if (live) setSt(r); })
+            .catch(() => {});
+        load();
+        const t = setInterval(load, 10_000);
+        return () => { live = false; clearInterval(t); };
+    }, [state.settings.data && state.settings.data.preview && state.settings.data.preview.remoteProxy]);
+    if (!st) return null;
+    let text;
+    if (!st.suffix) {
+        text = 'Phone access: no public hostname is set up on this computer, so nothing is reachable. '
+            + 'docs/remote.md, “Dev servers on the phone”, has the steps.';
+    } else if (!st.enabled) {
+        text = 'Phone access: off.';
+    } else if (!st.ports.length) {
+        text = 'Phone access: no dev server is running, so nothing is reachable.';
+    } else {
+        text = `Phone access: ${st.ports.map(p => p.port).join(', ')} — at https://<port>.${st.suffix}.`;
+    }
+    return html`<p class="settings-group-note">${text}</p>`;
 }
 
 /**

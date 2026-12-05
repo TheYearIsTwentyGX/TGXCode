@@ -268,6 +268,27 @@ const ALLOWED_ROOTS = (process.env.TGXCODE_ROOTS || HOME)
 const EXTRA_ORIGINS = (process.env.TGXCODE_ORIGINS || '')
     .split(',').map(s => s.trim()).filter(Boolean);
 
+// The hostnames whose one-level subdomains `<port>.<suffix>` reach a dev server
+// through bridge/preview-proxy.js — `5173.tgxcode.com`, for a phone.
+//
+// From configuration rather than written in, because the domain is this
+// machine's and not the code's. TGXCODE_PREVIEW_PROXY_SUFFIX names them,
+// comma-separated; set to empty, it turns the proxy off whatever else is set.
+// Unset, the names in TGXCODE_ORIGINS are used, because that is already where
+// this machine says which public hostname is its own, and an origin the bridge
+// answers to is exactly the domain whose subdomains it can be reached on. IP
+// addresses and `*.ts.net` names are left out: an address has no subdomains, and
+// a tailnet name is already as deep as its certificate goes.
+const PREVIEW_PROXY_SUFFIXES = (() => {
+    const raw = process.env.TGXCODE_PREVIEW_PROXY_SUFFIX;
+    const names = raw !== undefined
+        ? raw.split(',')
+        : EXTRA_ORIGINS.map((o) => { try { return new URL(o).hostname; } catch { return ''; } });
+    return [...new Set(names.map(s => s.trim().toLowerCase().replace(/^\.+|\.+$/g, ''))
+        .filter(h => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h))
+        .filter(h => !/^\d{1,3}(\.\d{1,3}){3}$/.test(h) && !/\.ts\.net$/.test(h)))];
+})();
+
 // DevBrowser's control server default. It advertises a different port in
 // control-server.json when 45777 is taken; devbrowser.js prefers that file.
 const DEVBROWSER_DEFAULT_PORT = 45777;
@@ -408,7 +429,7 @@ module.exports = {
     CLAUDE_REMOTE_SETTINGS, CLAUDE_POLICY_LIMITS,
     CLAUDE_MEMORY_FILE, USER_CLAUDE_MEMORY, CODEX_MEMORY_FILE, CODEX_MEMORY_OVERRIDE,
     VERBS_DIR, USER_VERBS_DIR,
-    ALLOW_REMOTE_BIND, TODO_TOOLS, ALLOWED_ROOTS, EXTRA_ORIGINS, withinRoots, expandHome,
+    ALLOW_REMOTE_BIND, TODO_TOOLS, ALLOWED_ROOTS, EXTRA_ORIGINS, PREVIEW_PROXY_SUFFIXES, withinRoots, expandHome,
     sessionFilePath, realResolve,
     WSL_DISTRO,
     DEFAULT_PORT, DEV_PORT, IS_DEV,

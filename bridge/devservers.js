@@ -474,6 +474,10 @@ function protectedAs(cmdline) {
     const joined = argv.join(' ');
     const argv0 = (argv[0] || '').split('/').pop();
     if (/bridge\/server\.js/.test(joined)) return 'a TGXCode bridge';
+    // The Playwright CDP relay an agent's preview tools listen on. It drives the
+    // desktop's preview, so it is no more a dev server than the bridge is, and
+    // bridge/preview-proxy.js refuses any port held by something named here.
+    if (/bridge\/preview-mcp\.js/.test(joined)) return 'a TGXCode preview relay';
     if (argv0 === 'claude' || /claude-code\/cli\.js|\.claude\/local\/claude/.test(joined)) {
         return 'a claude agent process';
     }
@@ -671,4 +675,4 @@ async function stop(port, { graceMs = 2500, hardMs = 1500 } = {}) {
     };
 }
 
-module.exports = { detect, enrich, isListening, isHttp, owners, heldPorts, sessionOf, stop };
+module.exports = { detect, enrich, isListening, isHttp, owners, heldPorts, sessionOf, stop, protectedAs };

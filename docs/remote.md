@@ -359,6 +359,126 @@ row.
 The refusals in the bridge still apply behind all of this — no pty, no
 `bypassPermissions`, no shutdown — but they are a third line now, not the first.
 
+### Dev servers on the phone
+
+The phone can open a dev server running here — Vite on 5173, say — as
+`https://5173.tgxcode.com`, in a WebView inside the app. The request comes through
+this same tunnel to the bridge, which sends it on to `127.0.0.1:5173` by looking at
+the hostname (`bridge/preview-proxy.js`; `docs/api.md` §*Dev servers on the phone*
+is the contract). One level of subdomain only, because the free Universal SSL
+certificate covers `*.tgxcode.com` and nothing deeper. It costs nothing.
+
+**What it exposes.** Only ports that a session is running a web server on (the dev
+server chips the phone already shows, and only those that answered as HTTP), or a
+project command marked `web: true` that is running. Never the bridge, a development
+bridge, DevBrowser, the desktop preview's control endpoint, a database a session
+holds, or anything else listening. Getting in takes the phone's pairing token,
+traded for a one-minute, one-use ticket and then a 12-hour cookie that opens that
+one port's subdomain and nothing else. The bridge token itself never goes into the
+WebView, and a request that carries it to a dev server is refused. Every answer is
+marked `Cache-Control: private, no-store` so Cloudflare cannot hand an authenticated
+page to somebody else. *Settings → Browser preview → Let the phone open dev servers*
+is the switch: on by default; off answers 403 on every such hostname at once.
+
+**What turning it off does not do** is sign a phone out of a page it has already
+opened; it blocks it while it is off. To revoke, rotate the token — delete
+`~/.local/share/tgxcode/token`, restart the bridge, pair the phone again — which
+invalidates every preview cookie along with the pairing.
+
+**Setup.** The bridge needs nothing new: the domain comes from `TGXCODE_ORIGINS`,
+which is already `https://tgxcode.com` (`TGXCODE_PREVIEW_PROXY_SUFFIX` overrides it).
+Cloudflare needs three changes, all yours to make — the bridge changes nothing in
+Cloudflare or in `/etc`:
+
+1. **Point every subdomain at the tunnel.** One wildcard CNAME, proxied:
+
+   ```bash
+   cloudflared tunnel route dns claude-sessions '*.tgxcode.com'
+   ```
+
+   (`claude-sessions` is the tunnel's name; its id is
+   `8fc8f334-b1fa-483f-8110-1fe6d2a4458e`, which works in its place.) The quotes keep
+   the shell from expanding the `*`. In the dashboard it shows as a `CNAME` named `*`
+   to `8fc8f334-….cfargotunnel.com`, orange-clouded.
+
+2. **Let the tunnel route those names to the bridge.** Look at the config the service
+   actually reads:
+
+   ```bash
+   sudo cat /etc/cloudflared/config.yml
+   ```
+
+   If its `ingress:` is the single catch-all `- service: http://127.0.0.1:45888` (as
+   `~/.cloudflared/config.yml` is), **nothing needs changing**: a catch-all sends every
+   hostname routed to the tunnel to the bridge, the new ones included. If it has
+   `hostname:` rules, add the `*.tgxcode.com` rule **above the catch-all** (rules are tried in order,
+   and the catch-all must stay last):
+
+   ```yaml
+   ingress:
+     - hostname: tgxcode.com
+       service: http://127.0.0.1:45888
+     - hostname: "*.tgxcode.com"
+       service: http://127.0.0.1:45888
+     - service: http_status:404
+   ```
+
+   Then restart the service, and make the same edit to `~/.cloudflared/config.yml` so
+   the two do not drift:
+
+   ```bash
+   sudo systemctl restart cloudflared
+   systemctl status cloudflared
+   ```
+
+   Do not set `originRequest.httpHostHeader`: the bridge routes on the `Host` the phone
+   sent.
+
+3. **Bypass the cache for those names**, as a second layer behind the bridge's
+   `no-store`. Cloudflare caches by file extension (`.js`, `.css`, images) and ignores
+   cookies in its cache key. *Dashboard → tgxcode.com → Caching → Cache Rules → Create
+   rule*:
+   - **Rule name:** `No cache for dev-server previews`
+   - **If incoming requests match… → Custom filter expression → Edit expression:**
+     `(ends_with(http.host, ".tgxcode.com"))`
+   - **Cache eligibility:** *Bypass cache*
+   - **Deploy.**
+
+   Cache Rules are on the free plan. The apex `tgxcode.com` is not matched (no leading
+   dot), and it needs no rule: the bridge's API answers `no-store` already.
+
+4. **Cloudflare Access is still off** (*Put Cloudflare Access in front of it*, above).
+   That was true before this and is unchanged by it: what stands in front of a
+   preview is the pairing token, traded for the per-port cookie. Access on the apex
+   leaves previews alone. Access on `*.tgxcode.com` would also put its login in front
+   of the WebView, which the app cannot satisfy with its service-token headers on
+   every sub-request — so not that one, for now.
+
+**Check it** with a dev server running (5173 here), from anywhere:
+
+```bash
+# No cookie: the bridge's 401 page, never cached.
+curl -si https://5173.tgxcode.com/ | grep -iE '^(HTTP|cache-control|cf-cache-status)'
+
+# A ticket, then the page with it.
+TOKEN=$(cat ~/.local/share/tgxcode/token)
+URL=$(curl -s -X POST https://tgxcode.com/api/preview/proxy/ticket \
+  -H "Authorization: Bearer $TOKEN" -H 'X-TGXCode-Client: 1' \
+  -H 'Content-Type: application/json' -d '{"port":5173}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])')
+curl -s -c /tmp/jar -L "$URL" | head -5
+curl -si -b /tmp/jar https://5173.tgxcode.com/ | grep -iE '^(HTTP|cache-control|cf-cache-status)'
+rm /tmp/jar
+```
+
+The first answers `401` and the last `200`, both with `cache-control: private,
+no-store`, and `cf-cache-status` is `DYNAMIC` or `BYPASS`, never `HIT`. A `404` with a
+cookie means the port is not one the phone may open: check that its chip shows on
+the board, or that the command says `web: true`.
+
+**Live reload** works when the dev server's client connects back to the page's own
+origin. Vite's sometimes aims at `:5173` directly, which the phone cannot reach; then
+HMR stays disconnected and the page still works; reload it by hand.
+
 ## The alternative: `tailscale serve`
 
 **Not set up on the current machine** — its Windows side has no Tailscale. This
@@ -523,6 +643,14 @@ or rendered as markup, and a `sessionId` must name a session that exists. What i
 can do is buzz a phone, so it is rate-limited, **30 a minute for the whole bridge**,
 not per caller, because a flood is a flood whoever sends it. A setting of the user's
 (Settings › Push, *Other*) can still silence it.
+
+**A ticket for a dev server, `POST /api/preview/proxy/ticket`, is allowed too**, the
+one exception under `/api/preview/`. The rest of that prefix drives the preview in a
+window on this desktop; a ticket drives nothing. It is good once, for a minute, for
+one port that is already a detected dev server or a running web command, and it
+opens only that port's subdomain (*Dev servers on the phone*). The subdomains' own
+traffic never reaches the refusals at all: it is routed by hostname before the API,
+behind the switch, a per-port cookie and the port allowlist.
 
 **A session's budget, `PUT /api/sessions/:id/budget`, is allowed too.** A phone may
 already start turns and stop them, so capping what they spend is no new power;
@@ -758,6 +886,7 @@ curl -s http://127.0.0.1:45899/api/sessions \
 | `TGXCODE_ALLOW_REMOTE_BIND` | unset | Required in addition to `HOST` to bind a non-loopback interface. |
 | `TGXCODE_ROOTS` | `$HOME` | Colon-separated roots a session may start in, and the limit of `/api/fs`. |
 | `TGXCODE_ORIGINS` | empty | Extra allowed hostnames and browser origins, for a proxy on a hostname this code cannot guess — `https://tgxcode.com` here. Loopback and `*.ts.net` need no entry. Kept in `~/.profile`; when it is unset, `bridge/launch.sh` reads it from there, so a restart from a non-login shell keeps it. |
+| `TGXCODE_PREVIEW_PROXY_SUFFIX` | the hostnames in `TGXCODE_ORIGINS` | Comma-separated domains whose `<port>.<domain>` subdomains reach a dev server (*Dev servers on the phone*). Empty turns that off. IP addresses and `*.ts.net` names are never used. |
 
 ## If something is wrong
 
@@ -780,6 +909,14 @@ be running it; after a machine move, see *Moving to a new machine*.
 That is Cloudflare Access refusing the request before it reaches the bridge — the
 service-token headers are missing, wrong, or the token has expired. The bridge
 never answers `/api/` with HTML.
+
+**`https://5173.tgxcode.com` says "Open this from the app" (401).** No cookie, or
+an expired one, or the token was rotated since: open the preview again from the app,
+which fetches a new ticket. **"No such dev server" (404)** means the port is not on
+the board as a session's HTTP dev server, nor a running `web: true` command. **"Phone
+access is off" (403)** is the switch in Settings → Browser preview. **Cloudflare
+error 1033 or a DNS failure on a subdomain** means the wildcard route (step 1 of
+*Dev servers on the phone*) is missing.
 
 **403 "forbidden origin".** A browser sent an `Origin` the bridge does not
 recognise. Same fix.

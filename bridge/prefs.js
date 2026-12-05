@@ -508,6 +508,12 @@ const DEFAULTS = {
         // one, as origins. Loopback never needs to be here. Removing one here is
         // how an Always is taken back. See app/preview-grants.js.
         agentOrigins: [],
+        // Whether the phone may open a dev server on this machine, through
+        // `https://<port>.<domain>` and bridge/preview-proxy.js. On, because that
+        // is what pairing a phone over a public hostname is for; off answers 403
+        // on every such host. User-only with the rest of `preview`: a checked-in
+        // file must not be able to open ports to the internet.
+        remoteProxy: true,
     },
     devbrowser: {
         // Whether the app mentions DevBrowser at all: the status pill, "open in
@@ -835,6 +841,7 @@ const SHAPE = {
         links: (v) => typeof v === 'boolean',
         listMode: (v) => v === 'block' || v === 'allow',
         agentControl: (v) => typeof v === 'boolean',
+        remoteProxy: (v) => typeof v === 'boolean',
         agentOrigins: (v) => Array.isArray(v) && v.length <= MAX_AGENT_ORIGINS && v.every(isAgentOrigin),
         list: (v) => Array.isArray(v) && v.length <= MAX_LINK_PATTERNS
             && v.every((s) => typeof s === 'string' && s.length > 0 && s.length <= 200),

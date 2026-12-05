@@ -58,7 +58,9 @@ const UNIT = ['auth.test.js', 'temp.test.js', 'recent.test.js', 'pulls.test.js',
     'settle.test.js', 'settle-route.test.js', 'github-issues.test.js', 'qr.test.js', 'spend-history.test.js',
     'quota-pace.test.js', 'unread.test.js', 'notify-routing.test.js',
     'budget.test.js', 'tgx-cli.test.js',
-    'checkpoints.test.js', 'wiki.test.js'];
+    'checkpoints.test.js', 'wiki.test.js',
+    // The phone preview proxy. The live one starts its own isolated bridge.
+    'preview-proxy.test.js', 'preview-proxy-live.test.js'];
 const LIVE = ['gate.test.js', 'browser.test.js', 'refusals.test.js', 'unpaired.test.js',
     'file-search-route.test.js'];
 
