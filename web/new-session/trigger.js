@@ -22,7 +22,7 @@ import { openSessionSoon } from '../transcript/conversation.js';
 import { firstLine } from '../transcript/suggestions.js';
 import { sendToOrchestrator } from '../orch-picker.js';
 import {
-    closeNew, newC, newDialogName, newDialogOrchestrator, newDialogRuntime, newDialogRuntimeAlways,
+    closeNew, newC, newDialogCodeMode, newDialogName, newDialogOrchestrator, newDialogRuntime, newDialogRuntimeAlways,
     newDialogValues, newDialogWorktree, newDialogSetup, openNew,
 } from './dialog.js';
 import { newDialogAttempts } from './ways.js';
@@ -743,6 +743,9 @@ export async function startNew() {
     // Start alone again: marked before its process starts, so it has its tools
     // from the first turn. See the row in index.html.
     if (newDialogOrchestrator()) body.orchestrator = true;
+    // Code Mode, also before the process starts: `claude` pins it to the session
+    // at creation, and the bridge passes it on every resume after.
+    if (newDialogCodeMode()) body.codeMode = true;
     // The Name box names the session — only when filled, so an empty one leaves
     // the session to name itself. See newDialogName.
     const title = newDialogName();

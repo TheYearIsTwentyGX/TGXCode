@@ -122,6 +122,9 @@ export function toolSummary(ev) {
             const q = String(i.query || '');
             return q.startsWith('select:') ? q.slice(7).split(',').map(toolDisplayName).join(', ') : q;
         }
+        // A Code Mode script: what it says it does, else its first line of code.
+        case 'REPL': return i.description
+            || clip(String(i.code || '').split('\n').find(l => l.trim()) || '', 80);
         // The first heading of a plan is what it is a plan for.
         case 'ExitPlanMode': return clip((i.plan || '').replace(/^#+\s*/, ''), 80);
         case 'AskUserQuestion':
@@ -184,7 +187,19 @@ export function renderTool(ev) {
     // do not come from a click — find-in-page, or `open` set in code.
     det.addEventListener('click', () => fillTool(det, ev));
     det.addEventListener('toggle', () => fillTool(det, ev));
+    // A Code Mode script is a row like any call, with the calls it made under
+    // it rather than beside it (appendEvents puts them in `.script-calls`, by
+    // their `ranBy`). Outside the <details>, so they read without opening it.
+    if (ev.name === 'REPL') {
+        det.classList.add('script');
+        return row(ev, 'tool', det, el('div', { class: 'script-calls' }));
+    }
     return row(ev, 'tool', det);
+}
+
+/** Where a script row keeps the calls it made, or null for any other row. */
+export function scriptCalls(node) {
+    return (node && node.querySelector(':scope > .ev-body > .script-calls')) || null;
 }
 
 /** The path a file tool's summary shortened, for its tooltip. */
@@ -273,6 +288,8 @@ function toolBody(ev) {
         out.push(section('Tasks', todoView(todoItemsOf(i))));
     } else if (ev.name === 'Task' || ev.name === 'Agent') {
         out.push(section('Prompt', el('div', { class: 'prose', html: renderMarkdown(i.prompt || '') })));
+    } else if (ev.name === 'REPL') {
+        out.push(section('Script', codePre(i.code || '', 'js')));
     } else if (ev.name === 'ExitPlanMode') {
         // The card is long gone by the time anyone reads this back; the plan
         // that was approved is the whole content of the call.
@@ -318,7 +335,16 @@ function toolBody(ev) {
     }
 
     // --- output -----------------------------------------------------------
-    if (ev.name === 'exec_command') {
+    if (ev.name === 'REPL') {
+        // What it logged, then what it came to. The calls it made are drawn
+        // under the row, each with its own output.
+        if (r.dispatched) out.push(note('Running on its own; its output comes when it finishes.'));
+        if (r.log) out.push(section('Log', codePre(r.log, null)));
+        if (r.error) out.push(section('Error', codePre(r.error, null, true)));
+        else if (r.value) out.push(section('Result', codePre(r.value, null)));
+        else if (!r.log && r.text) out.push(section('Result', codePre(r.text, null, ev.status === 'error')));
+        else if (ev.status === 'pending') out.push(note('Still running.'));
+    } else if (ev.name === 'exec_command') {
         // Output, then how it ended — the exit code is the outcome, and an empty
         // output with a non-zero code is still worth saying.
         if (r.text) out.push(section(ev.status === 'error' ? 'Output' : 'Result', codePre(r.text, null, ev.status === 'error')));

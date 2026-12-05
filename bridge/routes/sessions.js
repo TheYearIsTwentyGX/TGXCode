@@ -82,7 +82,7 @@ function limitOf(url, fallback, max) {
  * @returns {Promise<{ok: true, out: {sessionId, status}} | {ok: false, status: number, body: object}>}
  */
 async function launchOne({ sessionId, startIn, worktree, setup, prompt, files, model, effort, mode, runtime,
-    orchestrator }) {
+    orchestrator, codeMode = false }) {
     // **Ready to build.** The worktree's local files, its port block, and its
     // setup step — which runs on while this answers, with the session's first
     // message held until it ends. See bridge/worktree-prep.js. Before
@@ -94,6 +94,13 @@ async function launchOne({ sessionId, startIn, worktree, setup, prompt, files, m
     }
     try {
         if (orchestrator) orchestration.enable(sessionId, null);
+        // Code Mode is decided by the argv, and pinned to the session by the
+        // first one, so it is marked before the process starts — and kept, so
+        // every resume after passes it too (codeModeOf in bridge/server.js).
+        // Claude only: Codex has no such mode.
+        if (codeMode && (runtime || runtimes.DEFAULT) === runtimes.DEFAULT) {
+            flags.set(sessionId, { codeMode: true });
+        }
         const out = pool.create({
             sessionId,
             cwd: startIn,
@@ -118,6 +125,7 @@ async function launchOne({ sessionId, startIn, worktree, setup, prompt, files, m
  */
 function failOne(err, { sessionId, worktree, orchestrator }) {
     if (orchestrator) orchestration.disable(sessionId);
+    if (flags.get(sessionId).codeMode) flags.set(sessionId, { codeMode: false });
     worktreePrep.abandon(sessionId);
     return { ok: false, status: 400, body: { error: err.message, ...(worktree ? { worktree } : {}) } };
 }
@@ -320,6 +328,8 @@ async function startAttempts(req, res, body, { cwd, prompt, files, title, mode, 
             sessionId: row.sessionId, startIn: made[i].path, worktree: made[i], setup: body.setup, prompt, files,
             model: row.model, effort: row.effort, mode, runtime: row.runtime, orchestrator: false,
             title: `${name} · ${row.label}`, test: !!body.test,
+            // Each Claude attempt; a Codex one has no Code Mode and ignores it.
+            codeMode: body.codeMode === true,
         };
         launched.push([opts, await launchOne(opts)]);
     }
@@ -491,6 +501,15 @@ async function handle(req, res, url, pathname, seg, who) {
         // moves the record to the real one when the runner says `minted` — before
         // this route answers, which waits for the same event.
 
+        // Code Mode (experimental): a boolean, and Claude's alone. Refused here
+        // rather than ignored, so a client that offered it on Codex learns why.
+        if (body.codeMode !== undefined && typeof body.codeMode !== 'boolean') {
+            return send(res, 400, { error: 'codeMode must be true or false' });
+        }
+        if (body.codeMode === true && runtime !== runtimes.DEFAULT && body.attempts == null) {
+            return send(res, 400, { error: `Code Mode is a Claude Code mode; ${runtime} has none` });
+        }
+
         const mode = normalizeMode(body.permissionMode);
         const refusal = modeRefusal(mode, who);
         if (refusal) return send(res, 403, { error: refusal, remote: true });
@@ -566,6 +585,7 @@ async function handle(req, res, url, pathname, seg, who) {
             sessionId, startIn, worktree, setup: body.setup, prompt, files,
             model: body.model || null, effort: body.effort || null, mode, runtime,
             orchestrator: body.orchestrator === true, title, test: !!body.test,
+            codeMode: body.codeMode === true,
         });
         if (!got.ok) return send(res, got.status, got.body);
         const out = got.out;
@@ -606,6 +626,7 @@ async function handle(req, res, url, pathname, seg, who) {
 
         return send(res, 200, {
             ...out, test: !!body.test, orchestrator: body.orchestrator === true,
+            codeMode: body.codeMode === true,
             ...(worktree ? { worktree } : {}),
         });
     }

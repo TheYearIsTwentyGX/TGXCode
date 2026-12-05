@@ -480,7 +480,7 @@ ok('an order saves resolved, refuses a bad entry, and is user-only');
 // because the call sites passed no cwd. A page that prints which file wins for
 // each key cannot rely on that.
 assert.deepStrictEqual([...USER_ONLY].sort(),
-    ['agentBrowser', 'autoSettle', 'devbrowser', 'digest', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
+    ['agentBrowser', 'autoSettle', 'codeMode', 'devbrowser', 'digest', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
         'push', 'quota', 'secrets', 'standing', 'startup', 'sudo', 'toolbar', 'wispr']);
 
 clear();
@@ -626,6 +626,16 @@ assert.throws(() => prefs.save({ scope: 'user', patch: { agentBrowser: { mode: '
 prefs.save({ scope: 'user', patch: { agentBrowser: { mode: null } } });
 assert.deepStrictEqual(prefs.forCwd().agentBrowser, DEFAULTS.agentBrowser);
 ok('agentBrowser saves, refuses a mode it does not know, and clears');
+
+// Code Mode's default for new sessions: off, a boolean, and yours alone.
+assert.deepStrictEqual(DEFAULTS.codeMode, { newSessions: false }, 'Code Mode starts off');
+prefs.save({ scope: 'user', patch: { codeMode: { newSessions: true } } });
+assert.strictEqual(prefs.forCwd().codeMode.newSessions, true);
+assert.throws(() => prefs.save({ scope: 'user', patch: { codeMode: { newSessions: 'yes' } } }),
+    /newSessions/);
+prefs.save({ scope: 'user', patch: { codeMode: { newSessions: null } } });
+assert.deepStrictEqual(prefs.forCwd().codeMode, DEFAULTS.codeMode);
+ok('codeMode.newSessions saves, refuses a non-boolean, and clears');
 
 assert.deepStrictEqual(DEFAULTS.digest, { enabled: true, awayMinutes: 20 });
 prefs.save({ scope: 'user', patch: { digest: { enabled: false, awayMinutes: 45 } } });

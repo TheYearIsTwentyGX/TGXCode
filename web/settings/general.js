@@ -554,6 +554,18 @@ export const SETTINGS = [
                     + 'sessions started from now on; one already running keeps its browser.' },
         ],
     },
+    {
+        title: 'Code Mode', section: 'codeMode', category: 'claude', userOnly: true,
+        note: 'Claude Code\u2019s experimental mode in which the agent writes one JavaScript '
+            + 'program that calls its tools, instead of calling them one by one.',
+        rows: [
+            { key: 'newSessions', type: 'bool',
+                label: 'Start new sessions in Code Mode',
+                note: 'Only whether the box in Start a session starts ticked. A session is in '
+                    + 'Code Mode for life once started that way, and stays as it is when this '
+                    + 'changes. Needs a Claude 5.5 model or later on a first-party login.' },
+        ],
+    },
     // Claude Code's own settings — a different owner's files, and a group
     // drawn by a `card` rather than from `rows` or from markup. It has to be:
     // what it draws comes from the bridge at load time rather than from a table

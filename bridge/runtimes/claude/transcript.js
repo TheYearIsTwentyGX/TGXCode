@@ -106,6 +106,10 @@ function scanMeta(filePath) {
         lastPrompt: null,
         model: null,
         permissionMode: null,
+        // Started in Code Mode (experimental): the CLI writes `{"type":
+        // "repl-mode","replMode":true}` at the start and again with every append.
+        // The flag bridge/server.js reads to resume it with the opt-in.
+        codeMode: false,
         userMessages: 0,
         assistantMessages: 0,
         toolCalls: 0,
@@ -365,9 +369,18 @@ function scanMeta(filePath) {
             } else {
                 meta.assistantMessages++;
                 if (line.includes('"type":"tool_use"')) meta.toolCalls++;
+                // Not from a row Claude Code made up: a Code Mode script's inner
+                // calls are written as assistant entries of model `<synthetic>`,
+                // and the label would read that for the rest of the session.
                 const m = matchField(line, 'model');
-                if (m) meta.model = m;
+                if (m && !isSyntheticModel(m)) meta.model = m;
             }
+            continue;
+        }
+
+        if (line.includes('"type":"repl-mode"')) {
+            const o = safeParse(line);
+            if (o && o.type === 'repl-mode') meta.codeMode = o.replMode === true;
             continue;
         }
 
@@ -504,6 +517,11 @@ function modeName(mode) {
 
 // Pull "key":"value" out of a raw line without parsing the whole object. Only
 // used for fields we know are plain strings without escapes worth caring about.
+/** A model name Claude Code writes on entries no model produced. */
+function isSyntheticModel(m) {
+    return typeof m === 'string' && m.startsWith('<') && m.endsWith('>');
+}
+
 function matchField(line, key) {
     const needle = '"' + key + '":"';
     const i = line.indexOf(needle);
@@ -621,6 +639,41 @@ function buildEvents(entries, ctx = {}) {
     // message can reach disk twice.
     const seenPeerIds = new Set();
     let lastAssistantModel = null;
+    // Code Mode (experimental). See SCRIPT_TOOL for the shape on disk.
+    //   scripts   REPL id → its event, for the calls it ran and its output
+    //   early     REPL id → inner calls seen before it: a live `host-row` is
+    //             written ahead of the REPL entry that ran it
+    //   evals     an auto-mode script's eval number → REPL id, for the
+    //             `poll_events` that carry its output
+    //   failed    a `repl-error-…` row's id → the REPL id whose error it is
+    const scripts = new Map();
+    const early = new Map();
+    // `ctx.scripts` is the live tail's memory of both across its chunks — the
+    // output of a script dispatched in one usually lands in a later one.
+    const memory = ctx.scripts || { evals: new Map(), last: null };
+    const evals = memory.evals;
+    const failed = new Map();
+    // The script a virtual row with no `ranByToolUseId` belongs to: the last one.
+    // A script's failure and its `searchTools` lookups are filed that way.
+    let lastScript = memory.last;
+    // An inner call goes straight after its script once that is out, and waits
+    // for it otherwise. One whose script never shows in this chunk is emitted
+    // at the end, so a live tail that splits the two still draws it.
+    const pushInner = (ev) => {
+        if (!ev.ranBy || scripts.has(ev.ranBy)) { events.push(ev); return; }
+        if (!early.has(ev.ranBy)) early.set(ev.ranBy, []);
+        early.get(ev.ranBy).push(ev);
+    };
+    // Something for an event drawn in an earlier chunk, or in this one.
+    const patch = (toolId, ts, fields) => {
+        const target = toolsById.get(toolId);
+        if (target) {
+            if (fields.result && target.result) fields = { ...fields, result: { ...target.result, ...fields.result } };
+            Object.assign(target, fields);
+        } else {
+            events.push({ id: `${toolId}:result`, kind: 'tool-result', toolId, ts, ...fields });
+        }
+    };
     // For a folded message that also reached disk as a `user` entry — an older
     // build's habit; see foldedUserEntry. By the uuid we sent it with where the
     // attachment names one, by its words where it does not. Built only when there
@@ -664,6 +717,40 @@ function buildEvents(entries, ctx = {}) {
             }
         }
 
+        // A call a running script made, written while it runs. The virtual
+        // rows that say the same thing with its result only come once the
+        // script ends, so this is what a live tail can show meanwhile.
+        if (e.type === 'host-row') {
+            const b = e.block;
+            if (!b || typeof b !== 'object') continue;
+            if (b.type === 'tool_use' && typeof b.id === 'string' && !toolsById.has(b.id)
+                && b.name !== SCRIPT_TOOL) {
+                const ev = innerCall(b, e);
+                toolsById.set(b.id, ev);
+                pushInner(ev);
+            } else if (b.type === 'tool_result' && typeof b.tool_use_id === 'string'
+                && !String(b.tool_use_id).startsWith(SCRIPT_ERROR_PREFIX)) {
+                // Its content is a placeholder ("Its result was not saved"); the
+                // virtual row has the real one. Only whether it finished.
+                const t = toolsById.get(b.tool_use_id);
+                if (!t || t.status === 'pending') {
+                    patch(b.tool_use_id, e.timestamp, { status: b.is_error ? 'error' : 'ok', resultTs: e.timestamp });
+                }
+            }
+            continue;
+        }
+        // An auto-mode script's output, delivered after the call returned
+        // `(dispatched #N)`.
+        if (e.type === 'attachment' && e.attachment && e.attachment.type === 'poll_events') {
+            for (const env of e.attachment.envelopes || []) {
+                const out = parseScriptEvent(env);
+                const id = out && evals.get(out.evalId);
+                if (!id) continue;
+                patch(id, e.timestamp, scriptOutcome(out, e.timestamp));
+            }
+            continue;
+        }
+
         if (!CONTENT_TYPES.has(e.type)) {
             if (e.type === 'system' || e.type === 'attachment') { /* handled below */ }
             continue;
@@ -679,8 +766,32 @@ function buildEvents(entries, ctx = {}) {
         const content = e.message && e.message.content;
 
         if (e.type === 'assistant') {
-            lastAssistantModel = (e.message && e.message.model) || lastAssistantModel;
+            // `<synthetic>` is what a Code Mode script's inner calls are filed
+            // under; no model wrote them.
+            const model = e.message && e.message.model;
+            if (model && !isSyntheticModel(model)) lastAssistantModel = model;
             if (!Array.isArray(content)) continue;
+            // A call a script made, filed after it as a virtual row. Drawn as
+            // that script's, with `ranBy`, and never twice: the live `host-row`
+            // for it may have been drawn already.
+            if (e.isVirtual) {
+                for (const b of content) {
+                    if (!b || b.type !== 'tool_use' || typeof b.id !== 'string') continue;
+                    // The script's own failure, as a call of its own. It is the
+                    // script's outcome, so it is told to the script.
+                    const ranBy = e.ranByToolUseId || lastScript;
+                    if (b.name === SCRIPT_TOOL || b.id.startsWith(SCRIPT_ERROR_PREFIX)) {
+                        if (ranBy) failed.set(b.id, ranBy);
+                        continue;
+                    }
+                    const known = toolsById.get(b.id);
+                    if (known) { known.input = b.input || known.input; continue; }
+                    const ev = innerCall(b, e, ranBy);
+                    toolsById.set(b.id, ev);
+                    pushInner(ev);
+                }
+                continue;
+            }
             let n = 0;
             for (const b of content) {
                 n++;
@@ -724,6 +835,12 @@ function buildEvents(entries, ctx = {}) {
                     if (spawned) ev.agent = agentRef(spawned);
                     toolsById.set(b.id, ev);
                     events.push(ev);
+                    if (b.name === SCRIPT_TOOL) {
+                        scripts.set(b.id, ev);
+                        lastScript = memory.last = b.id;
+                        const waiting = early.get(b.id);
+                        if (waiting) { early.delete(b.id); events.push(...waiting); }
+                    }
                 }
             }
             continue;
@@ -746,8 +863,34 @@ function buildEvents(entries, ctx = {}) {
             if (resultBlocks.length) {
                 for (const b of resultBlocks) {
                     if (cardToolIds.has(b.tool_use_id)) continue;
+                    // A script that failed: its error, on the script.
+                    if (String(b.tool_use_id).startsWith(SCRIPT_ERROR_PREFIX) || failed.has(b.tool_use_id)) {
+                        const ofScript = failed.get(b.tool_use_id) || e.ranByToolUseId || lastScript;
+                        // Its own output usually said so already, `<error>` and all;
+                        // this is for the script whose output did not.
+                        const known = ofScript && toolsById.get(ofScript);
+                        if (ofScript && !(known && known.result && known.result.error)) {
+                            const text = resultText(b, e) || 'The script failed.';
+                            patch(ofScript, e.timestamp, { status: 'error', result: { error: text } });
+                        }
+                        continue;
+                    }
                     const payload = resultPayload(b, e, ctx);
+                    if (toolsById.has(b.tool_use_id) && toolsById.get(b.tool_use_id).name === SCRIPT_TOOL
+                        || (!toolsById.has(b.tool_use_id) && isScriptResult(e))) {
+                        Object.assign(payload, scriptPayload(payload, e));
+                        const evalId = e.toolUseResult && e.toolUseResult.asyncDispatched
+                            ? e.toolUseResult.evalId : null;
+                        if (evalId != null) {
+                            evals.set(String(evalId), b.tool_use_id);
+                            // Kept small: only the latest few are still waiting.
+                            if (evals.size > 20) evals.delete(evals.keys().next().value);
+                        }
+                    }
                     const target = toolsById.get(b.tool_use_id);
+                    // A script's call finished when its live row said so; the
+                    // virtual row with its result is stamped when the script ended.
+                    if (target && target.ranBy && target.resultTs) payload.resultTs = target.resultTs;
                     if (target) {
                         Object.assign(target, payload);
                         if (target.ts && payload.resultTs) {
@@ -866,7 +1009,132 @@ function buildEvents(entries, ctx = {}) {
         });
     }
 
+    // Calls whose script is in an earlier chunk, or not written yet.
+    for (const waiting of early.values()) events.push(...waiting);
+
     return { events, model: lastAssistantModel };
+}
+
+// ---------------------------------------------------------------------------
+// Code Mode (experimental)
+// ---------------------------------------------------------------------------
+//
+// In Code Mode the model calls one tool, `REPL`, with a JavaScript program, and
+// the program calls the real tools. The transcript files that as:
+//
+//   the REPL call       `{code, description}`, in an ordinary assistant entry
+//   its result          `<repl-output>` with `<log>`, `<result>` or `<error>` in
+//                       ask modes; `(dispatched #N)` in auto mode, the output
+//                       following in a `poll_events` attachment
+//   each call it made   a virtual assistant/user pair after it (`isVirtual`,
+//                       `ranByToolUseId` naming the REPL call, model
+//                       `<synthetic>`, ids `toolu_cc_…`). The result's `content`
+//                       is "" and the real one is in `hostContent`
+//   while it runs       `host-row` entries for each call, ahead of the REPL entry
+//   if it failed        a virtual `REPL` row, id `repl-error-…`, whose result is
+//                       the error
+//
+// The reader draws the REPL call as a script (the UI calls it Script) whose
+// calls carry `ranBy` with its id, and puts its output and error on it.
+
+const SCRIPT_TOOL = 'REPL';
+const SCRIPT_ERROR_PREFIX = 'repl-error-';
+
+/** A tool event for a call a script made. */
+function innerCall(b, e, ranBy = e.ranByToolUseId) {
+    return {
+        id: b.id, kind: 'tool', ts: e.timestamp, name: b.name, input: b.input || {},
+        status: 'pending', result: null, agent: null,
+        ranBy: ranBy || null,
+    };
+}
+
+/** A REPL result whose call is in an earlier chunk: told by its `toolUseResult`. */
+function isScriptResult(e) {
+    const r = e.toolUseResult;
+    return !!(r && typeof r === 'object' && typeof r.code === 'string' && 'result' in r);
+}
+
+/** The text of a tool result, `hostContent` first where the content was left empty. */
+function resultText(b, e) {
+    const block = hostBlock(b, e) || b;
+    if (typeof block.content === 'string') return block.content;
+    if (Array.isArray(block.content)) {
+        return block.content.filter(c => c && c.type === 'text').map(c => c.text).join('\n');
+    }
+    return '';
+}
+
+/**
+ * The block in an entry's `hostContent` for this result, where the result's own
+ * `content` is empty — a Code Mode inner call's, which the CLI files with
+ * `content: ""` and the output beside it. Null otherwise.
+ */
+function hostBlock(b, e) {
+    const empty = b.content === '' || b.content == null
+        || (Array.isArray(b.content) && !b.content.length);
+    if (!empty || !e || !Array.isArray(e.hostContent)) return null;
+    return e.hostContent.find(h => h && h.type === 'tool_result' && h.tool_use_id === b.tool_use_id) || null;
+}
+
+const XML_ENTITIES = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&quot;': '"', '&#39;': "'", '&apos;': "'" };
+const unescapeXml = (t) => t.replace(/&(lt|gt|amp|quot|apos|#39);/g, (m) => XML_ENTITIES[m]);
+
+/** Every `<tag>…</tag>` body in `text`, unescaped. */
+function tagBodies(text, tag) {
+    const out = [];
+    const re = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g');
+    for (const m of text.matchAll(re)) out.push(unescapeXml(m[1]).replace(/^\n|\n$/g, ''));
+    return out;
+}
+
+/**
+ * A script's output out of `<repl-output>` or a `repl-eval` event: `{log,
+ * value, error}`, each a string or null. Null when the text is neither.
+ */
+function parseScriptOutput(text) {
+    if (typeof text !== 'string' || !/<(repl-output|event)\b/.test(text)) return null;
+    const log = tagBodies(text, 'log');
+    const value = tagBodies(text, 'result');
+    const error = tagBodies(text, 'error');
+    return {
+        log: log.length ? log.join('\n') : null,
+        value: value.length ? value.join('\n') : null,
+        error: error.length ? error.join('\n') : null,
+    };
+}
+
+/** A `repl-eval` envelope from `poll_events`: its output and eval number, or null. */
+function parseScriptEvent(env) {
+    if (typeof env !== 'string' || !/\bkind="repl-eval"/.test(env)) return null;
+    const m = /\beval="(\d+)"/.exec(env);
+    const out = m && parseScriptOutput(env);
+    return out ? { ...out, evalId: m[1] } : null;
+}
+
+/** What a script's output makes of its event: the fields to merge. */
+function scriptOutcome(out, ts) {
+    const text = [out.log, out.error || out.value].filter(Boolean).join('\n\n');
+    return {
+        status: out.error ? 'error' : 'ok', resultTs: ts,
+        result: { text, log: out.log, value: out.value, error: out.error, dispatched: false },
+    };
+}
+
+/**
+ * A REPL result's payload, made readable: its log, value and error apart, and
+ * `dispatched` while an auto-mode script's output is still to come.
+ */
+function scriptPayload(payload, e) {
+    const r = payload.result || {};
+    const tur = e.toolUseResult && typeof e.toolUseResult === 'object' ? e.toolUseResult : {};
+    if (tur.asyncDispatched) {
+        return { result: { ...r, text: '', log: null, value: null, error: null, dispatched: true } };
+    }
+    const out = parseScriptOutput(r.text);
+    if (!out) return { result: { ...r, log: null, value: r.text || null, error: null, dispatched: false } };
+    const done = scriptOutcome(out, payload.resultTs);
+    return { status: payload.status === 'error' ? 'error' : done.status, result: { ...r, ...done.result } };
 }
 
 /**
@@ -1172,6 +1440,15 @@ function resultPayload(block, entry, ctx) {
         resultTs: entry.timestamp,
     };
 
+    // A Code Mode inner call's result is filed with `content: ""` and the real
+    // one in `hostContent` beside it: read that, or Read, Write, MCP and
+    // ExitPlanMode rows come up blank.
+    const host = hostBlock(block, entry);
+    if (host) {
+        block = { ...block, content: host.content };
+        if (host.is_error) ev.status = 'error';
+    }
+
     let text = '';
     if (typeof block.content === 'string') text = block.content;
     else if (Array.isArray(block.content)) {
@@ -1182,6 +1459,12 @@ function resultPayload(block, entry, ctx) {
             .filter(c => c.type !== 'image')
             .map(c => (c.type === 'text' ? c.text : `[${c.type}]`))
             .join('\n');
+    }
+
+    // A script's `searchTools` lookup, filed with no text and its matches as
+    // the structured result.
+    if (!text && host === null && entry.isVirtual && Array.isArray(structured)) {
+        text = JSON.stringify(structured, null, 2);
     }
 
     // Output too large to inline was spilled to a file; expose the path so the
@@ -1324,7 +1607,9 @@ function toolResultImage(file, toolUseId, n = 0) {
         try { entry = JSON.parse(buf.subarray(start, end).toString('utf8')); } catch { continue; }
         const content = entry && entry.message && entry.message.content;
         if (!Array.isArray(content)) continue;
-        const block = content.find(b => b && b.type === 'tool_result' && b.tool_use_id === toolUseId);
+        let block = content.find(b => b && b.type === 'tool_result' && b.tool_use_id === toolUseId);
+        // A Code Mode inner call keeps its images in `hostContent`; see hostBlock.
+        if (block) block = hostBlock(block, entry) || block;
         if (!block || !Array.isArray(block.content)) continue;
         const img = block.content.filter(c => c && c.type === 'image')[n];
         const src = img && img.source;

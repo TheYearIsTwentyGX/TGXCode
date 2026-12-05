@@ -39,6 +39,8 @@ const CASES = [
     ['Bash', 'Bash'],
     ['Read', 'Read'],
     ['ExitPlanMode', 'ExitPlanMode'],
+    // Code Mode's script tool.
+    ['REPL', 'Script'],
     ['mcp__nodelimiter', 'mcp__nodelimiter'],
     ['mcp__server__', 'mcp__server__'],
     ['', ''],

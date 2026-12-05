@@ -50,6 +50,14 @@
 //     (SessionIndex#note) does not know about it. `added` stamps when an id last
 //     gained a flag, and an id stamped in the last few minutes is not pruned.
 
+// `codeMode` is not a decision about how a conversation is filed but about how
+// its process starts: `claude` pins Code Mode (experimental) to a session when
+// it is created, and refuses to resume one without the opt-in it started with.
+// So the opt-in is kept with the session and passed on every start, resume and
+// fork — see codeModeOf in bridge/server.js, which also believes the
+// transcript's own `repl-mode` marker for a session started somewhere else.
+// Set when the session is made; the UI shows it read-only after that.
+
 // `snoozed`, `settled`, `never`, `back` and `settleSince` belong to auto-settle
 // and snooze — bridge/settle.js says what they mean. They are here rather than in
 // a store of their own because they are the same kind of thing (a decision about
@@ -73,6 +81,7 @@ const FRESH_MS = 5 * 60_000;
 /** An empty state: the kinds of flag and when each id last gained one. */
 function emptyState() {
     return { pinned: new Set(), archived: new Set(), test: new Set(), restored: new Set(),
+        codeMode: new Set(),
         titles: new Map(), added: new Map(),
         // Settling and snoozing — see bridge/settle.js for what they mean.
         snoozed: new Map(), settled: new Map(), never: new Set(), settleSince: null,
@@ -111,6 +120,7 @@ function parseState(raw) {
     // would have thrown away everybody's pins to gain nothing.
     st.test = new Set(Array.isArray(data.test) ? data.test : []);
     st.restored = new Set(Array.isArray(data.restored) ? data.restored : []);
+    st.codeMode = new Set(Array.isArray(data.codeMode) ? data.codeMode : []);
     // The same again for `titles`: an object of id → name.
     if (data.titles && typeof data.titles === 'object') {
         for (const [id, t] of Object.entries(data.titles)) {
@@ -152,7 +162,7 @@ function parseState(raw) {
  * rules — pinning un-archives, and the reverse — hold in both.
  */
 /** Every per-id collection, for forget and prune. */
-const perId = (st) => [st.pinned, st.archived, st.test, st.restored, st.titles, st.added,
+const perId = (st) => [st.pinned, st.archived, st.test, st.restored, st.codeMode, st.titles, st.added,
     st.snoozed, st.settled, st.never, st.back];
 
 function applyOp(st, op) {
@@ -205,6 +215,9 @@ function applyOp(st, op) {
             break;
         case 'test':
             if (op.on) st.test.add(id); else st.test.delete(id);
+            break;
+        case 'codeMode':
+            if (op.on) st.codeMode.add(id); else st.codeMode.delete(id);
             break;
         case 'title':
             if (op.title) st.titles.set(id, op.title); else st.titles.delete(id);
@@ -293,6 +306,7 @@ class Flags {
                 archived: [...this.archived],
                 test: [...this.test],
                 ...(this.restored.size && { restored: [...this.restored] }),
+                ...(this.codeMode.size && { codeMode: [...this.codeMode] }),
                 titles: Object.fromEntries(this.titles),
                 added: Object.fromEntries(this.added),
                 ...(this.snoozed.size && { snoozed: Object.fromEntries(this.snoozed) }),
@@ -316,6 +330,7 @@ class Flags {
             pinned: this.pinned.has(sessionId),
             archived: this.archived.has(sessionId),
             test: this.test.has(sessionId),
+            codeMode: this.codeMode.has(sessionId),
             title: this.titles.get(sessionId) || null,
             snoozed: this.snoozed.get(sessionId) || null,
             settled: this.settled.get(sessionId) || null,
@@ -424,7 +439,7 @@ class Flags {
      * for a session to sit at the top and be tucked away at once is a
      * contradiction, and pinning is the more deliberate of the two.
      */
-    set(sessionId, { pinned, archived, test, title } = {}) {
+    set(sessionId, { pinned, archived, test, codeMode, title } = {}) {
         this.refresh();
         const id = sessionId;
         let gained = false;
@@ -434,6 +449,7 @@ class Flags {
         // while it is being worked on. It just is not the everyday window's
         // business either way.
         if (typeof test === 'boolean') { this._record({ kind: 'test', id, on: test }); gained ||= test; }
+        if (typeof codeMode === 'boolean') { this._record({ kind: 'codeMode', id, on: codeMode }); gained ||= codeMode; }
         // A string names it; `null` or a blank string clears the name, and
         // absence leaves it alone.
         if (title !== undefined) {

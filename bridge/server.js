@@ -1129,6 +1129,18 @@ pool.runtimeOf = (id) => {
     return (s && s.runtime) || null;
 };
 
+// Whether a session starts in Code Mode (experimental). The flag is set when the
+// session is made here; the transcript's `repl-mode` marker covers one made
+// anywhere else, and one whose flag another bridge's older copy of flags.json
+// dropped. Asked at every spawn, because `claude` refuses to resume a Code Mode
+// session without the opt-in — see sessionSettings in
+// bridge/runtimes/claude/process.js.
+pool.codeModeOf = (id) => {
+    if (flags.get(id).codeMode) return true;
+    const rec = index.get(id);
+    return !!(rec && rec.meta && rec.meta.codeMode);
+};
+
 // And what it says while it works. Every surface that shows a session working
 // reads `runner.activity` off one SSE message, so deciding it here is what makes
 // all of them — a phone included — agree. See bridge/spinner.js.
@@ -1252,7 +1264,18 @@ pool.on('permission-resolved', (p) => {
     tickBoard();
     attentionChanged();
 });
-pool.on('notice', (n) => broadcast('notice', n));
+pool.on('notice', (n) => {
+    // What `claude` says about Code Mode is also what the session's flag should
+    // say. A resume refused because the session *is* in Code Mode turns the flag
+    // on, so the next send passes the opt-in; any other `code-mode-opt-in`
+    // notice means the session is running with the ordinary tools, and a badge
+    // saying otherwise would be wrong.
+    if (n.kind === 'code_mode' && n.sessionId) {
+        flags.set(n.sessionId, { codeMode: n.refusal === 'not_asked_headless' });
+        index.note(n.sessionId);
+    }
+    broadcast('notice', n);
+});
 // A Codex hook that failed or blocked. Codex writes nothing about it to the
 // rollout, so it is kept here (bridge/codex/hook-log.js) and sent to whoever is
 // following the conversation as the transcript row it will be on a re-read.
@@ -1716,6 +1739,9 @@ pool.on('forked', ({ from, to }) => {
     // most of what branching is while the feature is being worked on — drops a
     // row into the everyday window that nobody labelled.
     if (flags.get(from).test) flags.set(to, { test: true });
+    // And a copy of a Code Mode session is one: it was started with the opt-in,
+    // and its next resume needs it too.
+    if (pool.codeModeOf(from)) flags.set(to, { codeMode: true });
     index.note(to);
     broadcast('session-forked', { from, to });
 });

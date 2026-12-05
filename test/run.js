@@ -17,7 +17,7 @@ const path = require('path');
 const { freePort } = require('./free-port');
 
 const ROOT = path.join(__dirname, '..');
-const UNIT = ['auth.test.js', 'temp.test.js', 'recent.test.js', 'pulls.test.js',
+const UNIT = ['auth.test.js', 'code-mode.test.js', 'temp.test.js', 'recent.test.js', 'pulls.test.js',
     'pr-store.test.js', 'pr-owners.test.js',
     'taskboard.test.js', 'ports.test.js', 'free-port.test.js', 'spinner.test.js', 'changes.test.js',
     'restart.test.js', 'handoff.test.js', 'drafts.test.js', 'later.test.js', 'wakes.test.js', 'pr-autopilot.test.js',

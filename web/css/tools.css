@@ -490,3 +490,18 @@
 /* Dragging the grip over the transcript would otherwise select all of it. */
 body.term-resizing { user-select: none; cursor: row-resize; }
 
+
+/* A Code Mode script and the calls it made. The calls are whole .ev rows, so
+   they keep the seams and dots every call has; under the script they lose the
+   time gutter and step in behind a rule, which is what says whose they are. */
+.script-calls:empty { display: none; }
+.script-calls {
+    margin: 0 0 var(--sp-2) var(--sp-7);
+    padding-left: var(--sp-4);
+    border-left: 2px solid var(--s3);
+}
+.script-calls > .ev { display: block; padding-top: 0; padding-bottom: 0; }
+.script-calls > .ev > .ev-time { display: none; }
+.script-calls > .ev > .ev-body > .tool { margin: 0; }
+.script-calls > .ev + .ev > .ev-body > .tool { border-top: 1px solid var(--s1); }
+.tool.script .tname { color: var(--blue); }

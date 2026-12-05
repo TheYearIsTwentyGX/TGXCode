@@ -718,6 +718,12 @@ class SessionIndex extends EventEmitter {
             pinned: flags.pinned,
             archived: isArchived(this.flags, m, flags),
             test: flags.test,
+            // Started in Code Mode (experimental), and so resumed with it — the
+            // flag set when it was made here, or the transcript's own marker.
+            // No CACHE_VERSION bump for `meta.codeMode`: a cached row from before
+            // it has none, which is right for every transcript written before
+            // Code Mode existed, and one written since was scanned since.
+            codeMode: !!(flags.codeMode || m.codeMode),
             // Put aside until a time or an event — `{until, at}` — and why the
             // app archived it, if it did — `{reason, at, pr?}`. `autoSettle` is
             // `'never'` for a session kept out of auto-settle. bridge/settle.js.
@@ -1030,6 +1036,23 @@ class SessionIndex extends EventEmitter {
             offset: from + consumed };
     }
 
+    /**
+     * What the live tail remembers of a Code Mode session's scripts between
+     * chunks: which eval number is which script, and the last one. See
+     * `ctx.scripts` in buildEvents. Only for sessions that have had one.
+     */
+    _scriptMemory(sessionId) {
+        if (!this._scripts) this._scripts = new Map();
+        let m = this._scripts.get(sessionId);
+        if (!m) {
+            m = { evals: new Map(), last: null };
+            this._scripts.set(sessionId, m);
+            // A few dozen sessions tailed in a day; the oldest goes first.
+            if (this._scripts.size > 64) this._scripts.delete(this._scripts.keys().next().value);
+        }
+        return m;
+    }
+
     /** Events appended since `offset`. Used by the live tail. */
     readSince(sessionId, offset) {
         const rec = this.sessions.get(sessionId);
@@ -1063,7 +1086,7 @@ class SessionIndex extends EventEmitter {
         const { entries, consumed } = parseLines(buf);
         const sessionDir = path.join(rec.dir, sessionId);
         const subagentsByToolUse = readSubagentIndex(sessionDir);
-        const { events } = buildEvents(entries, { subagentsByToolUse });
+        const { events } = buildEvents(entries, { subagentsByToolUse, scripts: this._scriptMemory(sessionId) });
 
         return { reset: false, offset: offset + consumed, events: sessionNotes.merge(events, sessionId, offset) };
     }

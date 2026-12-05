@@ -1701,3 +1701,13 @@ select.flash { animation: flash-select var(--dur-flash) var(--ease); }
 
 /* "codex · read-only" in the header of a session this bridge cannot run. */
 .conv-sub .runtime-chip { font-family: var(--mono); font-size: var(--fs-xs); color: var(--text-3); }
+
+/* A Code Mode session, said once in the header. Read-only: the mode is fixed
+   when the session starts. */
+.conv-sub .code-mode-chip {
+    font-size: var(--fs-xs);
+    color: var(--blue);
+    border: 1px solid var(--blue-tint);
+    border-radius: var(--r);
+    padding: 0 var(--sp-2);
+}

@@ -101,7 +101,7 @@ const CWD = home;
         assert.strictEqual(r.status, 200);
         assert.deepStrictEqual(flags.get(r.body.sessionId),
             { pinned: false, archived: false, test: false, title: null,
-                snoozed: null, settled: null, autoSettle: null },
+                snoozed: null, settled: null, autoSettle: null, codeMode: false },
             `no flag at all for ${JSON.stringify(title)}`);
     }
     ok('absent, null or blank: no name, so the session names itself');
@@ -136,7 +136,7 @@ const CWD = home;
         const p = await call(draftsRoute, 'POST', `/api/drafts/${plain.id}/start`);
         assert.deepStrictEqual(flags.get(p.body.sessionId),
             { pinned: false, archived: false, test: true, title: null,
-                snoozed: null, settled: null, autoSettle: null });
+                snoozed: null, settled: null, autoSettle: null, codeMode: false });
         ok('starting a draft uses its title, and an unnamed one still names itself');
     }
 
