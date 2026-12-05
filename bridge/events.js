@@ -200,14 +200,25 @@ function sendBoardNow(client) {
 
 async function tickDevServers() {
     if (!board.timer) return;
-    // The board the 1Hz tick just built, not a second one. Building it again
-    // walks the whole index and takes a tail read per card, all of it thrown
-    // away except the ids — and then a third time when the chips have moved.
-    // `last` is empty only on the pass `syncBoard` fires before the first tick.
-    const ids = (board.last || buildBoard()).sessions.map(s => s.sessionId);
+    // The pass covers whoever the last build drew, so the board the 1Hz tick
+    // just built will do; building a second one would walk the whole index and
+    // take a tail read per card for nothing. `last` is empty only on the pass
+    // `syncBoard` fires before the first tick.
+    if (!board.last) buildBoard();
     try {
-        if (await overview.refreshDevServers(index, ids)) tickBoard();
+        if (await overview.refreshDrawn(index)) tickBoard();
     } catch { /* nothing here is worth failing a tick over */ }
+}
+
+/**
+ * The board for a client that polls it. With nobody on the stream no tick is
+ * running, so each read starts a dev-server pass for the next one to find —
+ * not awaited, and cached per session, so polling fast costs nothing extra.
+ */
+function pollBoard() {
+    const data = buildBoard();
+    if (!board.timer) overview.refreshDrawn(index).catch(() => { /* the next poll retries */ });
+    return data;
 }
 
 // ---------------------------------------------------------------------------
@@ -459,7 +470,7 @@ module.exports = {
     pushTail,
     sseSend, broadcast, streamBytes,
     dropClient, stopWatch,
-    syncBoard, buildBoard, tickBoard, sendBoardNow,
+    syncBoard, buildBoard, pollBoard, tickBoard, sendBoardNow,
     syncTaskboard, sendTaskboardNow,
     listPeers,
     startWatch, startAgentWatch, stopAgentWatch,

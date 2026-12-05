@@ -23,7 +23,9 @@
 // The expensive one is last for a reason: at one build a second, folding dev
 // servers into the same pass would mean probing ports sixty times a minute per
 // session. It refreshes on its own ~15s cycle and every build in between reads
-// whatever that last left behind.
+// whatever that last left behind. It covers every session the board draws,
+// idle ones and an orchestrator's folded workers included: a server usually
+// outlives the turn that started it.
 
 const fs = require('fs');
 const { recentActivity } = require('./transcript');
@@ -38,6 +40,10 @@ const HEADLINES = 3;
 
 // Dev servers cost real IO, and a port that came up ten seconds ago is not news.
 const DEVSERVER_TTL_MS = 15_000;
+
+// How many idle sessions one dev-server pass may read a whole transcript for.
+// See refreshDevServers.
+const IDLE_FIRST_FOLDS = 1;
 
 // A ceiling on the board, so that a machine with fifty live sessions draws a
 // screen rather than hanging. What falls off is reported rather than dropped
@@ -77,6 +83,12 @@ const devCache = new Map();
  * @type {Map<string, any>}
  */
 const devLast = new Map();
+
+/**
+ * Who the last build drew, for the dev-server pass: `busy` are the cards in
+ * `sessions`, `idle` the recent ones and the workers folded into a host.
+ */
+let drawn = { busy: [], idle: [] };
 
 /**
  * The board.
@@ -150,9 +162,20 @@ function build(index, pool, registry, { includeTest = false, now = Date.now() } 
     // was thrown away and re-read on every pass.
     const ids = new Set([...shown, ...recent].map(c => c.sessionId));
     tasks.keepOnly(ids);
-    keepOnly(devCache, ids);
-    keepOnly(devLast, ids);
-    keepOnly(devFold, ids);
+
+    // The dev-server caches also cover the workers drawn only inside a host's
+    // card, or their servers would be dropped a second after being found.
+    const busy = shown.map(c => c.sessionId);
+    const idleIds = new Set(recent.map(c => c.sessionId));
+    for (const c of [...shown, ...recent]) {
+        if (c.workers) for (const id of crewIds(crew, c.sessionId, present)) idleIds.add(id);
+    }
+    for (const id of busy) idleIds.delete(id);
+    drawn = { busy, idle: [...idleIds] };
+    const probed = new Set([...busy, ...idleIds]);
+    keepOnly(devCache, probed);
+    keepOnly(devLast, probed);
+    keepOnly(devFold, probed);
 
     return {
         at: Date.now(),
@@ -348,6 +371,34 @@ function crewOf(crew, id, present) {
     };
 }
 
+/** Every worker an orchestrator's card carries, active and folded away. */
+function crewIds(crew, id, present) {
+    if (!crew) return [];
+    const host = crew.hosts.get(id);
+    const q = present && present.has(id) ? crew.quiet.get(id) : null;
+    return [...(host ? host.workers.ids : []), ...(q ? q.all : [])];
+}
+
+/**
+ * A card's dev-server chips: its own, then, on an orchestrator's card, its
+ * workers', each naming the worker in `sessionId`. A worker folded into the card
+ * has nowhere else to show one. The lists are joined here and never stored, so
+ * liveDevServers still names every server under its one owner.
+ */
+function cardServers(id, workerIds) {
+    const own = devLast.get(id) || null;
+    const out = [...(own || [])];
+    const seen = new Set(out.map(d => d.port));
+    for (const w of workerIds) {
+        for (const d of devLast.get(w) || []) {
+            if (seen.has(d.port)) continue;
+            seen.add(d.port);
+            out.push({ ...d, sessionId: w });
+        }
+    }
+    return out.length ? out : own;
+}
+
 /**
  * A host's fingerprint covers its workers' too, so that a worker moving
  * re-renders the card it is drawn inside. Each worker's own card keeps its own.
@@ -534,7 +585,7 @@ function card(index, s, runner, reason, crew = null, present = null) {
         tasks: tasks.progress(s.sessionId, file),
 
         // Whatever the last dev-server pass left; null until the first one runs.
-        devservers: devLast.get(s.sessionId) || null,
+        devservers: cardServers(s.sessionId, crewIds(crew, s.sessionId, present)),
 
         // Where the last turn left things — `{text, source, at}` or null, exactly
         // as on the session summary; see bridge/standing.js. Hashed by the
@@ -647,23 +698,49 @@ function foldPorts(index, sessionId) {
  * One session at a time, with the loop given a chance to breathe between them —
  * still worth doing now that `foldPorts` reads only the appended bytes, because
  * the first pass over a session is a whole transcript and the port probes and
- * DevBrowser round trip are still real IO.
+ * DevBrowser round trip are still real IO. The socket table is read once and
+ * shared.
+ *
+ * `idle` sessions are asked the same question, but there can be dozens of them
+ * and none is in a hurry, so only IDLE_FIRST_FOLDS of those never read before
+ * get their whole transcript read in one pass. The rest are matched against the
+ * socket table alone until their turn comes, which already finds every server a
+ * session's own processes hold. The workers of any orchestrator named are added
+ * to `idle`, so that asking about an orchestrator covers its card.
+ *
+ * An idle session also needs more than its old word to gain a chip. A port with
+ * no process on this side (`unverified`, a Windows-side server) is claimed on
+ * the transcript alone, and one from a worker closed last week may by now be
+ * anything that answers there — which the phone proxy would then open. So an
+ * idle card keeps such a chip it already had, and takes no new one.
  */
-async function refreshDevServers(index, ids) {
-    if (!ids.length) return false;
+async function refreshDevServers(index, ids, { idle = [] } = {}) {
+    const busy = new Set(ids);
+    const rest = new Set(idle);
+    for (const id of ids) {
+        const o = index.orchestrators && index.orchestrators.get(id);
+        for (const w of (o && o.workers) || []) rest.add(w.id);
+    }
+    for (const id of busy) rest.delete(id);
+    if (!busy.size && !rest.size) return false;
 
     let titles = {};
     try { titles = await devbrowser.titles(); } catch { /* not running; ports still probe */ }
 
+    let sweep = null;
+    let firstFolds = IDLE_FIRST_FOLDS;
     let moved = false;
-    for (const sessionId of ids) {
+    for (const sessionId of [...busy, ...rest]) {
         await breathe();
         const before = JSON.stringify(devLast.get(sessionId) || null);
         try {
             const next = await cached(devCache, sessionId, DEVSERVER_TTL_MS, async () => {
-                const ports = foldPorts(index, sessionId);
-                const summary = ports && index.summary(sessionId);
+                const summary = index.summary(sessionId);
                 if (!summary) return null;
+                const read = busy.has(sessionId) || devFold.has(sessionId) || firstFolds-- > 0;
+                const ports = read ? foldPorts(index, sessionId) : new Map();
+                if (!ports) return null;
+                if (!sweep) sweep = devservers.heldPorts();
                 const found = await devservers.enrich(
                     [...ports.values()], titles, {
                         id: sessionId,
@@ -671,11 +748,13 @@ async function refreshDevServers(index, ids) {
                         worktreeName: summary.worktree && summary.worktree.name,
                         projectName: summary.projectName,
                         lastTs: summary.lastTs,
-                    });
+                    }, { held: await sweep });
                 // Only the ports something is actually answering on. `enrich`
                 // also returns a few recently-dead ones, which are useful
                 // context in the conversation view and noise on a card.
-                return found.ports.filter(d => d.listening)
+                const had = new Set((devLast.get(sessionId) || []).map(d => d.port));
+                return found.ports
+                    .filter(d => d.listening && (busy.has(sessionId) || !d.unverified || had.has(d.port)))
                     .map(d => ({ port: d.port, title: d.title, owned: d.owned, http: d.http === true }));
             });
             devLast.set(sessionId, next || null);
@@ -685,10 +764,16 @@ async function refreshDevServers(index, ids) {
     return moved;
 }
 
+/** The pass over everything the last `build` drew. */
+function refreshDrawn(index) {
+    return refreshDevServers(index, drawn.busy, { idle: drawn.idle });
+}
+
 /**
  * Every listening dev server the last pass found, as `{sessionId, port, title,
- * http}`. What bridge/preview-proxy.js may reach: exactly the chips a phone
- * sees on its board cards, and nothing the pass has not looked at.
+ * http}`, under the session it belongs to. What bridge/preview-proxy.js may
+ * reach: the chips a phone sees on its board, and nothing the pass has not
+ * looked at.
  */
 function liveDevServers() {
     const out = [];
@@ -708,6 +793,6 @@ function workingDir(summary) {
 const breathe = () => new Promise(resolve => setImmediate(resolve));
 
 module.exports = {
-    build, refreshDevServers, liveDevServers, recentSince, activityAt, hostWorkers, capUnits, foldWorkerSigs, why,
+    build, refreshDevServers, refreshDrawn, liveDevServers, recentSince, activityAt, hostWorkers, capUnits, foldWorkerSigs, why,
     DEVSERVER_TTL_MS, STUCK_MS, MAX_CARDS, MAX_RECENT, MAX_QUIET,
 };

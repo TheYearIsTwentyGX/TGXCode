@@ -2568,6 +2568,11 @@ devbrowser title 5006 "add-company-flow"
 Live ports are always offered; a couple of recently-dead ones are shown greyed
 out so a server that has gone away is visible rather than silently missing.
 
+A port a session's own processes hold is found even if the conversation never
+names it. If an orchestrator starts a server inside one of its workers'
+worktrees, it counts as the worker's. On the live board an orchestrator's card
+also shows its workers' servers, and idle sessions keep theirs current.
+
 ### Stopping one
 
 The chip's end button ends the server. Two clicks, because the chips are

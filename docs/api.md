@@ -2922,6 +2922,17 @@ Which session a port belongs to is decided by the kernel, not by the transcript.
    is `ours` when `/proc/<pid>/cwd` lies inside this session's workspace, meaning
    the worktree or checkout above it.
 
+**One exception to rule 1: an orchestrator's server in a worker's worktree is the
+worker's.** When the named session is an orchestrator and the process is running in
+the worktree of one of its workers (`cd <worker's worktree> && node server.js` in
+the orchestrator's own shell), the port belongs to that worker everywhere: its
+`ours`, `session`, the `session` on `GET /api/devservers/owner`, its board card and
+the phone proxy. The orchestrator's own route no longer lists it, and counts it in
+`elsewhere` if its transcript names the port. Only into a worktree under
+`.claude/worktrees/` that the orchestrator is not itself working in, and only from
+an orchestrator down to its own worker. Of several workers in one worktree, the one
+it was created for has it, then the earliest spawned.
+
 A port this session's processes hold is found **even if the transcript never
 mentions it**. Such a port comes back with `source: "process"`. There is one
 exception: a port inside the kernel's ephemeral range
@@ -2942,7 +2953,8 @@ Why neither simpler approach works:
 Each port carries these fields:
 
 - `port`, `title`, `listening`, `stopped`, `source`, `evidence`.
-- `session` (**string or null**): the session id in the holder's environment.
+- `session` (**string or null**): the session the holder belongs to — the id in its
+  environment, or the worker's under the exception above.
 - `workspace` (**string or null**): where the holder is running.
 - `ours`.
 - `foreign`: held by another session or workspace, or, for a dead port, last seen
@@ -3075,7 +3087,7 @@ waiting, running }`, already ordered needs-you-first. A card is:
 | **`workers`** | **object or null** — on an orchestrator's card when it carries workers, null otherwise: `{ids: string[], queued: [{id, title, at}], idle: number, finished: number, own: boolean, paused: boolean, quiet: [{id, title, state, at, standing}]}`. Set on an orchestrator card in `sessions` that carries active workers or queued spawns, **and** on any orchestrator card — in `sessions` or in `recent` — that has quiet workers (below); the second kind has `ids: []`, `queued: []` and `own: true`. `ids` are the session ids of its *active* open workers — a reason of `ask`, `here`, `error` or `elsewhere` — whose cards are elsewhere in `sessions`, ordered asks that are yours first, then errors, then asks the orchestrator has, then by when each was started. `queued` are spawns waiting behind the orchestrator's `maxRunning` and have no session yet (`title` a string or null, `at` epoch ms, or 0 when the spawn recorded none). **`quiet`** is an array of objects, its *quiet* workers — open ones with no active reason, and closed ones — which have **no card of their own anywhere on the board**: `id` string (a session id), `title` string or null, `state` `"idle"` (open) or `"finished"` (closed), `at` epoch ms or null (the session's last activity, `lastTs` else file mtime), `standing` string or null (the session's `standing.text`). Idle first, then finished, newest first within each, **at most 20**. `idle` and `finished` are the uncapped counts of those same two kinds, so `idle + finished - quiet.length` is how many were left off the list. A *pinned* worker, or one whose session is missing (deleted, or a test session the bridge is not listing), is in neither the list nor the counts — see below. An archived one is listed: closing a worker archives its session by default, so most `finished` rows are archived sessions, which still open. `own` is false when the orchestrator is on the board only because of its workers — it has no reason of its own, or only `pinned`, which does not count. Part of `sig`, and so are the worker cards it lists: a change on any of them, or on a `quiet` row, moves this card's `sig`. (Until this release `quiet` did not exist, `idle` counted pinned workers too, and the quiet workers were also cards in `recent`.) |
 | **`headlines[]`** | **array of objects**, not strings — `{text, ts}`, oldest first, up to three |
 | `tasks` | object or null — **five fields, and no items**: `{done: number, total: number, current: string\|null, idle: boolean, ts: string\|null}`. `current` is the in-progress task's `activeForm`. `idle` is true when work is left and *nothing* is in progress — a list that has stopped, not one between steps. `ts` is ISO 8601 and non-null only when the answer came from a `TodoWrite` in the transcript rather than from `~/.claude/tasks`. **The items are not here** — `GET /api/sessions/:id/tasks` has them. (Previously documented as `{done, total, current, ts}`, which was true of only one of the two sources: the directory returned `idle` and no `ts`, the transcript the reverse.) |
-| **`devservers`** | **array of objects or null** — `{port, title, owned, http}`, listening ports only, attributed and probed exactly as on `/api/sessions/:id/devservers`. `owned` means DevBrowser's title for the port is this session's worktree or project name. It is a hint for whether opening a tab should also name it, and says nothing about whose server it is; `null` until the first probe has run |
+| **`devservers`** | **array of objects or null** — `{port: number, title: string or null, owned: bool, http: bool, sessionId?: string}`, listening ports only, attributed and probed exactly as on `/api/sessions/:id/devservers`. **An orchestrator's card with `workers` set also lists its workers' servers**, active and quiet (uncapped by `quiet`'s 20), after its own; those entries carry `sessionId`, the worker that owns the server, and entries of the card's own session have no `sessionId`. A port appears once per card. An active worker's server is therefore on two cards, the worker's own (without `sessionId`) and the orchestrator's. `owned` means DevBrowser's title for the port is this session's worktree or project name. It is a hint for whether opening a tab should also name it, and says nothing about whose server it is; `null` until the first probe has run (an orchestrator's card is non-null as soon as any of its workers has one) |
 | **`standing`** | **object or null** — `{text, source, at}`, exactly as on a session summary (`text` a string of at most 80 characters, `source` `"model"` or `"extract"`, `at` epoch ms), and null as often. Part of `sig`, so a new line moves the card's fingerprint and an `overview` push follows it. The web board draws it on full and compact cards alike, and hides it while `runner.state` is `busy` |
 | `sig` | string — see below |
 
@@ -3141,12 +3153,26 @@ here, and nor can a quiet worker of an orchestrator that is on the board (it is 
 orchestrator's `workers.quiet` instead — see above). Capped at 12 with the remainder in `recentHidden`, as `sessions` is capped at 24 with
 `hidden`.
 
-`devservers` is not refreshed for a recent card, and that budget goes to what is running.
-A session that has just gone quiet keeps the chips its last pass found — a dev server
-usually outlives the turn that started it — and one that was never on the board has none.
+`devservers` is refreshed for **every session the board draws**: cards in `sessions`,
+cards in `recent`, and the workers folded into an orchestrator's card. A server usually
+outlives the turn that started it, so an idle session's chips appear and disappear with
+the server, not with the turn. The pass runs about every 15 seconds while anything is
+subscribed to `overview`; with nothing subscribed, each `GET /api/overview` starts one
+without waiting for it, so a client that polls sees its result on a **later** poll.
+
 The probe costs a whole transcript read the first time it sees a session and only the
 bytes appended since on every pass after; port detection folds forward, so there is
-nothing to recompute from the beginning.
+nothing to recompute from the beginning. Idle sessions' first reads are rationed to one
+per pass. Until a session's turn comes it is matched against the socket table alone,
+which already finds every server its own processes hold (`source: "process"` on the
+per-session route) outside the ephemeral range; a hand-started server known from its
+transcript can take a few minutes to appear after a bridge restart.
+
+**One difference from the per-session route:** a port with no process on this side
+(`unverified` there — a Windows-side server under WSL) is claimed on the transcript's
+word alone, so a session gains one only while its own card is in `sessions` (or when a
+ticket is asked for with its id). A `recent` card or a quiet worker keeps one it already
+had, and takes no new one.
 
 Also pushed as the `overview` SSE event, so most clients never call this — but it is
 the right answer to "what is happening right now", and anything that wants that
@@ -9619,7 +9645,8 @@ server's paths there, behind the gate below. Only `/__tgx/` is reserved.
 **Which ports.** A port is reachable while either
 
 - the board shows it as a session's dev server **and it answered as HTTP**: an entry
-  in some session's `devservers` on `GET /api/overview` with `http: true`; or
+  in some card's `devservers` on `GET /api/overview` with `http: true`, including a
+  worker's entry on its orchestrator's card; or
 - a project command declaring `web: true` is running on it (§*Project commands*).
 
 A port a session holds that did not answer as HTTP (a database, a debugger) is not
@@ -9638,8 +9665,8 @@ ticket with that `sessionId` (below), which looks first.
 Normal token auth, and **the one route under `/api/preview/` a remote caller may
 use**. Body `{port: integer, sessionId?: string}`. `sessionId` is the session whose
 chip was tapped; when the port is not reachable yet, the bridge looks at that
-session's dev servers first, so a just-restarted bridge does not refuse a port the
-phone can see.
+session's dev servers first — and, for an orchestrator, its workers' — so a
+just-restarted bridge does not refuse a port the phone can see.
 
 | Status | Body | When |
 |---|---|---|
@@ -9736,7 +9763,9 @@ Local only. `200 {enabled: bool, suffix: string or null, suffixes: string[], por
 [{port: number, url: string, source: "session" | "command", sessionId: string or
 null, title: string or null, label: string or null}]}` — what Settings → Browser
 preview shows as *Phone access*. `ports` is the reachable list (empty when no suffix
-is configured); `url` has no path.
+is configured); `url` has no path. A port is listed once, and a `session` entry's
+`sessionId` is the session that owns the server: for a worker's server, the worker, even
+though its orchestrator's card shows it too.
 
 ## Publishing to GitHub
 

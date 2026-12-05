@@ -76,6 +76,7 @@ const laterDelivery = require('./later-delivery');
 const wakes = require('./wakes');
 const prAutopilot = require('./pr-autopilot');
 const { Orchestrators } = require('./orchestrators');
+const devservers = require('./devservers');
 const { Attempts } = require('./attempts');
 const orchestration = require('./orchestration');
 const { pair } = require('./pairing');
@@ -278,6 +279,8 @@ index.later = later;
 // So a summary says which session is an orchestrator and which works for one,
 // and the rail can nest the workers. Absent, neither field appears.
 index.orchestrators = orchestrators;
+// So a server an orchestrator started in a worker's worktree is the worker's.
+devservers.init({ orchestrators, summaryOf: (id) => index.summary(id) });
 // So a summary says which attempt of which group it is. Absent, every summary
 // carries `attempt: null`.
 index.attempts = attempts;
