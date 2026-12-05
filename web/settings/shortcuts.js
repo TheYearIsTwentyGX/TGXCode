@@ -15,6 +15,7 @@ import { state } from '../state.js';
 import {
     paintDashBadge, paintLiveBadge, paintNotesBadge, paintTaskboardBadge,
 } from '../app.js';
+import { paintFormatHints } from '../composer/formatting.js';
 import { paintDraftsBadge } from '../drafts.js';
 import { paintSchedBadge } from '../schedules.js';
 import { renderHeaderActions } from '../transcript/conversation.js';
@@ -178,6 +179,7 @@ export function paintShortcutHints() {
     paintDraftsBadge();
     paintSchedBadge();
     paintLiveBadge();
+    paintFormatHints();
     dom.btnSettings.title = keys.hint('Settings', 'view.settings');
     // Builds the terminal button's title from the session's cwd, and returns on
     // its own when there is no session to build one from.

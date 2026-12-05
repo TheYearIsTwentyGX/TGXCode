@@ -674,6 +674,11 @@
 }
 .ev-user .ev-label { color: var(--peach); }
 .ev-user .prose { color: var(--text); }
+/* Your turn sits on --s3, which is what inline code and a table head are drawn
+   on everywhere else: one step up, or what you marked as code does not show. */
+.ev-user .prose :is(:not(pre) > code, th) { background: var(--s5); }
+.ev-user .prose blockquote { border-left-color: var(--s6); }
+.ev-user .prose strong { font-weight: 700; }
 
 /* A turn drawn at Send, before the transcript has it. Full strength, because the
    message is real and on its way — what is missing is only the time it was

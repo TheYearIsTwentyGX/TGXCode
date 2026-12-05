@@ -142,6 +142,7 @@ import { orchPageTick } from './orchestrator-page.js';
 import { STUCK_MS } from './orchestrator-model.js';
 import { digestOnResolved, digestOnRunner, wireDigest } from './digest.js';
 import { adoptAttachments, dragHasFiles, wireAttachments } from './composer/attachments.js';
+import { wireFormatting } from './composer/formatting.js';
 import { applyLater, closeLater, loadLater, wireLater } from './composer/later.js';
 import { updateMentionMenu } from './composer/mentions.js';
 import { applyQueue, renderQueue, wireQueue } from './composer/queue.js';
@@ -4496,6 +4497,7 @@ dom.input.addEventListener('keydown', (e) => {
 
 wireSlash();
 wireComposerFind();
+wireFormatting(live, { bar: dom.fmtBar, toggle: dom.btnFormat, sends: enterSends });
 
 // Two stops, because the consequences differ. The first asks the turn to end
 // where it is, which leaves the session resumable and the transcript coherent.
@@ -4657,6 +4659,8 @@ wirePrRefs();
 // The Start-a-session dialog's first-message box, built in new-session/dialog.js.
 wireComposer(newC);
 wireAttachments(newC);
+// Enter in this box never starts the session, so every Enter is a newline.
+wireFormatting(newC, { bar: dom.newFmtBar, toggle: dom.newBtnFormat, sends: () => false });
 
 wireWispr();
 wireNewDialog();

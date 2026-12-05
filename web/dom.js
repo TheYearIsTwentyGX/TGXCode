@@ -24,6 +24,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'queue', 'queue-list', 'queue-count', 'queue-clear',
     'later', 'btn-later', 'later-menu',
     'btn-wispr', 'wispr-menu', 'new-btn-wispr', 'new-wispr-menu',
+    'fmt-bar', 'btn-format', 'new-fmt-bar', 'new-btn-format',
     'set-g-wispr', 'wispr-list', 'wispr-add',
     'model', 'effort', 'perm', 'btn-new', 'btn-new-menu', 'new-menu', 'hide-done', 'hide-done-count',
     'rail-sort', 'sort-menu', 'rail-fold',

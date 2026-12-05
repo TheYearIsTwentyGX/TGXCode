@@ -37,7 +37,8 @@ Shortcuts: `Enter` send (or `Ctrl+Enter`, and *Settings → Keyboard* swaps the
 two), `Ctrl+1`–`Ctrl+9` the nine things the main pane can show, `Ctrl+F` find
 in the conversation with `F3`/`Shift+F3` for the next and previous match,
 `Ctrl+H` find and replace in the message you are writing (`Ctrl+Alt+F` for
-find alone),
+find alone), `Ctrl+B` / `Ctrl+I` / `Ctrl+E` bold, italic and code there (*Formatting
+the message* has the rest),
 `Ctrl+K` the command palette (sessions, views and every header button in one
 searchable list; press it again with words typed to hand them to the rail's
 filter), `Ctrl+Shift+K` the rail filter, `Ctrl+N` new session, ``Ctrl+` `` the terminal, `Ctrl+/`
@@ -449,6 +450,55 @@ searching the conversation. `Ctrl+F` is still the conversation's find everywhere
 but inside this bar, where it goes back to the bar's own field. Both message
 chords can be rebound under *Settings → Keyboard → Composer*, and neither fires
 from the terminal, where `Ctrl+H` is backspace.
+
+### Formatting the message
+
+A message is Markdown: your own turns are drawn through the same renderer as the
+agent's, and the agent reads the marks as formatting. **Aa**, beside the box,
+shows a row of tools for writing them, in the composer and in the Start-a-session
+dialog; the window remembers whether it is out. The shortcuts work either way.
+
+| Tool | Shortcut | Writes |
+|---|---|---|
+| Bold | `Ctrl+B` | `**text**` |
+| Italic | `Ctrl+I` | `*text*` |
+| Strikethrough | `Ctrl+Shift+X` | `~~text~~` |
+| Inline code | `Ctrl+E` | `` `text` `` |
+| Code block | `Ctrl+Shift+C` | a fence; *Lang* beside the button sets its language |
+| Link | `Ctrl+Shift+L` | `[text](url)` |
+| Numbered list | `Ctrl+Shift+7` | `1. ` |
+| Bulleted list | `Ctrl+Shift+8` | `- ` |
+| Task list | | `- [ ] ` |
+| Quote | `Ctrl+Shift+9` | `> ` |
+| Heading | | `## ` |
+| Table | | a two-column table |
+
+- **A selection is wrapped; the same tool again unwraps it.** With nothing
+  selected the marks go in around the caret, and the shortcut at the end of a bold
+  run steps out past it, so `Ctrl+B`, type, `Ctrl+B` works. Over several lines,
+  each line is marked inside its own list or quote marker, and inline code becomes
+  a block. Italic takes in the whole of a half-selected word, since the renderer
+  draws no italic inside one.
+- **The line tools** apply to every line the selection touches. The three lists
+  replace one another, and numbering carries on from the item above.
+- **Link** on selected text leaves `url` selected to type or paste over; on a
+  selected address it leaves the caret where the text goes. In a finished link it
+  takes the link off.
+- **A newline inside a list or quote carries it on**, with the next number or an
+  unticked box, and on an empty item steps out one level, then out of the list.
+  The newline is whichever key makes one: `Shift+Enter`, or `Enter` under
+  *Composer send* → *Ctrl+Enter sends*, and always in the Start dialog. An
+  `Enter` that sends still sends.
+- **`Tab` / `Shift+Tab`** nest and un-nest a list item with its children. Where
+  there is nothing to do (the first item, one already nested as far as it goes,
+  ordinary text) `Tab` moves focus as before, and while the `/` or `@` menu is up
+  it picks from that.
+- **Each of these is one `Ctrl+Z`.** Inside a code block the newline and `Tab` are
+  left alone. None of the chords fires outside a message box, so `Ctrl+Shift+C`
+  still copies in the terminal.
+
+`Ctrl+K` is the command palette, which is why Link is not on it. The chords are
+under *Settings → Keyboard → Formatting* and can be rebound there.
 
 ### The send queue holds messages back on purpose
 
@@ -1387,7 +1437,8 @@ remembered per session.
 **The shortcut table** covers every one: the views; *Start a session*,
 *Filter sessions*, the *Terminal* (``Ctrl+` ``) and the four walks (next and
 previous session, next and previous message); the composer's *Snippets*
-(`Ctrl+/`), the four picker cycles and the two message finds; and the three find shortcuts. *Change* listens for a chord and swallows it, so binding
+(`Ctrl+/`), the four picker cycles and the two message finds; the nine formatting
+chords (*Formatting the message*); and the three find shortcuts. *Change* listens for a chord and swallows it, so binding
 `Ctrl+4` does not open the dashboard on the way past; *Unbind* leaves a command
 with no shortcut, which is a thing you can ask for and is not the same as
 resetting it; *Reset* puts it back to the default by removing the override
