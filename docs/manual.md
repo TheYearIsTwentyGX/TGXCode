@@ -305,17 +305,34 @@ reachable by an agent.
   gives up and marks it failed so a person looks. Retry starts it over with a fresh
   three tries. An agent can ask about one later with `phone_install_status` rather
   than filing the same build again.
-- **The woken session resumes in plan mode.** It reads the message, checks the
-  claim against the files it names, and comes back with a plan — so it lands in
-  *needs you* on the board, with something to approve, rather than having edited a
-  checkout nobody was watching. You are handed a decision, not a fait accompli.
+- **A woken session resumes in plan mode; one you are working in keeps its own.**
+  *Settings → Messages between sessions* decides, per kind of recipient, whether a
+  handoff may touch the mode: *Sender chooses permission mode*, *Force Plan Mode*
+  or *Never change permission mode*, with a default and an override each for an
+  **orchestrator**, a **currently active** session (this window has a process for
+  it) and an **inactive** one (no process, so the message resumes it). Shipped:
+  the sender chooses, orchestrators are never changed, and inactive sessions are
+  put in plan — so a session woken for the message checks the claim, comes back
+  with a plan and lands in *needs you* on the board rather than having edited a
+  checkout nobody was watching. Where the sender chooses, `message_session` takes
+  `permissionMode`; leaving it out, or `inherit`, keeps the mode.
+- **A sender cannot hand out more than it has.** It may not set a mode above its
+  own (`plan` < `manual` < `acceptEdits` < `auto` < `dontAsk` <
+  `bypassPermissions`), and no message ever sets Bypass permissions. A request
+  over that is not watered down to something nobody asked for: the mode is left
+  as it was, the message is still delivered, and both ends are told. A session
+  mid-turn keeps its mode too, because switching it would change your turn under
+  you. The recipient's card says which mode it was put in, or that it was left,
+  and why.
 - **A session in plan mode cannot hand off**, and that turns out to be the right
   shape rather than a limitation. Plan mode routes every tool that is not plainly
   read-only through an approval card whatever is on `--allowedTools` — measured,
   not assumed. So the sender this feature exists for still works, because an agent
-  that has just *changed* something was never in plan mode; and the session woken
-  *by* a handoff cannot pass the work on to a third one, which is the containment
-  the wrapper asks for in prose, enforced.
+  that has just *changed* something was never in plan mode; and a session woken
+  *in plan* by a handoff cannot pass the work on to a third one, which is the
+  containment the wrapper asks for in prose, enforced. A recipient left in another
+  mode *can* hand on; the wrapper still tells it not to, and the rate limit below
+  is what stops a loop.
 - **The sender is told to stop there.** The tool's own reply says so, the wrapper
   around the message says so, and the bridge enforces it: one handoff per pair per
   minute, twenty an hour. Two agents that each think the other should know

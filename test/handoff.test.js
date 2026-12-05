@@ -58,6 +58,27 @@ assert.ok(!parsed.text.includes('plan mode'), 'the trailer is not part of the me
 assert.ok(wrapped.includes('plan mode'), 'but it is in what the model receives');
 ok('the standing instructions stay out of what is rendered');
 
+// The mode it ran in, and why, travel in the tag — the bridge's words, for the
+// card — and the trailer only claims plan mode when that is what it is.
+{
+    const note = 'Permission mode left as acceptEdits (the sender asked for "bypass" <x>).';
+    const w = handoffEnvelope({ text: MSG, fromId: 'a', mode: 'acceptEdits', modeNote: note });
+    const p = parseHandoff(w);
+    assert.strictEqual(p.mode, 'acceptEdits');
+    assert.strictEqual(p.modeNote, 'Permission mode left as acceptEdits (the sender asked for bypass x).',
+        'scrubbed like every other attribute');
+    assert.strictEqual(p.text, MSG);
+    assert.ok(!w.includes('plan mode'), 'a session not in plan is not told it is');
+    assert.ok(w.includes('in acceptEdits mode'), 'it is told the mode it is in');
+    assert.ok(w.includes('do not hand\nthis on to a third session'), 'and still not to pass it on');
+    // A handoff from before the attributes: no mode, no note, and still a card.
+    const old = parseHandoff(wrapped.replace(/ mode="[^"]*"/, ''));
+    assert.strictEqual(old.mode, null);
+    assert.strictEqual(old.modeNote, null);
+    assert.strictEqual(old.text, MSG);
+}
+ok('the mode and its note ride in the tag, and the trailer follows the mode');
+
 // --- provenance is optional -----------------------------------------------
 // `from` is whatever the sending session was started as, and a session that has
 // forked since reports an id nothing can look up. A card with no sender is worth

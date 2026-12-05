@@ -1057,6 +1057,8 @@
     font: 400 var(--fs-sm)/var(--lh-base) var(--sans);
     color: var(--text-4);
 }
+/* which permission mode it ran in, and why — under the message, not above it */
+.ev-handoff .handoff-mode { margin: var(--sp-3) 0 0; }
 .ev-handoff .subagent-btns { margin-top: var(--sp-4); }
 
 /* an orchestrator instructing this worker. The handoff card's shape, since it
