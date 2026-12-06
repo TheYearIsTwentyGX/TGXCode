@@ -611,18 +611,64 @@ function stageFile({ id, skill, file } = {}) {
     return { ...out, text: buf.toString('utf8'), truncated: false };
 }
 
+const MAX_TARGETS = 64;
+
 /**
- * Write ticked skills from a staging into a skills root, if the staging is
- * still exactly what was shown.
- * @param {{id, digest, skills: string[], target: {runtime, scope}, project?, overwrite?}} body
+ * The destinations of one install, resolved and de-duplicated. `targets` when
+ * it is an array; otherwise the single `target` (and top-level `project`) that
+ * clients before multi-target installs send. Every one goes through
+ * `skills.targetRoot`, so a bad runtime, scope or project refuses the whole
+ * request before anything is read or written.
  */
-function install({ id, digest, skills: chosen, target = {}, project, overwrite = false, confirmedRisk = false } = {}) {
+function resolveTargets({ targets, target, project, overwrite }) {
+    const list = Array.isArray(targets) ? targets : [{ ...(target || {}), project: (target && target.project) || project }];
+    if (!list.length) throw refuse('invalid', 'choose at least one place to install into');
+    if (list.length > MAX_TARGETS) throw refuse('invalid', `at most ${MAX_TARGETS} places in one install`);
+    const out = [];
+    const seen = new Map();
+    for (const t of list) {
+        if (!t || typeof t !== 'object') throw refuse('invalid', 'each target is {runtime, scope, project?}');
+        const root = skills.targetRoot(t.runtime, t.scope, t.project);
+        const ow = typeof t.overwrite === 'boolean' ? t.overwrite : overwrite === true;
+        const dup = seen.get(root.dir);
+        // The same directory named twice is one destination; replacing wins if either says so.
+        if (dup) { dup.overwrite = dup.overwrite || ow; continue; }
+        const d = {
+            root, overwrite: ow,
+            target: { runtime: root.runtime, scope: root.scope, ...(root.scope === 'project' ? { project: path.dirname(path.dirname(root.dir)) } : {}),
+                dir: root.dir, label: root.label },
+        };
+        seen.set(root.dir, d);
+        out.push(d);
+    }
+    return out;
+}
+
+/**
+ * Write ticked skills from a staging into one or more skills roots, if the
+ * staging is still exactly what was shown.
+ *
+ * - The digest, the re-hash and the red-skill gate are checked once for the
+ *   whole request, whatever the number of destinations.
+ * - Every destination × skill is checked for a clash before any is written, so
+ *   a conflict refuses the request with nothing on disk.
+ * - A write that fails after that (a read-only project, a full disk) is
+ *   reported on its row and the rest go ahead. Nothing is rolled back: each
+ *   destination is already all-or-nothing (bridge/skills.js `placeTree`), the
+ *   destinations do not depend on each other, and undoing a write is more
+ *   writes on the same failing disk. The staging is kept when anything failed,
+ *   so the failed destinations can be retried from the same preview.
+ *
+ * @param {{id, digest, skills: string[], targets?: {runtime, scope, project?, overwrite?}[],
+ *          target?: {runtime, scope}, project?, overwrite?, confirmedRisk?}} body
+ */
+function install({ id, digest, skills: chosen, targets, target, project, overwrite = false, confirmedRisk = false } = {}) {
     sweep();
     const st = typeof id === 'string' && stages.get(id);
     if (!st) throw refuse('not-found', 'that preview has expired; fetch it again');
     if (typeof digest !== 'string' || digest !== st.digest) throw refuse('conflict', 'that is not the preview this import was staged as');
     if (!Array.isArray(chosen) || !chosen.length) throw refuse('invalid', 'tick at least one skill');
-    const root = skills.targetRoot(target.runtime, target.scope, project);
+    const dests = resolveTargets({ targets, target, project, overwrite });
     const picks = [];
     for (const name of chosen) {
         const row = st.skills.find(r => r.folder === name);
@@ -630,17 +676,21 @@ function install({ id, digest, skills: chosen, target = {}, project, overwrite =
         if (row.problem) throw refuse('invalid', `${name}: ${row.problem}`);
         picks.push(row);
     }
-    // A red skill needs the warning to have been agreed to, by whichever client sent this.
+    // A red skill needs the warning to have been agreed to, by whichever client sent this,
+    // once for every place it goes.
     const risky = picks.filter(r => r.safety && r.safety.requiresConfirm);
     if (risky.length && confirmedRisk !== true) {
         const err = refuse('unconfirmed', `${risky.map(r => r.folder).join(', ')} ${risky.length === 1 ? 'is' : 'are'} rated red; `
             + 'install again with confirmedRisk: true once the warning has been read');
-        err.detail = { skills: risky.map(r => ({ folder: r.folder, score: r.safety.score, level: r.safety.level })) };
+        err.detail = {
+            skills: risky.map(r => ({ folder: r.folder, score: r.safety.score, level: r.safety.level })),
+            destinations: dests.map(d => d.target),
+        };
         throw err;
     }
+    // The bytes on disk must still be the bytes on screen: once, not once per destination.
     for (const row of picks) {
         const name = row.folder;
-        // The bytes on disk must still be the bytes on screen.
         let now;
         try { now = manifestOf(row.abs); } catch { throw refuse('conflict', `${name} changed since it was shown`); }
         const same = !now.problem && now.files.length === row.files.length
@@ -649,17 +699,49 @@ function install({ id, digest, skills: chosen, target = {}, project, overwrite =
     }
     const names = picks.map(r => r.installAs);
     if (new Set(names).size !== names.length) throw refuse('invalid', 'two of those skills would install under the same name');
-    if (!overwrite) {
-        const clash = names.find(n => fs.existsSync(path.join(root.dir, n)));
-        if (clash) throw refuse('exists', `${clash} already exists in ${root.label}`);
+    // Every clash, everywhere, before anything is written.
+    const conflicts = [];
+    for (const d of dests) {
+        for (const row of picks) {
+            const p = skills.destProblem(d.root, row.installAs, { overwrite: d.overwrite });
+            if (p) conflicts.push({ target: d.target, skill: row.installAs, dir: path.join(d.root.dir, row.installAs), status: p.code, error: p.message });
+        }
     }
-    const installed = [];
-    for (const row of picks) {
-        const placed = skills.placeTree(row.abs, root, row.installAs, { overwrite });
-        installed.push({ name: row.installAs, dir: placed.dir, ...(placed.trashed ? { trashed: placed.trashed } : {}) });
+    if (conflicts.length) {
+        // A clash Replace cannot clear (a symlink, a read-only root) names the refusal; otherwise it is `exists`.
+        const first = conflicts.find(c => c.status !== 'exists') || conflicts[0];
+        const more = conflicts.length > 1 ? ` (and ${conflicts.length - 1} more)` : '';
+        const err = refuse(first.status, `${first.error}${more}; nothing was installed`);
+        err.detail = { conflicts };
+        throw err;
     }
-    discard(id);
-    return { installed, root: { runtime: root.runtime, scope: root.scope, dir: root.dir, label: root.label } };
+    const results = [];
+    for (const d of dests) {
+        for (const row of picks) {
+            const base = { target: d.target, skill: row.installAs, dir: path.join(d.root.dir, row.installAs) };
+            try {
+                const placed = skills.placeTree(row.abs, d.root, row.installAs, { overwrite: d.overwrite });
+                results.push({ ...base, status: placed.trashed ? 'replaced' : 'installed', ...(placed.trashed ? { trashed: placed.trashed } : {}) });
+            } catch (err) {
+                results.push({ ...base, status: err.code === 'exists' ? 'exists' : 'failed', error: err.message || String(err),
+                    ...(err.trashed ? { trashed: err.trashed } : {}) });
+            }
+        }
+    }
+    const failed = results.filter(r => r.status === 'failed' || r.status === 'exists').length;
+    if (!failed) discard(id);
+    const out = {
+        results,
+        installed: results.filter(r => r.status === 'installed' || r.status === 'replaced')
+            .map(r => ({ name: r.skill, dir: r.dir, ...(r.trashed ? { trashed: r.trashed } : {}) })),
+        failed,
+        kept: failed > 0,
+    };
+    if (dests.length === 1) {
+        const r = dests[0].root;
+        out.root = { runtime: r.runtime, scope: r.scope, dir: r.dir, label: r.label };
+    }
+    return out;
 }
 
 function discard(id) {
@@ -763,7 +845,7 @@ async function search(q) {
 }
 
 module.exports = {
-    STAGE_TTL_MS, LIMITS, setLimits, MAX_TEXT_INLINE, MAX_TEXT_FETCH, INLINE_BUDGET, SKILLS_CLI,
+    STAGE_TTL_MS, MAX_TARGETS, LIMITS, setLimits, MAX_TEXT_INLINE, MAX_TEXT_FETCH, INLINE_BUDGET, SKILLS_CLI,
     parseSource, splitTail, slug, parseFind, manifestOf, digestOf, discover,
     stage, stageFile, install, discard, search, sweep, setFetcher, setFinder, queryProblem, runFind, diskBytes,
     _stages: stages,

@@ -84,7 +84,13 @@ async function handle(req, res, url, pathname) {
         if (pathname === '/api/skills/import/install' && req.method === 'POST') {
             const b = await readJson(req);
             return send(res, 200, imports.install({
-                id: b.id, digest: b.digest, skills: b.skills, target: b.target || {}, project: b.project,
+                id: b.id, digest: b.digest, skills: b.skills,
+                // `targets` is the list; a body with only `target` (and `project`) is one destination.
+                targets: Array.isArray(b.targets) ? b.targets.map(t => (t && typeof t === 'object' ? {
+                    runtime: t.runtime, scope: t.scope, project: t.project,
+                    ...(has(t, 'overwrite') ? { overwrite: t.overwrite === true } : {}),
+                } : t)) : undefined,
+                target: b.target || {}, project: b.project,
                 overwrite: b.overwrite === true,
                 // Exactly `true`: a red skill's warning is agreed to, not implied by a truthy field.
                 confirmedRisk: b.confirmedRisk === true,

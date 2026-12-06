@@ -7199,7 +7199,7 @@ these are the roots, read from disk:
 
 | `runtime` | `scope` | directory | editable |
 |---|---|---|---|
-| `claude` | `user` | `~/.claude/skills` | yes |
+| `claude` | `user` | `~/.claude/skills` (`$CLAUDE_CONFIG_DIR/skills` when set) | yes |
 | `claude` | `synced` | `~/.claude/skills/synced/<bucket>` | no — claude.ai's next sync replaces it |
 | `claude` | `project` | `<project>/.claude/skills` | yes |
 | `claude` | `plugin` | `<installPath>/skills` of each installed plugin | no — the plugin's next update replaces it |
@@ -7468,28 +7468,69 @@ manifest's `sha256`, or it is `409 conflict`.
 
 ```json
 { "id": "Xk2…", "digest": "9298…", "skills": ["pdf"],
-  "target": { "runtime": "codex", "scope": "user" }, "project": "", "overwrite": false,
-  "confirmedRisk": false }
+  "targets": [
+    { "runtime": "claude", "scope": "user" },
+    { "runtime": "codex", "scope": "project", "project": "/home/me/work/app", "overwrite": true }
+  ],
+  "overwrite": false, "confirmedRisk": false }
 ```
 
-Writes the ticked skills into an editable root. **First the bridge hashes the staged
-files again and refuses with `409 conflict` unless they are exactly the manifest
-`digest` describes.** So what lands is byte-for-byte what the client showed.
-`skills` holds `folder` values. An existing skill of the same `installAs` is refused
-(`409 exists`) unless `overwrite: true`, in which case the old one goes to the trash
-first. Modes are kept.
+Writes the ticked skills into one or more editable roots in one request. `skills` holds
+`folder` values. **First the bridge hashes the staged files again and refuses with
+`409 conflict` unless they are exactly the manifest `digest` describes**, once for the
+request however many destinations it names. So what lands is byte-for-byte what the
+client showed. Modes are kept.
+
+**`targets: [{runtime: 'claude'|'codex', scope: 'user'|'project', project?: string,
+overwrite?: boolean}]`**, 1 to 64 of them. `project` is an absolute directory, required for
+`scope: 'project'`. Each resolves to the root a new skill goes to: `~/.claude/skills`
+(`$CLAUDE_CONFIG_DIR/skills` when that is set), `$CODEX_HOME/skills`,
+`<project>/.claude/skills`, `<project>/.agents/skills`. Every target is checked before
+anything else, so an unknown runtime, a bad scope or a project outside the bridge's roots
+is `400 invalid` and nothing is written. Two targets resolving to the same directory are
+one destination. A target's `overwrite` must be exactly `true` to count; without the
+field it takes the request's `overwrite`.
+
+**The old single target still works.** A body with no `targets` array is read as one
+destination, `target: {runtime, scope}` with the top-level `project`. `target` and
+`project` are ignored when `targets` is given.
+
+**Clashes are checked at every destination before anything is written.** An existing
+`<root>/<installAs>` without `overwrite` for that destination, or a symlink there even
+with it, refuses the whole request: `409 {code: "exists", conflicts: [{target, skill, dir,
+status: 'exists'|'symlink'|'read-only', error}]}` (`403` with that `code` when a clash is a
+symlink or a read-only root, which Replace cannot clear). The staging is kept, so the
+client can mark the conflicting destinations and send `overwrite: true` for the ones the
+person chose to replace. A replaced skill goes to the trash first.
 
 **`confirmedRisk` must be exactly `true` when any ticked skill has
-`safety.requiresConfirm`.** Otherwise the answer is `400 {code: "unconfirmed", skills:
-[{folder, score, level}]}` and nothing is written, not even the green skills ticked beside
-it. The staging is kept, so the client can show its warning and send the same request with
+`safety.requiresConfirm`**, once for the whole request. Otherwise the answer is
+`400 {code: "unconfirmed", skills: [{folder, score, level}], destinations: [{runtime, scope,
+project?, dir, label}]}` and nothing is written, not even the green skills ticked beside it.
+`destinations` is every place the request would have installed into, for the warning to
+list. The staging is kept, so the client can show its warning and send the same request with
 `confirmedRisk: true`. `1`, `"yes"` and other truthy values do not count. The desktop sends it
-only from the full-screen warning a red skill opens on Install; a client that cannot show
-the hook commands and the reasons should not send it. For a skill that is not red, the
-field is ignored.
+only from the full-screen warning a red skill opens on Install, which lists every
+destination; a client that cannot show the hook commands, the reasons and the destinations
+should not send it. For a skill that is not red, the field is ignored.
 
-On success the staging is deleted. Answers
-`200 {installed: [{name, dir, trashed?}], root: {runtime, scope, dir, label}}`.
+**A write that fails after those checks is reported, not rolled back.** Each destination is
+written whole or not at all (copied beside it, then renamed into place; a failed replace
+leaves the old skill where it was), and the others still go ahead. Answers `200`:
+
+```
+{ results: [{ target: {runtime, scope, project?, dir, label}, skill, dir,
+              status: 'installed'|'replaced'|'exists'|'failed', trashed?, error? }],
+  installed: [{name, dir, trashed?}],   // the rows that were written
+  failed: number,                       // rows with status 'failed' or 'exists'
+  kept: boolean,                        // true when failed > 0: the staging is still there
+  root?: {runtime, scope, dir, label} } // only when there was exactly one destination
+```
+
+One row per destination × skill, destinations in request order. `exists` here means a
+directory appeared between the check and the write. When nothing failed the staging is
+deleted; otherwise it is kept until it expires, and the same `id` and `digest` can be sent
+again with only the failed destinations.
 
 #### `DELETE /api/skills/import/:id`
 

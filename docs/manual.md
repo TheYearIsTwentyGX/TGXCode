@@ -1815,7 +1815,29 @@ disagree.
 
 **A red skill asks again, in full screen.** Install opens a warning that lists why, and
 only its confirm button installs. The bridge refuses a red install that does not carry
-that confirmation, so a client that skips the warning gets a refusal.
+that confirmation, so a client that skips the warning gets a refusal. The warning lists
+every place the skill is about to go: a hook installed into five projects runs in five
+times the sessions, and the screen says so before you agree to it once for all of them.
+
+**One import can go to several places.** *Install into* is a grid: Claude Code and Codex
+across the top, and down the side *Everywhere* (`~/.claude/skills`, `$CODEX_HOME/skills`)
+followed by every project the page's own project picker knows. Tick any mix, such as both
+agents globally, global Claude Code plus Codex in one project, or Claude Code in a set of
+projects. **Both agents, globally** and **This project, both agents** only set the ticks.
+Past eight projects a filter appears, and it never hides a ticked one. *Will create* lists
+every folder, grouped by place, with the count (2 skills × 3 places = 6 folders).
+
+**A clash anywhere stops the whole install before anything is written.** If any chosen place
+already has a skill of that name, the bridge refuses and names every clash. Those places are
+outlined in *Will create*, each with a **replace here** tick of its own; the
+*Replace … everywhere* tick above covers them all. A replaced skill goes to the trash.
+
+**A place that cannot be written is reported, not undone.** Once the checks pass, each
+place is written whole or not at all, and a failure in one does not stop the others. A
+read-only project directory or a full disk fails only its own folders. Undoing the rest
+would mean more writes on the same failing disk, and the places do not depend on each
+other. The view stays open with what happened at each place. Only the failed places stay
+ticked, and the preview is kept, so fix the cause and press Install again.
 
 ### The MCP page
 

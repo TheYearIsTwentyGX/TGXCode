@@ -50,7 +50,7 @@ const UNIT = ['auth.test.js', 'code-mode.test.js', 'dom-ids.test.js', 'temp.test
     'preview-open.test.js', 'preview-mcp.test.js', 'preview-pages.test.js', 'sudo.test.js',
     'update-feed.test.js', 'updater.test.js', 'shell-build.test.js',
     'secrets.test.js', 'file-search.test.js', 'mention-parse.test.js', 'screenshots.test.js',
-    'runtimes.test.js', 'runtime-contract.test.js', 'skills.test.js', 'skill-import.test.js', 'skill-safety.test.js', 'mcp-servers.test.js', 'subagents.test.js', 'elicitation.test.js', 'codex-runner.test.js', 'codex-host.test.js', 'codex-mcp.test.js', 'codex-stub.test.js',
+    'runtimes.test.js', 'runtime-contract.test.js', 'skills.test.js', 'skill-import.test.js', 'skill-import-targets.test.js', 'skill-safety.test.js', 'mcp-servers.test.js', 'subagents.test.js', 'elicitation.test.js', 'codex-runner.test.js', 'codex-host.test.js', 'codex-mcp.test.js', 'codex-stub.test.js',
     'codex-schedules.test.js', 'agent-name.test.js', 'codex-config.test.js', 'codex-hooks.test.js',
     'worktree-include.test.js', 'worktree-ports.test.js', 'worktree-setup.test.js',
     // Schedule triggers. schedule-api starts its own isolated bridge rather than

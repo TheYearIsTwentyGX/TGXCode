@@ -23,6 +23,8 @@
 //
 //   `$CODEX_HOME` is bridge/config.js's, which honours the variable, so a test
 //   or a manual check can point the whole Codex half at a scratch directory.
+//   `~/.claude` is `$CLAUDE_CONFIG_DIR` when that is set, as it is for Claude
+//   Code itself, which does the same for the Claude half without moving HOME.
 //
 // - **Disk, not `skills/list`.** bridge/codex/skills.js asks Codex for its
 //   palette and is the right source for "what can I invoke here"; this is "what
@@ -81,7 +83,8 @@ const NUL = String.fromCharCode(0);
 /** Where things live, overridable for tests. */
 function homes() {
     return {
-        claude: cfg.USER_CLAUDE_DIR,
+        // CLAUDE_CONFIG_DIR stands in for ~/.claude, for Claude Code and here.
+        claude: cfg.CLAUDE_CONFIG_HOME || cfg.USER_CLAUDE_DIR,
         codex: process.env.CODEX_HOME || cfg.CODEX_HOME,
         trash: path.join(cfg.CACHE_DIR, 'skills-trash'),
     };
@@ -400,13 +403,10 @@ function remove({ dir, project }) {
 function placeTree(srcDir, root, name, { overwrite = false } = {}) {
     checkName(name);
     const dest = path.join(root.dir, name);
-    let trashed = null;
-    if (fs.existsSync(dest)) {
-        if (!overwrite) throw refuse('exists', `${name} already exists in ${root.label}`);
-        if (!root.editable) throw refuse('read-only', root.reason || 'that skills directory is read-only');
-        if (fs.lstatSync(dest).isSymbolicLink()) throw refuse('symlink', `${name} is a symlink, and is not replaced`);
-        trashed = toTrash(dest);
-    }
+    const clash = destProblem(root, name, { overwrite });
+    if (clash) throw refuse(clash.code, clash.message);
+    // Copy first, then move the old one aside, then rename into place: a copy
+    // that fails (a full disk, a permission) leaves the old skill where it was.
     fs.mkdirSync(root.dir, { recursive: true });
     const tmp = path.join(root.dir, `.${name}.${process.pid}.tmp`);
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -424,14 +424,34 @@ function placeTree(srcDir, root, name, { overwrite = false } = {}) {
             }
         }
     };
+    let trashed = null;
     try {
         copy(srcDir, tmp);
+        if (fs.existsSync(dest)) trashed = toTrash(dest);
         fs.renameSync(tmp, dest);
     } catch (err) {
         fs.rmSync(tmp, { recursive: true, force: true });
+        // The old one was moved aside and the new one could not take its place: put it back.
+        if (trashed && !fs.existsSync(dest)) { try { fs.renameSync(trashed, dest); trashed = null; } catch { /* stays in the trash */ } }
+        if (trashed) err.trashed = trashed;
         throw err;
     }
     return { dir: dest, trashed };
+}
+
+/**
+ * Why `name` cannot be written into `root` right now, or null: it exists and
+ * `overwrite` is off, or it is a symlink, or the root is read-only. Asked of
+ * every destination before an import writes any (bridge/skill-import.js).
+ */
+function destProblem(root, name, { overwrite = false } = {}) {
+    const dest = path.join(root.dir, name);
+    let st;
+    try { st = fs.lstatSync(dest); } catch { return null; }
+    if (!overwrite) return { code: 'exists', message: `${name} already exists in ${root.label}` };
+    if (!root.editable) return { code: 'read-only', message: root.reason || 'that skills directory is read-only' };
+    if (st.isSymbolicLink()) return { code: 'symlink', message: `${name} is a symlink, and is not replaced` };
+    return null;
 }
 
 /** Copy any skill (typically a read-only one) into an editable root. */
@@ -446,5 +466,5 @@ function copy({ dir, project, target = {} }) {
 module.exports = {
     SKILL_FILE, RUNTIMES, MAX_FILE_BYTES, NAME_RE,
     roots, targetRoot, list, locate, resolveInside, readFile, writeFile, create, remove, copy,
-    placeTree, frontmatter, listFiles, isBinary, checkName, template, homes, setPluginSource,
+    placeTree, destProblem, frontmatter, listFiles, isBinary, checkName, template, homes, setPluginSource,
 };
