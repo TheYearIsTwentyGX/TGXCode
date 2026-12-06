@@ -48,7 +48,14 @@ let fetching = null;
 export function refreshProject(ask) {
     const mine = ask && state.current && ask.sessionId === state.current.sessionId ? ask : null;
     const same = mine && state.projectAsk && mine.id === state.projectAsk.id;
-    if (same && liveCard()) return;
+    if (same && liveCard()) {
+        // A hold that ran out while you were here comes off rather than denying.
+        if (!mine.holdUntil && state.projectAsk.holdUntil) {
+            state.projectAsk = { ...state.projectAsk, holdUntil: null };
+            liveCard().querySelector('.project-hold')?.remove();
+        }
+        return;
+    }
     if (!mine && !state.projectAsk && !liveCard()) return;
     if (mine && mine.files.some(f => typeof f.content !== 'string')) {
         // The status's narrow form: get the files' text before drawing.
@@ -153,7 +160,7 @@ function projectCard(ask) {
     card.append(rows);
     card.append(el('div', { class: 'perm-arg project-prompt' }, s.prompt || ''));
     if (ask.holdUntil) {
-        card.append(el('div', { class: 'perm-why' },
+        card.append(el('div', { class: 'perm-why project-hold' },
             `Nobody was watching when it asked. Denied at ${new Date(ask.holdUntil).toLocaleTimeString()} if not answered.`));
     }
 

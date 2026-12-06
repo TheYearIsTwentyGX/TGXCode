@@ -9344,7 +9344,9 @@ routes below.** `askFor` is always `"you"`: an orchestrator is never asked. Rais
 no client is watching, an ask is denied at once — unless a push endpoint is registered
 (§*Push to a phone*), when it is held for `push.holdMinutes` with `holdUntil` set and
 denied (`reason: "nobody answered the card in time"`) if nobody has answered by then.
-**Unlike a tool ask, the deadline stays** when a client connects during the hold.
+**As with a tool ask, the deadline comes off** if a client is connected (or a phone's
+`X-TGXCode-Viewer` lease is live) when it runs out: `holdUntil` becomes `null` on
+`runner.projectAsk` (a `runner-status`, no new event), and the ask waits until it is answered.
 
 The ask:
 

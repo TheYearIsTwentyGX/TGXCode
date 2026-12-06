@@ -230,7 +230,8 @@ const sudoAsks = new SudoAsks({ allowRemote: () => sudoRoutes.settings().allowRe
 // The secrets agents have asked for and you have not answered — bridge/secrets.js.
 const secretAsks = new SecretAsks({ allowRemote: () => secretRoutes.allowRemote() });
 // New projects agents have asked for with create_project — bridge/projects.js.
-const projectAsks = new ProjectAsks();
+// `pool.hasViewer` is assigned further down, so it is looked up when a hold runs out.
+const projectAsks = new ProjectAsks({ hasViewer: (id) => pool.hasViewer(id) });
 // Titles are copied onto an entry as it is filed, so the log still reads
 // properly after a session is renamed or deleted; the test flag is asked for at
 // read time, so labelling a session as scratch afterwards takes its rows out of
@@ -1387,6 +1388,12 @@ projectAsks.on('ask', (p) => {
     const v = askVerdict(p);
     broadcast('project-ask', { ...p, notify: v.level });
     filed(notifications.ask(p, v));
+    sudoStatus(p.sessionId);
+    attentionChanged();
+});
+// A hold ran out with somebody watching: the deadline came off. The runner status
+// carries the ask, so re-sending it is the whole announcement — nothing new to notify.
+projectAsks.on('changed', (p) => {
     sudoStatus(p.sessionId);
     attentionChanged();
 });

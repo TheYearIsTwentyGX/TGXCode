@@ -430,10 +430,15 @@ const PREVIEW_CHARS = 4000;
  * settles it with what `create` said.
  */
 class ProjectAsks extends EventEmitter {
-    /** @param {{now?: () => number, remoteApprove?: (ask) => boolean}} [opts] */
-    constructor({ now = Date.now } = {}) {
+    /**
+     * `hasViewer(sessionId)` is the pool's: a window open, or a polling phone's
+     * lease. Asked when a hold runs out, as Runner._holdExpired asks it.
+     * @param {{now?: () => number, hasViewer?: (sessionId: string) => boolean}} [opts]
+     */
+    constructor({ now = Date.now, hasViewer = () => false } = {}) {
         super();
         this.now = now;
+        this.hasViewer = hasViewer;
         this.asks = new Map();
     }
 
@@ -446,8 +451,7 @@ class ProjectAsks extends EventEmitter {
         const ask = { id, ...info, askedAt: this.now(), reply, busy: false, timer: null };
         this.asks.set(id, ask);
         if (info.holdUntil) {
-            ask.timer = setTimeout(() => this.deny(id, 'nobody answered the card in time'),
-                Math.max(0, info.holdUntil - this.now()));
+            ask.timer = setTimeout(() => this._holdExpired(id), Math.max(0, info.holdUntil - this.now()));
             if (ask.timer.unref) ask.timer.unref();
         }
         this.emit('ask', this.publicAsk(ask));
@@ -487,6 +491,24 @@ class ProjectAsks extends EventEmitter {
             // Public repositories are approved at the desk: bridge/routes/projects.js.
             remoteApprove: !(p.github && p.github.visibility === 'public'),
         };
+    }
+
+    /**
+     * A hold ran out. Denied, unless somebody turned up meanwhile — the runner's
+     * rule for its own asks (bridge/runner.js _holdExpired): the card is then
+     * somebody's to read, and it waits as long as they do, with the deadline
+     * taken off so no client shows one. `changed` says so; the server re-sends
+     * the runner status, which carries the ask.
+     */
+    _holdExpired(id) {
+        const ask = this.asks.get(id);
+        if (!ask || ask.busy || !ask.holdUntil) return;
+        ask.timer = null;
+        let watched = false;
+        try { watched = !!this.hasViewer(ask.sessionId); } catch { /* nobody, then */ }
+        if (!watched) { this.deny(id, 'nobody answered the card in time'); return; }
+        delete ask.holdUntil;
+        this.emit('changed', this.publicAsk(ask));
     }
 
     get(id) { return this.asks.get(id) || null; }

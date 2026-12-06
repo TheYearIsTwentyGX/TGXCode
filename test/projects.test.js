@@ -347,6 +347,29 @@ const base = (extra = {}) => ({ prompt: '/teach photosynthesis', ...extra });
         ok('asks: public form, approve once, finish replies, deny makes nothing, a hold runs out');
     }
 
+    // --- a viewer arriving during a hold --------------------------------------
+    {
+        let watching = false;
+        const asks = new projects.ProjectAsks({ hasViewer: (sid) => watching && sid === 's2' });
+        const events = [];
+        for (const name of ['ask', 'changed', 'resolved']) asks.on(name, (a) => events.push([name, a]));
+        const p = await projects.plan({ path: at('held'), ...base() }, {});
+        let replied = null;
+        const a = asks.open({ sessionId: 's2', plan: p, holdUntil: Date.now() + 20 }, (r) => { replied = r; });
+        assert.ok(asks.publicAsk(a).holdUntil);
+        setTimeout(() => { watching = true; }, 5);
+        await new Promise(res => setTimeout(res, 60));
+        assert.ok(asks.get(a.id), 'the ask is still pending after its deadline');
+        assert.strictEqual(replied, null);
+        assert.strictEqual(asks.publicAsk(a).holdUntil, null);
+        assert.strictEqual(asks.forSession('s2').holdUntil, null);
+        assert.deepStrictEqual(events.map(e => e[0]), ['ask', 'changed']);
+        assert.strictEqual(events[1][1].holdUntil, null);
+        assert.strictEqual(asks.deny(a.id), true);
+        assert.match(replied.reason, /^denied$/);
+        ok('asks: a viewer arriving mid-hold takes the deadline off, and the card waits until answered');
+    }
+
     console.log(`\n${pass} passed`);
     process.exit(0);
 })().catch((err) => {
