@@ -12,10 +12,9 @@
 
 import { get, post } from '../api.js';
 import { dom, el, toast } from '../dom.js';
-import { clip } from '../format.js';
+import { clip, shortPath, tildeTail } from '../format.js';
 import { state } from '../state.js';
-import { homely } from '../term-pane.js';
-import { publishFromNew, setNewCwd } from './dialog.js';
+import { newCwd, publishFromNew, setNewCwd } from './dialog.js';
 
 // ── the directory picker ─────────────────────────────────────────────────
 //
@@ -44,7 +43,7 @@ export function setPickerTab(tab, { load = false } = {}) {
 
 /** Where Browse should open: whatever the box says, else wherever we were. */
 function startDir() {
-    return dom.newCwd.value.trim() || state.browse.dir || '';
+    return newCwd() || state.browse.dir || '';
 }
 
 /** Strip a trailing slash so a typed path can be compared with a listed one. */
@@ -98,7 +97,7 @@ function renderBrowse() {
             el('span', {}, 'Roots:'),
             ...b.roots.map(r => el('button', {
                 class: 'crumb', type: 'button', onclick: () => browseTo(r),
-            }, homely(r))));
+            }, shortPath(r))));
     }
 
     dom.newCrumbs.replaceChildren(...crumbsFor(b));
@@ -131,9 +130,9 @@ function baseName(p) {
 
 /** What the pane wants to say under itself, if anything. */
 export function browseNote(b) {
-    const typed = tidyPath(dom.newCwd.value);
+    const typed = tidyPath(newCwd());
     if (typed && b.dir && typed !== b.dir) {
-        return `Showing ${homely(b.dir)} — press Enter in the box to browse to what you typed.`;
+        return `Showing ${shortPath(b.dir)} — press Enter in the box to browse to what you typed.`;
     }
     if (b.truncated) return `Showing the first 500 folders — type a path to go straight there.`;
     return '';
@@ -150,7 +149,7 @@ function crumbsFor(b) {
         .sort((x, y) => y.length - x.length)[0] || '/';
 
     const rest = b.dir.slice(root.length).split('/').filter(Boolean);
-    const out = [crumb(homely(root), root, !rest.length)];
+    const out = [crumb(shortPath(root), root, !rest.length)];
     let at = root === '/' ? '' : root;
     rest.forEach((seg, i) => {
         at += `/${seg}`;
@@ -175,7 +174,7 @@ function upRow() {
         class: 'picker-row up', type: 'button', 'data-path': state.browse.parent,
         onclick: () => browseTo(state.browse.parent),
         onkeydown: (e) => onTreeKey(e, -1),
-    }, el('span', {}, '↑ ..'), el('span', { class: 'path' }, homely(state.browse.parent)));
+    }, el('span', {}, '↑ ..'), el('span', { class: 'path' }, tildeTail(state.browse.parent)));
 }
 
 function treeRow(entry, i) {
@@ -190,7 +189,7 @@ function treeRow(entry, i) {
         : (entry.git ? el('span', { class: 'tag dim' }, 'git') : null);
     return el('button', {
         class: 'picker-row', type: 'button', 'data-path': entry.path,
-        'aria-current': entry.path === tidyPath(dom.newCwd.value) ? 'true' : null,
+        'aria-current': entry.path === tidyPath(newCwd()) ? 'true' : null,
         onclick: () => browseTo(entry.path),
         onkeydown: (e) => onTreeKey(e, i),
     }, el('span', {}, clip(entry.name, 48)), tag);

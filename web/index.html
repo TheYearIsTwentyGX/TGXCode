@@ -1741,11 +1741,14 @@
         </div>
       </section>
 
-      <!-- What and how. `.modal-body` because it is the scroll container: the
-           dialog's popovers are positioned from script and listen for its
-           scroll (repositionFloatingMenus), and openModal() draws the line
-           under the head when it has scrolled. -->
-      <div class="modal-body ns-what">
+      <!-- What and how: the form, which scrolls, over the message, which does
+           not. The message is pinned to the foot of the pane, right above the
+           buttons that send it, and grows upward as it is written, so writing
+           it never moves anything else. Focusing it on open scrolls nothing.
+           `.modal-body` is the form because it is what scrolls: openModal()
+           draws the line under the head when it has. -->
+      <div class="ns-right">
+      <div class="modal-body ns-form">
         <!-- Session templates — web/new-session/templates.js. Plain Start only:
              picking one fills the fields below, and Start is still the button that
              runs it. `#new-tpl-fill` holds one box per placeholder the template
@@ -1773,132 +1776,6 @@
           <label for="new-name">Name</label>
           <input id="new-name" type="text" spellcheck="false" autocomplete="off"
                  placeholder="Optional — names the session, draft or schedule">
-        </div>
-        <div class="field ns-message">
-          <div class="ns-label-line">
-            <label for="new-prompt">First message</label>
-            <!-- web/new-session/issues.js. Shown only where the directory has a
-                 GitHub origin and gh can read it. On the label's line because it
-                 fills the box below; its panel opens between the two. -->
-            <button id="new-issue" class="link-btn" type="button" hidden
-                    aria-expanded="false" aria-controls="new-issue-panel">From an issue…</button>
-          </div>
-          <div id="new-issue-panel" class="issue-panel" hidden>
-            <input id="new-issue-filter" class="picker-filter" type="text" spellcheck="false"
-                   autocomplete="off" placeholder="Search issues by number, title or label"
-                   aria-label="Search issues">
-            <div id="new-issue-list" class="picker" aria-label="Open issues"></div>
-            <div id="new-issue-note" class="note"></div>
-          </div>
-          <!-- The live composer's box, with its classes, so web/css/composer.css
-               draws both and the dialog only steps the ground up for the --s2
-               modal. Its logic is the live one's too: makeComposer (`newC` in
-               web/new-session/dialog.js) for `/`, `@` and snippets, and
-               wireAttachments, wireFormatting and Wispr beside it.
-
-               Left out because there is no session yet: pinned snippets, the
-               queue, Send later, Steer now, Send, the lock and branch banners,
-               and find-and-replace. test/composer-parity.test.js holds the two
-               composers to the same tools apart from those.
-
-               Wrapped in a .composer-field, the click-outside rule's container
-               and the drop zone. The popovers are positioned from script
-               (`float`), because .modal clips and .modal-body scrolls. -->
-          <div class="composer-field">
-            <div id="new-slash-menu" class="slash-menu floating" role="listbox" hidden
-                 aria-label="Slash commands"></div>
-            <div id="new-mention-menu" class="slash-menu mention floating" role="listbox" hidden
-                 aria-label="Mentions"></div>
-            <!-- Held files: bytes in this page, saved into the directory only
-                 when the session starts. -->
-            <div id="new-attach" class="attach" hidden
-                 aria-label="Files attached to this message"></div>
-            <div id="new-fmt-bar" class="fmt-bar" role="toolbar" aria-label="Formatting" hidden></div>
-            <div class="input-row">
-              <!-- rows="2": the box is sized by its contents from the first
-                   keystroke (grow()), so a one-line prompt does not sit in a tall
-                   empty well. Enter is a newline here; Ctrl+Enter starts. -->
-              <textarea id="new-prompt" rows="2"
-                        placeholder="What should this session do?"
-                        role="combobox" aria-expanded="false" aria-autocomplete="list"
-                        aria-controls="new-slash-menu new-mention-menu"></textarea>
-              <div class="wispr-wrap" hidden>
-                <button id="new-btn-wispr" class="btn-wispr" type="button"
-                        aria-haspopup="listbox" aria-expanded="false"
-                        aria-controls="new-wispr-menu"
-                        title="Wispr Flow transforms" aria-label="Wispr Flow transforms"></button>
-                <div id="new-wispr-menu" class="snip-menu later-menu wispr-menu" role="listbox" hidden
-                     aria-label="Wispr Flow transforms"></div>
-              </div>
-              <button id="new-btn-format" class="btn-format" type="button"
-                      aria-pressed="false" aria-controls="new-fmt-bar"
-                      aria-label="Formatting tools">Aa</button>
-              <!-- Hidden in draft and schedule mode, whose stores carry no files;
-                   see openNew(). -->
-              <input id="new-attach-input" type="file" multiple hidden aria-hidden="true">
-              <button id="new-attach-btn" class="btn-attach" type="button"
-                      title="Attach files (or paste, or drop them here). Saved into the directory when the session starts."
-                      aria-label="Attach files">
-                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-                  <path d="M9.5 3.5 5 8a2.5 2.5 0 0 0 3.5 3.5l4.5-4.5a4 4 0 0 0-5.7-5.7L2.8 5.9a5.5 5.5 0 0 0 7.8 7.8l3-3"
-                        fill="none" stroke="currentColor" stroke-width="1.4"
-                        stroke-linecap="round"/>
-                </svg>
-              </button>
-              <div class="snip-wrap">
-                <button id="new-btn-snippets" class="btn-snippets" type="button"
-                        aria-haspopup="listbox" aria-expanded="false"
-                        aria-controls="new-snip-menu"
-                        title="Snippets" aria-label="Snippets"></button>
-                <div id="new-snip-menu" class="snip-menu" role="listbox" hidden
-                     aria-label="Snippets"></div>
-              </div>
-            </div>
-          </div>
-          <!-- The live composer's settings row, under the box as it is there.
-               Each label paired with its select in an `.opt`, so the row wraps
-               between settings and never inside one. -->
-          <div class="opts">
-            <span class="opt">
-              <label for="new-runtime">Agent</label>
-              <!-- Which CLI the session runs on. The model and effort lists are
-                   refilled for it: Claude's from the page, Codex's from Codex
-                   itself (model/list), never written down here. -->
-              <select id="new-runtime">
-                <option value="claude" selected>Claude</option>
-                <option value="codex">Codex</option>
-              </select>
-            </span>
-            <span class="opt">
-              <label for="new-model">Model</label>
-              <!-- Filled in by web/dom.js, as the composer's is. -->
-              <select id="new-model">
-                <option value="">Default</option>
-              </select>
-            </span>
-            <span class="opt">
-              <label for="new-effort">Effort</label>
-              <select id="new-effort">
-                <option value="">Default</option>
-              </select>
-            </span>
-            <span class="opt">
-              <label for="new-perm">Permissions</label>
-              <!-- Its own control rather than borrowing the composer's: the mode a
-                   new session starts in is a decision about that session. -->
-              <select id="new-perm">
-                <option value="acceptEdits">Accept edits</option>
-                <option value="auto">Auto</option>
-                <option value="manual">Manual</option>
-                <!-- Default here, unlike the composer: the first message of a
-                     session is the one written with the least idea of what it will
-                     touch, so it is worth reading a plan back first. -->
-                <option value="plan" selected>Plan</option>
-                <option value="dontAsk">Don’t ask</option>
-                <option value="bypassPermissions">Bypass permissions</option>
-              </select>
-            </span>
-          </div>
         </div>
         <!-- How to start it: Start only (a draft or a schedule is validated when
              saved, before any worktree could exist, and neither store has these
@@ -2183,8 +2060,137 @@
             you are done.</div>
         </div>
       </div>
+        <!-- The message and its settings: the live composer's box, with the
+             settings row under it as it is there. -->
+        <div class="ns-message">
+          <div class="ns-label-line">
+            <label for="new-prompt">First message</label>
+            <!-- web/new-session/issues.js. Shown only where the directory has a
+                 GitHub origin and gh can read it. On the label's line because it
+                 fills the box below; its panel opens between the two. -->
+            <button id="new-issue" class="link-btn" type="button" hidden
+                    aria-expanded="false" aria-controls="new-issue-panel">From an issue…</button>
+          </div>
+          <div id="new-issue-panel" class="issue-panel" hidden>
+            <input id="new-issue-filter" class="picker-filter" type="text" spellcheck="false"
+                   autocomplete="off" placeholder="Search issues by number, title or label"
+                   aria-label="Search issues">
+            <div id="new-issue-list" class="picker" aria-label="Open issues"></div>
+            <div id="new-issue-note" class="note"></div>
+          </div>
+          <!-- The live composer's box, with its classes, so web/css/composer.css
+               draws both and the dialog only steps the ground up for the --s2
+               modal. Its logic is the live one's too: makeComposer (`newC` in
+               web/new-session/dialog.js) for `/`, `@` and snippets, and
+               wireAttachments, wireFormatting and Wispr beside it.
+
+               Left out because there is no session yet: pinned snippets, the
+               queue, Send later, Steer now, Send, the lock and branch banners,
+               and find-and-replace. test/composer-parity.test.js holds the two
+               composers to the same tools apart from those.
+
+               Wrapped in a .composer-field, the click-outside rule's container
+               and the drop zone. The popovers are positioned from script
+               (`float`), because .modal clips and .modal-body scrolls. -->
+          <div class="composer-field">
+            <div id="new-slash-menu" class="slash-menu floating" role="listbox" hidden
+                 aria-label="Slash commands"></div>
+            <div id="new-mention-menu" class="slash-menu mention floating" role="listbox" hidden
+                 aria-label="Mentions"></div>
+            <!-- Held files: bytes in this page, saved into the directory only
+                 when the session starts. -->
+            <div id="new-attach" class="attach" hidden
+                 aria-label="Files attached to this message"></div>
+            <div id="new-fmt-bar" class="fmt-bar" role="toolbar" aria-label="Formatting" hidden></div>
+            <div class="input-row">
+              <!-- rows="2": the box is sized by its contents from the first
+                   keystroke (grow()), so a one-line prompt does not sit in a tall
+                   empty well. Enter is a newline here; Ctrl+Enter starts. -->
+              <textarea id="new-prompt" rows="2"
+                        placeholder="What should this session do?"
+                        role="combobox" aria-expanded="false" aria-autocomplete="list"
+                        aria-controls="new-slash-menu new-mention-menu"></textarea>
+              <div class="wispr-wrap" hidden>
+                <button id="new-btn-wispr" class="btn-wispr" type="button"
+                        aria-haspopup="listbox" aria-expanded="false"
+                        aria-controls="new-wispr-menu"
+                        title="Wispr Flow transforms" aria-label="Wispr Flow transforms"></button>
+                <div id="new-wispr-menu" class="snip-menu later-menu wispr-menu" role="listbox" hidden
+                     aria-label="Wispr Flow transforms"></div>
+              </div>
+              <button id="new-btn-format" class="btn-format" type="button"
+                      aria-pressed="false" aria-controls="new-fmt-bar"
+                      aria-label="Formatting tools">Aa</button>
+              <!-- Hidden in draft and schedule mode, whose stores carry no files;
+                   see openNew(). -->
+              <input id="new-attach-input" type="file" multiple hidden aria-hidden="true">
+              <button id="new-attach-btn" class="btn-attach" type="button"
+                      title="Attach files (or paste, or drop them here). Saved into the directory when the session starts."
+                      aria-label="Attach files">
+                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                  <path d="M9.5 3.5 5 8a2.5 2.5 0 0 0 3.5 3.5l4.5-4.5a4 4 0 0 0-5.7-5.7L2.8 5.9a5.5 5.5 0 0 0 7.8 7.8l3-3"
+                        fill="none" stroke="currentColor" stroke-width="1.4"
+                        stroke-linecap="round"/>
+                </svg>
+              </button>
+              <div class="snip-wrap">
+                <button id="new-btn-snippets" class="btn-snippets" type="button"
+                        aria-haspopup="listbox" aria-expanded="false"
+                        aria-controls="new-snip-menu"
+                        title="Snippets" aria-label="Snippets"></button>
+                <div id="new-snip-menu" class="snip-menu" role="listbox" hidden
+                     aria-label="Snippets"></div>
+              </div>
+            </div>
+          </div>
+          <!-- The live composer's settings row, under the box as it is there.
+               Each label paired with its select in an `.opt`, so the row wraps
+               between settings and never inside one. -->
+          <div class="opts">
+            <span class="opt">
+              <label for="new-runtime">Agent</label>
+              <!-- Which CLI the session runs on. The model and effort lists are
+                   refilled for it: Claude's from the page, Codex's from Codex
+                   itself (model/list), never written down here. -->
+              <select id="new-runtime">
+                <option value="claude" selected>Claude</option>
+                <option value="codex">Codex</option>
+              </select>
+            </span>
+            <span class="opt">
+              <label for="new-model">Model</label>
+              <!-- Filled in by web/dom.js, as the composer's is. -->
+              <select id="new-model">
+                <option value="">Default</option>
+              </select>
+            </span>
+            <span class="opt">
+              <label for="new-effort">Effort</label>
+              <select id="new-effort">
+                <option value="">Default</option>
+              </select>
+            </span>
+            <span class="opt">
+              <label for="new-perm">Permissions</label>
+              <!-- Its own control rather than borrowing the composer's: the mode a
+                   new session starts in is a decision about that session. -->
+              <select id="new-perm">
+                <option value="acceptEdits">Accept edits</option>
+                <option value="auto">Auto</option>
+                <option value="manual">Manual</option>
+                <!-- Default here, unlike the composer: the first message of a
+                     session is the one written with the least idea of what it will
+                     touch, so it is worth reading a plan back first. -->
+                <option value="plan" selected>Plan</option>
+                <option value="dontAsk">Don’t ask</option>
+                <option value="bypassPermissions">Bypass permissions</option>
+              </select>
+            </span>
+          </div>
+        </div>
+      </div>
     </div>
-    <!-- One row: the settings that used to share it are under the message now.
+    <!-- One row, right under the message it sends.
          Three weights for three roles — quiet, tonal, filled: discard, keep, run —
          and Start is the only filled button. The way out is at the far left, away
          from what you might commit. -->
@@ -2209,6 +2215,9 @@
       <!-- Schedule mode replaces Start rather than joining it: a schedule you
            saved has not run and is not meant to yet. -->
       <button id="new-sched-save" class="btn primary" type="button" hidden>Save schedule</button>
+      <!-- Editing a template replaces Start the same way: the template is the
+           thing being saved. templates.js shows it. -->
+      <button id="new-tpl-go" class="btn primary" type="button" hidden>Save changes</button>
     </div>
   </div>
 </div>

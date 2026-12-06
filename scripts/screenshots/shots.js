@@ -423,6 +423,8 @@ const shots = [
             // It stays open with the new template picked, so Edit is offered.
             await page.waitForSelector('#new-tpl-edit:not([hidden])');
             await page.click('#new-tpl-edit');
+            // The "Saved" toast says nothing about the dialog; close it.
+            await page.$$eval('.toast .toast-close', (bs) => bs.forEach((b) => b.click()));
             await settle(page, 1200);
             return shootDialog(page, ctx);
         },
@@ -434,7 +436,9 @@ const shots = [
         width: 820,
         async run(page, ctx) {
             await boot(page, ctx);
-            await openNewSession(page);
+            // As it opens: ticking the worktree focuses its name box, which
+            // scrolls the form, and this picture is of the top.
+            await openNewSession(page, { worktree: false });
             return shootDialog(page, ctx);
         },
     },

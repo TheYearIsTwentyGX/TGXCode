@@ -21,7 +21,7 @@
 
 import { get } from '../api.js';
 import { dom, closeModal, closeOnClickOutside, el, openModal, toast } from '../dom.js';
-import { clip } from '../format.js';
+import { expandPath, homeKnown, shortPath, tildeTail } from '../format.js';
 import { BOOT_PREFS } from '../boot.js';
 import { state } from '../state.js';
 import { homely } from '../term-pane.js';
@@ -75,7 +75,7 @@ const RECENT_MAX = 40;
 export function matchesRecent(p, query) {
     const terms = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return true;
-    const hay = `${p.name}\n${p.cwd}\n${homely(p.cwd)}`.toLowerCase();
+    const hay = `${p.name}\n${p.cwd}\n${homely(p.cwd)}\n${shortPath(p.cwd)}`.toLowerCase();
     return terms.every(t => hay.includes(t));
 }
 
@@ -102,7 +102,7 @@ function renderRecent() {
         },
             el('span', { class: 'pdot' }, ''),
             el('span', {}, p.name),
-            el('span', { class: 'path' }, clip(p.cwd, 44)),
+            el('span', { class: 'path', title: shortPath(p.cwd) }, tildeTail(p.cwd)),
             p.active ? el('span', { class: 'tag' }, `${p.active} live`) : null,
         );
     }));
@@ -353,8 +353,21 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
  * three. The `input` listener covers the fourth writer, which is a person typing.
  */
 export function setNewCwd(value) {
-    dom.newCwd.value = value;
+    // Shown with home as `~`, the spelling every path in this app is read in;
+    // newCwd() turns it back into the real path for anything that is sent.
+    dom.newCwd.value = shortPath(value);
     paintNewProject();
+}
+
+/**
+ * The working directory as the bridge needs it: the box's text with `~`
+ * expanded, so a typed `~/Projects/x` and a picked row send the same absolute
+ * path. Every reader of the box goes through here. Before the home directory
+ * is known a `~` path comes back unexpanded — newDialogValues() refuses it
+ * rather than send a literal `~`.
+ */
+export function newCwd() {
+    return expandPath(dom.newCwd.value.trim());
 }
 
 /**
@@ -372,7 +385,7 @@ export function setNewCwd(value) {
  * to land near the blue they replace.
  */
 export function paintNewProject() {
-    const cwd = dom.newCwd.value.trim();
+    const cwd = newCwd();
     const accent = projectColor(cwd);
     const name = cwd ? (cwd.replace(/\/+$/, '').split('/').filter(Boolean).pop() || cwd) : '';
 
@@ -406,14 +419,14 @@ function paintNewGh() {
     // would preview a path in the wrong repository.
     wt.root = null;
     paintNewWorktree();
-    const cwd = dom.newCwd.value.trim();
+    const cwd = newCwd();
     withdrawIssues(cwd);
     if (!cwd) return;
     ghTimer = setTimeout(async () => {
         const asked = ++ghAsked;
         let st;
         try { st = await get(`/api/github/repo-state?cwd=${encodeURIComponent(cwd)}`); } catch { return; }
-        if (asked !== ghAsked || dom.newCwd.value.trim() !== cwd) return;
+        if (asked !== ghAsked || newCwd() !== cwd) return;
         dom.newGh.hidden = !!st.insideOther || st.remotes.some(r => r.name === 'origin');
         wt.root = worktreeRoot(st);
         paintNewWorktree();
@@ -554,7 +567,7 @@ export function paintNewWorktree() {
         return;
     }
     dom.newWtNote.replaceChildren(
-        'Starts in ', el('code', {}, homely(`${wt.root}/.claude/worktrees/${name}`)),
+        'Starts in ', el('code', {}, shortPath(`${wt.root}/.claude/worktrees/${name}`)),
         ' on a new branch ', el('code', {}, `worktree-${name}`),
         ' from ', el('code', {}, base), '.');
 }
@@ -679,12 +692,12 @@ export function cloneFromNew() {
 }
 
 /**
- * The button Ctrl+Enter presses: the filled one in the footer, or, while a
- * template is edited, the template's own Save changes. Null when none is on
+ * The button Ctrl+Enter presses: the filled one in the footer — Start, Save
+ * schedule, or Save changes while a template is edited. Null when none is on
  * screen.
  */
 function newPrimary() {
-    if (state.templates.editing) return dom.newTplSaveGo;
+    if (state.templates.editing) return dom.newTplGo;
     if (!dom.newSchedSave.hidden) return dom.newSchedSave;
     if (!dom.newGo.hidden) return dom.newGo;
     return null;
@@ -730,9 +743,13 @@ export function closeNew() {
  * always "then stop", and both callers are event handlers.
  */
 export function newDialogValues() {
-    const cwd = dom.newCwd.value.trim();
+    const cwd = newCwd();
     const prompt = dom.newPrompt.value.trim();
     if (!cwd) { toast('Pick a working directory first.', 'warn'); return null; }
+    if (cwd.startsWith('~') && !homeKnown()) {
+        toast('Still connecting — give the full path, or try again in a moment.', 'warn');
+        return null;
+    }
     // A screenshot with nothing typed is a message — "look at this" is the whole
     // content of it — and the create route takes it that way too.
     if (!prompt && !newC.attach.length) {
@@ -839,7 +856,7 @@ export const newC = makeComposer({
     // sends the request as `?cwd=` and what leaves every running session in the
     // `@` menu rather than dropping the one you are in — there is not one yet.
     ctx: () => {
-        const cwd = dom.newCwd.value.trim();
+        const cwd = newCwd();
         return cwd ? { cwd, sessionId: null, runtime: newDialogRuntime() } : null;
     },
     notReady: 'Pick a working directory first.',
@@ -934,7 +951,7 @@ export function wireNewDialog() {
     });
 
     wireIssues();
-    dom.newGh.addEventListener('click', () => publishFromNew(dom.newCwd.value.trim()));
+    dom.newGh.addEventListener('click', () => publishFromNew(newCwd()));
     dom.newClone.addEventListener('click', cloneFromNew);
 
     // The worktree row. The prompt writes the name until somebody types in the
@@ -983,7 +1000,7 @@ export function wireNewDialog() {
         if (e.key !== 'Enter') return;
         e.preventDefault();
         setPickerTab('browse');
-        browseTo(dom.newCwd.value.trim());
+        browseTo(newCwd());
     });
     dom.newCwd.addEventListener('input', () => {
         // The head and the tint follow what is typed, not only what is picked — a

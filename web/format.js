@@ -132,7 +132,39 @@ export const shortPath = (p) => {
     const s = String(p || '');
     return homeDir && s.startsWith(`${homeDir}/`) ? `~${s.slice(homeDir.length)}` : s;
 };
-export const shortModel = (m) => (m ? String(m).replace(/^claude-/, '').replace(/-\d{8}$/, '') : '');
+/**
+ * `shortPath` backwards: `~/x` to the real path, for a box a person types `~`
+ * into. Until the home directory is known (a cold start, before /api/health
+ * has answered) a `~` path is handed back as it is, and `homeKnown()` says so —
+ * a caller about to send it must not send a literal `~`.
+ */
+export const expandPath = (p) => {
+    const s = String(p || '');
+    if (!homeDir) return s;
+    if (s === '~') return homeDir;
+    return s.startsWith('~/') ? homeDir + s.slice(1) : s;
+};
+export const homeKnown = () => Boolean(homeDir);
+
+/**
+ * A path for a narrow column: `~` for home, then whole segments kept from the
+ * end, since the end is what tells two checkouts apart — `~/…/worktrees/foo`.
+ * The head is kept too when it fits, so a short path reads in full.
+ */
+export function tildeTail(p, max = 34) {
+    const s = shortPath(p);
+    if (s.length <= max) return s;
+    const parts = s.split('/');
+    const head = parts[0] === '~' ? '~' : '';
+    const tail = [];
+    for (let i = parts.length - 1; i > 0; i--) {
+        const next = [parts[i], ...tail].join('/');
+        if (tail.length && `${head}/…/${next}`.length > max) break;
+        tail.unshift(parts[i]);
+    }
+    return `${head}/…/${tail.join('/')}`;
+}
+export const shortModel =(m) => (m ? String(m).replace(/^claude-/, '').replace(/-\d{8}$/, '') : '');
 
 export function clip(s, n) {
     const t = String(s || '').replace(/\s+/g, ' ').trim();

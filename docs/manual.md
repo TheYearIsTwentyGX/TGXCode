@@ -438,23 +438,30 @@ draw from it.
 *Start a session* (`Ctrl+N`) is two panes. On the left is **where**: the working
 directory box, with *Recent* and *Browse* under it, *New folder* in Browse, and
 *Clone from GitHub…* (or *Publish to GitHub…*, for a directory with no `origin`) at
-the foot. On the right is **what**: a template, the name, and the first message,
-which is written in the same box as the composer's, with the same `/` and `@` menus,
-snippets, formatting (*Aa*) and paperclip. Agent, Model, Effort and Permissions sit
-under it, as they do under the composer. Below a line are the options for starting
-it: *Create a worktree*, *Run N ways*, *Start as an orchestrator* and *Code Mode*.
-A schedule's trigger, budget and gate come after those in schedule mode.
+the foot. Paths are written from `~`, and you can type one that way. A long recent
+path keeps its end (`~/…/worktrees/foo`), since the end is what tells two
+checkouts apart. On the right is **what**. The template and the name come first.
+Below a line are the options for starting it, two to a row: *Create a worktree*
+and *Run N ways*, then *Start as an orchestrator* and *Code Mode*. In schedule
+mode, the schedule's trigger, budget and gate come after those. At the bottom,
+just above the buttons, is the first message. It is written in the same box as
+the composer's, with the same `/` and `@` menus, snippets, formatting (*Aa*) and
+paperclip, and Agent, Model, Effort and Permissions sit under it as they do under
+the composer. The box grows upward as you write; the form above it gets shorter
+and scrolls, and nothing else moves.
 
 **Enter is a newline in the first message, and `Ctrl+Enter` starts the session**,
 from anywhere in the dialog. In schedule mode, or while editing a template, it
-saves instead, and the footer says which. `Esc` closes a menu or a filter, never
+saves instead, and the footer says which. While you edit a template, *Save changes*
+is the footer's filled button. `Esc` closes a menu or a filter, never
 the dialog, so a first message cannot be lost to a stray key. The paperclip is
 there only when you are starting: a draft or a schedule keeps no files.
 
 The focus opens in the first message. `Tab` goes on to the settings, the options
 and the footer; `Shift+Tab` goes back through the name and the template to the
-directory. In a narrow window the two panes stack, with the directory first, and
-scroll together.
+directory. In a narrow window the two panes stack, with the directory on top. The
+first message stays at the bottom, and only the form between them scrolls, so the
+dialog still opens at its top.
 
 ### Find and replace in the message
 

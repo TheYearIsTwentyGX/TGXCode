@@ -45,7 +45,7 @@ import { closeMenus, composers, live } from '../composer/slash.js';
 import { insertAt } from '../composer/mentions.js';
 import { sendMessage } from '../composer/send.js';
 import { closeWispr } from '../composer/wispr.js';
-import { newDialogValues } from '../new-session/dialog.js';
+import { newCwd, newDialogValues } from '../new-session/dialog.js';
 import { startNew } from '../new-session/trigger.js';
 import { openContextMenu } from '../transcript/context-menu.js';
 import { isBusy } from '../transcript/conversation.js';
@@ -66,7 +66,7 @@ const SNIP_INPUT = {
 /** The working directory a composer is pointed at, or null. */
 function snipCwd(c) {
     if (c === live) return (state.current && state.current.cwd) || null;
-    return dom.newCwd.value.trim() || null;
+    return newCwd() || null;
 }
 
 /**
