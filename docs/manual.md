@@ -443,13 +443,14 @@ path keeps its end (`~/…/worktrees/foo`), since the end is what tells two
 checkouts apart. On the right is **what**. The template and the name come first.
 Below a line are the options for starting it, two to a row: *Create a worktree*
 and *Run N ways*, then *Start as an orchestrator* and *Code Mode*. In schedule
-mode, the schedule's trigger, budget and gate come after those. The first
-message comes right after the last of them. It is written in the same box as
+mode, the schedule's trigger, budget and gate come after those. At the bottom,
+just above the buttons, is the first message. It is written in the same box as
 the composer's, with the same `/` and `@` menus, snippets, formatting (*Aa*) and
 paperclip, and Agent, Model, Effort and Permissions sit under it as they do under
-the composer. The box grows downward as you write, up to 300px, and then
-scrolls inside itself. When the pane is full it scrolls as one, keeping the caret
-in view, and the buttons stay where they are.
+the composer. The dialog is only as tall as what it holds, and hangs from a fixed
+top, so its head never moves. As you write, the box grows and the dialog
+lengthens downward. Once the dialog is at its full height, the form above the
+message gives up room and scrolls, and past 300px the box scrolls inside itself.
 
 **Enter is a newline in the first message, and `Ctrl+Enter` starts the session**,
 from anywhere in the dialog. In schedule mode, or while editing a template, it
@@ -460,9 +461,9 @@ there only when you are starting: a draft or a schedule keeps no files.
 
 The focus opens in the first message. `Tab` goes on to the settings, the options
 and the footer; `Shift+Tab` goes back through the name and the template to the
-directory. In a narrow window the two panes stack, with the directory on top and
-the right pane, form and message together, scrolling under it. The dialog still
-opens at its top.
+directory. In a narrow window the two panes stack, with the directory on top. The
+first message stays at the bottom, and only the form between them scrolls, so the
+dialog still opens at its top.
 
 ### Find and replace in the message
 

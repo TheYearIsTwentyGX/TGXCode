@@ -807,23 +807,35 @@
 
 /* ── Start a session (#new-scrim) ───────────────────────────────────────────
    Two panes between the head and the footer. Where (.ns-where) is the
-   directory, a card on the recessed --s1 ground sized to what it lists. What
-   (.ns-right, the .modal-body) is one scrolling pane: the form, then the
-   message right under its last control, with no band between them. The message
-   box grows downward as it is written, so nothing above it moves, and once the
-   pane is full the pane scrolls and the caret is kept in view (dialog.js,
-   revealPromptCaret). The focus lands in the message without scrolling, so the
-   dialog opens at its top at any size.
+   directory, a card on the recessed --s1 ground. What (.ns-right) is the form,
+   which scrolls (.ns-form, the .modal-body), over the message, which does not
+   (.ns-message): pinned at the foot, right above the buttons that send it.
 
-   A fixed height rather than a max, so the footer stays put as the worktree,
-   schedule and template rows come and go. */
+   The dialog is as tall as the right pane's content, up to a cap, so a short
+   form puts the message right under its last control rather than under a blank
+   band. It hangs from a fixed top instead of being centred, so whatever changes
+   its height (the worktree rows, Run N ways, schedule mode, the message
+   growing) moves only its bottom edge and the footer, never the head. The
+   message box grows (62 to 300px, dialog.js) by lengthening the dialog; at the
+   cap the form gives up its height and scrolls, and at 300px the box scrolls
+   inside itself. All of that is flex shrink, with no script. The message takes
+   the focus on open and is never inside a scroller, so the dialog opens at its
+   top at any size. A height transition was left out: nothing animates to
+   `auto`, and one driven from script would fight the box's growth on every
+   keystroke. */
+#new-scrim {
+    --ns-top: max(var(--sp-9), 6vh);
+    align-items: flex-start;
+    padding-top: var(--ns-top);
+}
 .modal.ns {
     --ns-where: 300px;
     width: min(1040px, 100%);
-    height: min(800px, 88vh);
+    max-height: min(800px, calc(100vh - 2 * var(--ns-top)));
 }
 .ns-panes {
-    flex: 1;
+    position: relative;
+    flex: 0 1 auto;
     min-height: 0;
     display: grid;
     grid-template-columns: var(--ns-where) minmax(0, 1fr);
@@ -833,10 +845,19 @@
 /* Where. Sized to its content: two recent directories make a short card
    rather than a tall empty slab, and a long list or a deep Browse tree grows
    to the pane's height and scrolls inside it. One box deep: the list sits on
-   the card's own ground rather than in a well of its own. */
+   the card's own ground rather than in a well of its own.
+
+   Placed absolutely in its grid cell, so it takes no part in the dialog's
+   height: that is the right pane's alone, and switching Recent and Browse,
+   or browsing into a long directory, never moves the bottom edge. */
 .ns-where {
-    align-self: start;
-    max-height: 100%;
+    position: absolute;
+    /* Both lines: an absolute grid item with an `auto` end takes the
+       container's edge, not the cell's. */
+    grid-column: 1 / 2;
+    grid-row: 1 / 2;
+    inset: 0 0 auto 0;
+    max-height: calc(100% - 2 * var(--sp-2));
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -881,10 +902,21 @@
 .ns-where-foot .link-btn { margin: 0; }
 
 /* What. */
-.ns-right { min-height: 0; min-width: 0; overflow-y: auto; padding: var(--sp-2) var(--sp-9) var(--sp-7) var(--sp-8); }
-/* The next section of the form, set off by the same hairline as the start
-   options. */
-.ns-message { padding-top: var(--sp-6); margin-top: var(--sp-6); box-shadow: inset 0 1px 0 var(--outline-soft); }
+.ns-right { grid-column: 2; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.ns-form { flex: 0 1 auto; min-height: 0; padding: var(--sp-2) var(--sp-9) var(--sp-6) var(--sp-8); }
+/* Set off by the same hairline as the start options: a section edge under a
+   short form, and the line the form scrolls under once the dialog is at its
+   cap. */
+/* The box's 300px (dialog.js) assumes the room for it. On a short window it
+   would push the message past the footer, since the message never scrolls, so
+   the cap also follows the window; past it the box scrolls inside itself. */
+#new-scrim #new-prompt { max-height: min(300px, 40vh); }
+.ns-message {
+    flex: none;
+    margin: 0 var(--sp-9) 0 var(--sp-8);
+    padding-top: var(--sp-6);
+    box-shadow: inset 0 1px 0 var(--outline-soft);
+}
 
 /* Template and Name: short fields, so the label goes beside the box and the
    pair costs one line each rather than two. What hangs under one (the
@@ -984,14 +1016,31 @@
    pinned message keep the height; nothing scrolls but the form, so it still
    opens at its top. */
 @media (max-width: 860px) {
-    .modal.ns { height: 92vh; }
     .ns-panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-    .ns-where { align-self: stretch; max-height: none; margin: 0 var(--sp-7) var(--sp-3); padding: var(--sp-5) var(--sp-6) var(--sp-4); }
+    .ns-right { grid-column: 1; grid-row: 2; }
+    /* Back in flow, so the column has its height; the list is capped short
+       in both tabs, so switching them barely moves anything. */
+    .ns-where { position: static; max-height: none; margin: 0 var(--sp-7) var(--sp-3); padding: var(--sp-5) var(--sp-6) var(--sp-4); }
     .ns-where .picker { flex: none; max-height: 96px; }
     .ns-where .field { margin-bottom: var(--sp-4); }
     .ns-key-hint { display: none; }
-    /* The pane starts under the card here, not under the head, so the edge
-       that says it has scrolled goes on the pane itself. */
+    /* The directory card is above the message here, so the two share the
+       height: the box gets less, and on a short window the card stops at what
+       is left once the head, the footer and the message at its tallest
+       (the box plus ~100px of label and settings; 260px with the head and
+       footer) are counted, and scrolls inside itself past that. */
+    #new-scrim #new-prompt { max-height: min(300px, 24vh); }
+    .ns-where {
+        max-height: calc(min(800px, 100vh - 2 * var(--ns-top)) - 260px - min(300px, 24vh));
+        overflow-y: auto;
+    }
+    /* Only the list gives way, down to a row; past that the card scrolls,
+       rather than its parts sliding under one another. */
+    .ns-where > *, .ns-list > * { flex-shrink: 0; }
+    .ns-where .ns-list { flex-shrink: 1; min-height: auto; }
+    .ns-where .picker { flex: 0 1 auto; min-height: 44px; }
+    /* The form starts under the card here, not under the head, so the edge
+       that says it has scrolled goes on the form itself. */
     .modal.ns[data-scrolled] > .modal-head { box-shadow: none; }
-    .modal.ns[data-scrolled] .ns-right { box-shadow: inset 0 1px 0 var(--outline-soft); }
+    .modal.ns[data-scrolled] .ns-form { box-shadow: inset 0 1px 0 var(--outline-soft); }
 }
