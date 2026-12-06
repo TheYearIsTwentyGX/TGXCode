@@ -276,6 +276,7 @@ export const state = {
     // A secret this session's agent asked for with request_secret — names only.
     // web/transcript/secret.js.
     secretAsk: null,
+    projectAsk: null,     // create_project's card — web/transcript/project.js
     // The mode the bridge last reported, per session, so that a mode which moves
     // under a session can be told apart from one being seen for the first time.
     runnerMode: new Map(),

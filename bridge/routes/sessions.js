@@ -713,4 +713,6 @@ async function handle(req, res, url, pathname, seg, who) {
 }
 
 
-module.exports = { init, handle };
+// `startOne` is also how bridge/routes/projects.js starts a new project's session,
+// so that one starts exactly as this route's would.
+module.exports = { init, handle, startOne };

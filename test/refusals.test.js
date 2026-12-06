@@ -152,6 +152,20 @@ const HOME = os.homedir();
     check('cloning from GitHub', (await call('POST', '/api/github/clone', {
         headers: PHONE, body: { repo: 'a/b', parent: HOME },
     })).status, 403);
+    // create_project's ask and its dry run are this machine's. Answering a card
+    // is not refused here: a missing ask is the route's 409, not the 403.
+    check('asking for a project', (await call('POST', '/api/projects/ask', {
+        headers: PHONE, body: { sessionId: 'abc', path: `${HOME}/x`, prompt: 'x' },
+    })).status, 403);
+    check('the project path check', (await call('GET', '/api/projects/check?path=%2Ftmp',
+        { headers: PHONE })).status, 403);
+    check('denying a project card from a phone', (await call('POST', '/api/projects/asks/nope/deny', {
+        headers: PHONE, body: {},
+    })).status, 409);
+    check('approving a project card from a phone', (await call('POST', '/api/projects/asks/nope/approve', {
+        headers: PHONE, body: {},
+    })).status, 409);
+    check('the project cards, remotely', (await call('GET', '/api/projects/asks', { headers: PHONE })).status, 200);
     // Opening a path is the mkdir clause with a window on the end of it, and the
     // path comes out of a transcript rather than out of the app.
     check('opening a path', (await call('POST', '/api/fs/open', {

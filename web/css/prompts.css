@@ -15,7 +15,7 @@
    outlined and warm-tinted, because unlike a tool block it is asking you
    something and the turn does not move until you answer. */
 
-.perm, .sudo-ask, .secret-ask {
+.perm, .sudo-ask, .secret-ask, .project-ask {
     /* Left-aligned with event bodies: the gutter is for timestamps, and this
        has no time of its own until the transcript records the outcome. */
     margin: var(--sp-5) 0 var(--sp-3) calc(var(--gutter) + var(--sp-7));
@@ -27,7 +27,35 @@
     animation: perm-in var(--dur-base) var(--ease-out);
 }
 .perm:focus-visible { box-shadow: 0 0 0 var(--focus-w) var(--focus-colour); }
-.perm[data-pending], .sudo-ask[data-pending], .secret-ask[data-pending] { opacity: 0.55; }
+.perm[data-pending], .sudo-ask[data-pending], .secret-ask[data-pending], .project-ask[data-pending] { opacity: 0.55; }
+
+/* create_project's card (web/transcript/project.js). A public repository turns
+   the outline red and puts a band across the top: it is the one effect on the
+   card nobody can take back from here. */
+.project-ask.public { border-color: var(--red); }
+.project-public {
+    margin-top: var(--sp-4);
+    padding: var(--sp-3) var(--sp-5);
+    border-radius: var(--r-xs);
+    background: var(--red-cont);
+    color: var(--red);
+    font: 400 var(--fs-sm)/var(--lh-base) var(--sans);
+}
+.project-public strong { font-weight: 700; letter-spacing: 0.04em; }
+.project-rows {
+    margin-top: var(--sp-4);
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: var(--sp-2) var(--sp-5);
+    font: 400 var(--fs-sm)/var(--lh-base) var(--sans);
+}
+.project-row { display: contents; }
+.project-label { color: var(--text-3); }
+.project-value { color: var(--text-2); min-width: 0; }
+.project-warn { color: var(--yellow); }
+.project-files details summary { cursor: pointer; }
+.project-prompt { border-left: 2px solid var(--outline-soft); padding-left: var(--sp-4); }
+.perm-btn.allow.public { background: var(--red-cont); color: var(--red); }
 
 @keyframes perm-in {
     from { opacity: 0; transform: translateY(var(--sp-2)); }

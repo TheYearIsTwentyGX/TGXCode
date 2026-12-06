@@ -1933,6 +1933,63 @@ nothing else to register; start the session and it appears in the rail.
 Cloning writes to this machine's disk, so it is refused to a phone or any other remote caller,
 as publishing is. Listing and looking up repositories is not.
 
+### An agent making a new project
+
+Ask an agent for a new project — *"start a workspace for photosynthesis using the teach
+skill in `~/Projects/Teach/photosynthesis`, with a private GitHub repo"* — and it calls
+the `create_project` tool rather than doing it in Bash. Nothing is made yet: a **New
+project** card comes up in that agent's conversation (and in Needs you, on the board,
+and as a notification) listing everything that would happen:
+
+- **the folder**, in full, and how many folders above it would be made;
+- **git**: `git init` on `main`, and one `Initial commit` of the seed files;
+- **GitHub**: the repository name and its visibility. A **public** one turns the card
+  red, with a band saying anyone can see it, and the button reads *Create public repo*;
+- **the seed files** the agent wants to write (a README, a CLAUDE.md), each one opening
+  to show its text. At most 20, 16 KiB each, 64 KiB in all;
+- **the session it starts there**: Claude or Codex, the model, the permission mode,
+  and its first message, which can be a skill (`/teach photosynthesis`). For Codex the
+  skill is looked up in the new folder first, so `/name` is sent as the skill rather
+  than as text.
+
+**Create project** makes it and starts the session; the card is replaced by a line with
+*Open its session*. The new session's first row says it was created by the asking
+session at your request, with a button back to it, and the asking session gets a row
+pointing at the new one. The project is on the rail and in Start a session's Recent
+list as soon as its session writes its transcript, a second or two later. **Deny**
+makes nothing and tells the agent not to ask again.
+
+The bridge holds the agent to a few rules before you ever see a card, and the agent
+gets a sentence it can fix instead: the path is under the allowed roots (your home by
+default), with no `.` or `..` in it, and the deepest folder that exists is resolved
+through symlinks and must still be inside them; the folder is new or empty; it is not
+inside another repository unless the agent passed `allowNested` (the card then says
+so); a GitHub name is free and the owner is your gh account or one of its
+organisations; the session's mode is no more permissive than the asking agent's own,
+and never *bypass*. The path is checked once more just before anything is made, so a
+folder that filled up while the card waited stops it. A failure partway — gh refusing,
+a push that fails — is listed step by step, and **nothing that was made is deleted**:
+the session still starts in the folder, and the agent is told what to tell you.
+
+**From the phone** you may deny any card and approve one that makes no repository or a
+private one: the card shows every file that would be pushed. A public repository is
+approved at the desk. With nobody watching, the card is denied at once, unless a push
+endpoint is set up, when it waits `push.holdMinutes` like any other ask.
+
+**Settings › New projects › Skip the card under these folders** lists folders (one per
+line, `~` allowed) under which a project with **no GitHub repository**, not nested in
+another repository, is made without a card. The asking conversation still gets a row
+saying what was made. It is off (empty) by default, set only in your own settings, and
+never applies to GitHub. It is meant for a folder you already treat as a scratch
+shelf, such as `~/Projects/Teach`: the worst it does is make an empty folder you can
+delete.
+
+The card is a consent check, not a sandbox: an agent with Bash can still run `mkdir`
+and `gh repo create` itself, under the usual permission prompts. The tool's
+description and the agent brief tell agents to use it only when you asked for a new
+project. To make one yourself, Start a session › Browse › **New folder** (with *and
+publish to GitHub*) does the same by hand.
+
 ### Starting from a GitHub issue
 
 **From an issue…**, in *Start a session*, lists the open issues of the working

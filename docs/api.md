@@ -274,6 +274,7 @@ of `/api/terminals/*`; all of `/api/runs/*`; `POST /api/commands/run`; all of
 `POST /api/sessions/:id/reveal`; `POST /api/sessions/:id/open-file`;
 `POST /api/sessions/:id/checkpoints/:cid/restore` (the list and the preview stay open);
 `POST /api/sessions/:id/handoff`; `POST /api/fs/mkdir`; `POST /api/github/publish`; `POST /api/github/clone`;
+`POST /api/projects/ask` and `GET /api/projects/check` (§*New projects*; approving a card is open, except one that makes a **public** repository);
 `GET /api/github/issues` and `GET /api/github/issues/:number` (§*Issues*);
 `POST /api/worktrees/remove`; `POST /api/autopilot/merge` (§*PR autopilot* — the
 toggle, `POST /api/autopilot`, stays open);
@@ -2459,6 +2460,13 @@ may honour them or not.
 | `order` | array of strings — absolute project directories, top first | `[]` | `custom`: the hand-arranged order. Keyed by path like `colors`, and by the *project root* (`projectCwd`), not a worktree. Stored resolved; a relative path or a duplicate is dropped with one `problems` line and the rest kept (a `PUT` carrying one is refused with `400 value`). At most 500 |
 | `newAt` | `"top"` \| `"bottom"` | `"top"` | `custom`: where a project `order` does not name yet is drawn. The desktop writes it into `order` the next time anything is dragged |
 
+One more `projects` key has nothing to do with the rail: **`autoApproveUnder`**, an
+array of at most 10 absolute folders (`~` expanded, stored resolved, `/` refused),
+default `[]`. A `create_project` ask for a path strictly inside one of them, with no
+GitHub repository and not inside another repository, is made **without a card**
+(§*New projects*). User-only like the rest of `projects`: a project's own settings
+file cannot set it.
+
 `order` is one key like the maps are, so a `PUT` naming it replaces the whole
 list. The desktop sends the whole list after every drag, including projects
 that were not on screen at the time, which keep their places.
@@ -3101,7 +3109,7 @@ waiting, running }`, already ordered needs-you-first. A card is:
 | **`prs[]`** | **array of objects** — `{number, url, repo}`, as on a session summary; empty `[]` if none, never null. Part of `sig`. **Status is not here** — colour it from `prs-changed` / `GET /api/prs`, keyed by `sessionId`, which do not move `sig`. The web board draws the glyph on `recent` and `pinned` cards only |
 | **`live`** | **object or null** — the registry entry, as on a session summary |
 | **`runner`** | **object or null — eight fields**, not the `runner-status` payload: `{state, activity, queued, busySince, retry, error, errorKind, stalled}`. `stalled` is a bool — see §*`runner-status`*. `lastActivityAt` is deliberately not here: the card's signature would change on every line the turn streams |
-| **`ask`** | **object or null** — the *whole* ask (`runner.pendingPermission`), so a tool ask is answerable from the card. Same shape as `permission-request`. **Or a sudo ask** (`runner.sudoAsk`, `kind: "sudo"`) when that is all the session is waiting on — answered with `POST /api/sudo/:id/…`, never with `/permission`. A sudo ask's `askFor` is always `"you"`: an orchestrator has no password to give. **Or a secret ask** (`runner.secretAsk`, `kind: "secret"`), answered with `POST /api/secrets/asks/:id/…` (§*Secrets*), `askFor` always `"you"` |
+| **`ask`** | **object or null** — the *whole* ask (`runner.pendingPermission`), so a tool ask is answerable from the card. Same shape as `permission-request`. **Or a sudo ask** (`runner.sudoAsk`, `kind: "sudo"`) when that is all the session is waiting on — answered with `POST /api/sudo/:id/…`, never with `/permission`. A sudo ask's `askFor` is always `"you"`: an orchestrator has no password to give. **Or a secret ask** (`runner.secretAsk`, `kind: "secret"`), answered with `POST /api/secrets/asks/:id/…` (§*Secrets*), `askFor` always `"you"`. **Or a project ask** (`runner.projectAsk`, `kind: "project"`), answered with `POST /api/projects/asks/:id/…` (§*New projects*), `askFor` always `"you"` |
 | **`askFor`** | **`"you"`, `"orchestrator"` or null** — null exactly when `ask` is. `"orchestrator"` only on a worker card whose orchestrator is carrying it (`orchestratorId` set) and is still handling its asks; it becomes `"you"` once the ask is *stuck* — the orchestrator paused, or not working (not `busy`/`starting`, or itself waiting on an ask) and the ask's `askedAt` at least 3 minutes old. The orchestrator page's rule (`needsYou`). It moves with the clock alone, and moves `sig` when it does. Either way the ask is answerable from the card; the first answer wins and the orchestrator is told |
 | **`orchestratorId`** | **string or null** — on a worker card, the orchestrator whose card it is drawn inside (that card's `workers.ids` lists it). Null for every other card, including a worker whose orchestrator is not on the board, archived or gone — that one is an ordinary card |
 | **`workers`** | **object or null** — on an orchestrator's card when it carries workers, null otherwise: `{ids: string[], queued: [{id, title, at}], idle: number, finished: number, own: boolean, paused: boolean, quiet: [{id, title, state, at, standing}]}`. Set on an orchestrator card in `sessions` that carries active workers or queued spawns, **and** on any orchestrator card — in `sessions` or in `recent` — that has quiet workers (below); the second kind has `ids: []`, `queued: []` and `own: true`. `ids` are the session ids of its *active* open workers — a reason of `ask`, `here`, `error` or `elsewhere` — whose cards are elsewhere in `sessions`, ordered asks that are yours first, then errors, then asks the orchestrator has, then by when each was started. `queued` are spawns waiting behind the orchestrator's `maxRunning` and have no session yet (`title` a string or null, `at` epoch ms, or 0 when the spawn recorded none). **`quiet`** is an array of objects, its *quiet* workers — open ones with no active reason, and closed ones — which have **no card of their own anywhere on the board**: `id` string (a session id), `title` string or null, `state` `"idle"` (open) or `"finished"` (closed), `at` epoch ms or null (the session's last activity, `lastTs` else file mtime), `standing` string or null (the session's `standing.text`). Idle first, then finished, newest first within each, **at most 20**. `idle` and `finished` are the uncapped counts of those same two kinds, so `idle + finished - quiet.length` is how many were left off the list. A *pinned* worker, or one whose session is missing (deleted, or a test session the bridge is not listing), is in neither the list nor the counts — see below. An archived one is listed: closing a worker archives its session by default, so most `finished` rows are archived sessions, which still open. `own` is false when the orchestrator is on the board only because of its workers — it has no reason of its own, or only `pinned`, which does not count. Part of `sig`, and so are the worker cards it lists: a change on any of them, or on a `quiet` row, moves this card's `sig`. (Until this release `quiet` did not exist, `idle` counted pinned workers too, and the quiet workers were also cards in `recent`.) |
@@ -4305,7 +4313,7 @@ needing you (`Alt+N`) walks and its rail dots are drawn from:
 ```
 { at: number,                                  // epoch ms
   asks:   [ { sessionId: string,
-              kind: "tool" | "plan" | "question" | "elicitation" | "sudo" | "secret",
+              kind: "tool" | "plan" | "question" | "elicitation" | "sudo" | "secret" | "project",
               since: number } ],               // epoch ms the ask was raised
   unread: [ { sessionId: string, at: number } ] }   // epoch ms of the turn, or of the Mark unread
 ```
@@ -4330,7 +4338,7 @@ fetch the route when the stream opens.
 
 Every event that can notify carries **`notify`**: `"never"` | `"background"` |
 `"always"`. These are `turn-complete` (plus `routed`), `permission-request`, `sudo-ask`,
-`secret-ask`, `send-failed` and `runner-stalled`. The bridge works the level out from
+`secret-ask`, `project-ask`, `send-failed` and `runner-stalled`. The bridge works the level out from
 `notifications` in the settings (§`PUT /api/prefs`): the category, a muted project, a
 routed worker turn. The client does the half only it can do:
 - **`never`**: no toast, no sound. The card, the rail and History still show it.
@@ -4374,7 +4382,7 @@ sum of `counts`. All times are epoch ms unless the field says ISO.
 
 | Group | Item shape | |
 |---|---|---|
-| `waiting` | `{sessionId, title: string\|null, project: string\|null, kind: "tool"\|"plan"\|"question"\|"sudo"\|"secret", tool: string\|null, requestId: string\|null, askedAt: number\|null}` | **Live, not "since"**: every ask pending *now*, whenever it was raised. An ask raised and answered while you were away is not here; one raised before you left still is. Answer it with `POST /api/sessions/:id/permission` (a `"sudo"` row: §*Approving sudo*, and watch `sudo-resolved`; a `"secret"` row: §*Secrets*, and watch `secret-resolved`); watch `permission-resolved` and `runner-status` to drop a row the moment it is answered elsewhere |
+| `waiting` | `{sessionId, title: string\|null, project: string\|null, kind: "tool"\|"plan"\|"question"\|"sudo"\|"secret"\|"project", tool: string\|null, requestId: string\|null, askedAt: number\|null}` | **Live, not "since"**: every ask pending *now*, whenever it was raised. An ask raised and answered while you were away is not here; one raised before you left still is. Answer it with `POST /api/sessions/:id/permission` (a `"sudo"` row: §*Approving sudo*, and watch `sudo-resolved`; a `"secret"` row: §*Secrets*, and watch `secret-resolved`; a `"project"` row: §*New projects*, and watch `project-resolved`); watch `permission-resolved` and `runner-status` to drop a row the moment it is answered elsewhere |
 | `failed` | `{id, sessionId: string\|null, title, project: string\|null, type, summary: string\|null, at, anchorId: string\|null}` | Notification rows of type `failed`, `stalled`, `schedule-failed`, `schedule-missed`, `later-failed`, `later-missed`. `id` and `anchorId` are the notification row's, so a client can open it exactly as it opens a History row. **`sessionId` may be null** (a schedule that never produced a session) |
 | `finished` | `{sessionId, title, project: string\|null, turns: number, lastAt: number, standing: {text, source: "model"\|"extract", at}\|null}` | `finished` notification rows grouped **one entry per session**; `turns` is how many, `lastAt` the newest. `standing` is the session's current standing line, as on `/api/sessions` rows. A finish re-emitted by a bridge adopting a turn after a restart (two within 5 s) is counted once |
 | `prs` | `{repo, number, url, title: string\|null, change: "opened"\|"merged"\|"closed", at: number, approx: boolean}` | From the PR cache, so only repositories some session has touched. `opened` is GitHub's `createdAt`. For `merged`/`closed`, `at` is GitHub's `mergedAt`/`closedAt` when the cache has it; otherwise it is **when this bridge noticed** the PR had settled, and `approx` is `true` — draw that as approximate, it can be well after the fact |
@@ -5331,6 +5339,8 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
+| `project-ask` | a **project ask**, the object in §*New projects* (`kind: "project"`, `id` = `requestId`): an agent called `create_project` and nothing is made until it is answered. Ungated: every stream gets it. **Carries the seed files' text** (each `content` capped at 4000 characters, `truncated` set when cut). Also files a `notification` row and pushes a `runner-status` for that session, whose `projectAsk` is this object **without** `files[].content`. Carries `notify`, the level (§*Notification levels*) |
+| `project-resolved` | `{id, requestId, sessionId, outcome, path, newSessionId?, reason?}` — `outcome` is `"created"`, `"failed"` (approved, and a step after the folder was made failed; `reason` names it — what was made stays), `"denied"` (by a person, or `reason: "nobody answered the card in time"` when a hold ran out) or `"cancelled"` (the agent's tool call went away). `newSessionId` is the session it started, when it started one. Take the card down. Its notification row is resolved `allow` (created or failed), `deny` or `cancelled` |
 | `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred`, `session_moved` and `internal_dropped`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue), `internal_dropped` (`level: 'info'`; a message the bridge wrote — `queue[].origin` set — left the queue unsent, because the session was stopped or its process ended, and was dropped rather than handed back. **Carries `origins`**, an array of the dropped entries' `origin` strings. An orchestrator's message or a worker's first prompt is also filed to that orchestrator's inbox as a `note`, since it assumed delivery. `web/` toasts it only for the session on screen), `code_mode_hook` (Claude Code refused a Code Mode script in auto mode because a hook changed one of its calls — TGXCode's secrets hook; nothing in the script ran. `text` says so and what to do. **Carries `toolId`**, the script's `tool` event id, which also has `result.refusal: "hook"` — §*Code Mode*. Once per script), `code_mode` (Claude Code's word on Code Mode for this session: it refused the opt-in — model, provider, tool list — or the session is not in Code Mode, or a resume was refused because it is; quoted in `text`. **Only this kind carries `refusal`**, Claude Code's reason code — `not_asked_headless`, `model`, `provider`, `tools`, … — or null. `level` is `error` for a refused resume, `warn` otherwise. The bridge sets the session's `codeMode` to match: on for `not_asked_headless`, off for the rest) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
 | `claude-version` | **the whole `GET /api/claude-version` payload**, so there is nothing to refetch. Ungated, no `sessionId`. Sent when the summary moved: the hourly registry check found a newer version, an update finished, or a process started or ended on a version that changes `staleSessions`. Debounced by about a second |
 | `codex-version` | **the whole `GET /api/codex-version` payload**. Ungated, no `sessionId`. Sent when it moved, like `claude-version` |
@@ -5380,6 +5390,7 @@ still hands it back in `dropped` if somebody typed it, since it was never writte
 | **`pendingPermission`** | **object or null** — the whole ask, same shape as `permission-request` |
 | **`sudoAsk`** | **object or null** — a `sudo -A` waiting on a password, same shape as `sudo-ask` (§*Approving sudo*). Separate from `pendingPermission`, and both can be set at once |
 | **`secretAsk`** | **object or null** — a secret the agent asked for with `request_secret`, same shape as `secret-ask` (§*Secrets*). Separate from `pendingPermission` and `sudoAsk` |
+| **`projectAsk`** | **object or null** — a project the agent asked for with `create_project`, the `project-ask` shape (§*New projects*) **minus `files[].content`**: fetch `GET /api/projects/asks` for the text before drawing the card. Separate from the other three |
 | `canPrompt` | bool — whether this process supports permission prompts at all |
 | `busySince` | number or null — epoch ms, and null unless `state` is `busy` |
 | `background` | number — tasks the process started and has not finished: a command run with `run_in_background`, a subagent sent off on its own. **A session can be `idle` with this above zero**, and while it is the bridge will not restart or evict the process (see the send route). On a Codex session every spawned agent counts while it runs, including one its turn is waiting on, and `agent-done` (`status` `"completed"` or `"interrupted"`, `toolUseId` the agent's thread id) says when it stopped. `0` whenever there is no process. Carried over when a bridge adopts a process |
@@ -9312,6 +9323,131 @@ rewrite is recorded beside it, as
 command that runs inside the wrapper, and a `secretNames` array (present only then)
 says which secrets it gets. An `updatedInput.command` sent back with the answer is
 re-wrapped by the bridge.
+
+## New projects
+
+An agent asked by the user for a new project calls the **`create_project`** MCP tool:
+a folder (and the folders above it), `git init`, optionally a GitHub repository, a few
+seed files, and a **session started in it** with the agent's prompt as its first
+message. That raises a **project ask**, a card listing every effect, and **nothing is
+made until the user approves it**. The design is in `bridge/projects.js`; this is the
+contract.
+
+**The card is a consent guard, not a sandbox.** An agent with Bash can already `mkdir`
+and `gh repo create`. What this guarantees is that *this tool* makes nothing, and
+nothing public, without the user having seen exactly what.
+
+**A client that shows asks should show these.** They arrive as `project-ask` /
+`project-resolved`, sit on `runner.projectAsk` (without file text), on a board card's
+`ask` with `ask.kind === "project"`, and in `GET /api/attention`. **Answer only with the
+routes below.** `askFor` is always `"you"`: an orchestrator is never asked. Raised while
+no client is watching, an ask is denied at once — unless a push endpoint is registered
+(§*Push to a phone*), when it is held for `push.holdMinutes` with `holdUntil` set and
+denied (`reason: "nobody answered the card in time"`) if nobody has answered by then.
+**As with a tool ask, the deadline comes off** if a client is connected (or a phone's
+`X-TGXCode-Viewer` lease is live) when it runs out: `holdUntil` becomes `null` on
+`runner.projectAsk` (a `runner-status`, no new event), and the ask waits until it is answered.
+
+The ask:
+
+```json
+{ "id": "Zx8…", "requestId": "Zx8…", "kind": "project", "tool": "project",
+  "displayName": "New project", "sessionId": "<the asking session>",
+  "createdBy": { "sessionId": "<the asking session>", "title": "Orchestrator" },
+  "path": "/home/me/Projects/Teach/photosynthesis",
+  "creates": ["/home/me/Projects/Teach", "/home/me/Projects/Teach/photosynthesis"],
+  "existing": "none", "nested": null, "git": true, "branch": "main",
+  "github": { "fullName": "me/photosynthesis", "visibility": "private", "description": null },
+  "files": [{ "path": "CLAUDE.md", "bytes": 21, "content": "Teaching workspace.\n", "truncated": false }],
+  "session": { "prompt": "/teach photosynthesis", "runtime": "claude", "model": null,
+               "permissionMode": "auto", "title": "Teach: photosynthesis" },
+  "askedAt": 1793220157720, "holdUntil": null, "busy": false, "remoteApprove": true }
+```
+
+| Field | Type | |
+|---|---|---|
+| `id` = `requestId` | string | Use it in the routes below. |
+| `createdBy` | `{sessionId: string, title: string\|null}` | The session that asked. Show it on the card. |
+| `path` | string | Absolute, resolved. Draw it in full. |
+| `creates` | string[] | The folders mkdir will make, outermost first. Empty when `existing` is `"empty"`. |
+| `existing` | `"none"` \| `"empty"` | Whether the folder is new or an empty one already there. |
+| `nested` | string or null | The repository this would be inside. Only ever set when the agent passed `allowNested`; show it as a warning. |
+| `git`, `branch` | bool, string | `git init -b <branch>`, and one commit `Initial commit` of the seed files when there are any. |
+| `github` | `{fullName, visibility: "private"\|"public", description}` or null | The repository `gh repo create` will make, `origin` set, pushed when there is a commit. **Draw `public` prominently** — it is the one effect nobody can take back. |
+| `files` | `[{path, bytes, content?, truncated?}]` | Seed files, relative paths. `content` (at most 4000 characters, `truncated` when cut) on the event and `GET /api/projects/asks`, **never on `runner.projectAsk`**. At most 20 files, 16 KiB each, 64 KiB in all. |
+| `session` | `{prompt, runtime: "claude"\|"codex", model: string\|null, permissionMode, title: string\|null}` | The session that starts there. `prompt` may be a slash command or skill (`/teach …`); show it whole. `permissionMode` is never above the asking session's own, never `bypassPermissions`. |
+| `holdUntil` | number or null | Epoch ms when an unanswered hold is denied. |
+| `busy` | bool | Approved and being made. Draw it pending. |
+| **`remoteApprove`** | bool | Whether a **remote** client may approve: false exactly when `github.visibility` is `"public"`. When false and you are remote, show Deny only and say it is approved at the desk. |
+
+### `GET /api/projects/asks`
+
+`{asks: [ask], autoApproveUnder: [string]}` — the open asks, **with file text**, and the
+user's auto-approve folders. Open to remote callers.
+
+### `POST /api/projects/asks/:id/approve`
+
+No body. Makes it, then answers with what was made — the same object the tool gets:
+
+```
+{ ok: bool, path: string, repo: {fullName, url, visibility} | null, sessionId: string | null,
+  steps: [{step: string, ok: bool, skipped?: bool, detail: string | null}] }
+```
+
+Steps, in order and stopping where noted: `check folder` (only when it fails: the path
+is checked again, and a folder that has filled up or appeared since the card stops
+everything, untouched), `create folder`, `write files` (when there are any; written
+`wx`, never over a file), then either the publish steps of §*Publishing to GitHub*
+(`git init`, `commit`, `create repository`, `push`) or `git init` and `commit`, and
+last `start session`. **The session is started whenever the folder was made**, even
+after a git or GitHub step failed, and `ok` is then false. **Nothing is ever deleted**
+on a failure: what was made stays, and the steps say what that is.
+
+| Refusal | When |
+|---|---|
+| `403 {error, remote: true}` | A **remote** caller, and the ask makes a **public** repository |
+| `403 {error, remote: true}` | A remote caller, and the session's mode is one a phone cannot start (`modeRefusal`: `dontAsk`) |
+| `409 {error}` | The ask was already answered, has gone, or is already being made |
+| `429 {error}` | More than 8 sessions started in the last minute (the create limit) |
+
+The new session is labelled `test` when the asking session is one, and is named
+`session.title`. It is a session like any other: `GET /api/sessions/:id` 404s for a
+few seconds, as after `POST /api/sessions`. Its **first row** is a bridge `system`
+row, `{id: "project-created:<askId>", kind: "system", subtype: "project_created",
+from: <asking sessionId>, fromTitle, text}`, laid in at the top from
+`STATE_DIR/session-notes` like `worktree_setup`. The asking session gets one too, at
+the point it was made: `subtype: "project_created"`, `to: <new sessionId>`, `isError`
+when something failed.
+
+### `POST /api/projects/asks/:id/deny`
+
+No body → `200 {ok: true}`. `409` when it has gone or is being made. **Open to remote
+callers**: refusing makes nothing. The agent is told not to ask again unless the user
+says to.
+
+### `POST /api/projects/ask` — the MCP tool's route, not a client's
+
+`{sessionId, path, prompt, git?, branch?, github?, files?, allowNested?, runtime?,
+model?, permissionMode?, title?}`. Local only. **Everything is checked before a card is
+raised**, so a mistake is a sentence for the agent and never a card:
+
+| Refusal | When |
+|---|---|
+| `400` | No `prompt` or `sessionId`; a relative path, or one with a `.` or `..` segment; a folder name with a leading `-` or `.`, or `<>:"\|?*`; a bad seed file (absolute, `..`, into `.git`, listed twice, a file and a folder, over the caps); a bad branch or model; an unknown runtime; `github` with `git: false`; `visibility` other than `private`/`public`; a repository name GitHub refuses; gh not logged in; an owner that is not the gh account or one of its organisations; a mode above the asking session's own, or `bypassPermissions` |
+| `403` | Outside the allowed roots, or an existing folder on the way that resolves (symlinks followed) outside them |
+| `409` | The path exists and is not an empty folder, is a link, or has a file on the way; it is an allowed root itself; it is inside another repository without `allowNested`; `github` with a nested path; `owner/name` already exists on GitHub |
+| `429` | The create limit is used up |
+
+Then: under `projects.autoApproveUnder` (no GitHub, not nested) it is made at once and
+answered `{approved: true, auto: true, …the approve object}`; with nobody watching and
+no hold, `200 {denied: true, reason}`; otherwise held open until the card is settled:
+the approve object plus `approved: true`, or `{denied: true, reason}`. A tool that hangs
+up withdraws the card (`project-resolved`, `cancelled`).
+
+### `GET /api/projects/check?path=&allowNested=1`
+
+The path rules alone, touching nothing: `{path, problem: string|null, status, creates,
+existing, nested}`. Local only.
 
 ## Push to a phone
 

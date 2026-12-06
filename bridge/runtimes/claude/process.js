@@ -335,6 +335,10 @@ const AGENT_TOOLS = [
     // is only ever "it is set" — see bridge/secrets.js. Listing is names only.
     'mcp__tgxcode__request_secret',
     'mcp__tgxcode__list_secrets',
+    // Makes nothing until you approve the card it raises, which lists every
+    // effect — see bridge/projects.js. A CLI prompt in front of it would be a
+    // second card, auto-denied exactly when nobody is watching.
+    'mcp__tgxcode__create_project',
 ];
 
 // The extra tools a session gets for its part in an orchestration — see

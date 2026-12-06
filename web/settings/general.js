@@ -225,6 +225,21 @@ export const SETTINGS = [
         status: () => html`<${KeepAwakeStatus} />`,
     },
     {
+        title: 'New projects', section: 'projects', category: 'workspace', userOnly: true,
+        note: 'When you ask an agent for a new project, it calls create_project and a card shows the '
+            + 'folder, git, any GitHub repository, the seed files and the session it will start. '
+            + 'Nothing is made until you approve it.',
+        rows: [
+            { key: 'autoApproveUnder', type: 'list', wide: true,
+                label: 'Skip the card under these folders',
+                placeholder: '~/Projects/Teach',
+                note: 'One folder per line. A project strictly inside one is made without a card, '
+                    + 'as long as it makes no GitHub repository and is not inside another repository; '
+                    + 'the asking session still gets a row saying what was made. GitHub always asks. '
+                    + 'Saved when you leave the box.' },
+        ],
+    },
+    {
         title: 'Sudo', section: 'sudo', category: 'workspace', userOnly: true,
         note: 'Agents run sudo -A, and a card shows the exact command for you to approve with your '
             + 'password or deny. The password goes to that one sudo and is never stored.',

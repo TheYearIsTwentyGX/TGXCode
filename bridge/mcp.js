@@ -32,6 +32,12 @@
 //                     the agent is told only that it is set. See bridge/secrets.js.
 //   list_secrets    — the names this project has. Never a value.
 //
+// One that makes something new on the machine, and only with your say-so:
+//
+//   create_project  — a new project folder (git, optionally GitHub, a few seed
+//                     files) and a session started in it, after you approve a
+//                     card that lists all of it. See bridge/projects.js.
+//
 // And one that is about the app itself:
 //
 //   tgxcode_guide  — read a section of the agent brief, the longer half of the
@@ -713,6 +719,79 @@ const REQUEST_SECRET = {
     },
 };
 
+const CREATE_PROJECT = {
+    name: 'create_project',
+    title: 'Create a new project and start a session in it',
+    description: [
+        'ONLY when the user asked you, in this conversation, to create a new project, workspace',
+        'or repository. Never on your own initiative, never to get a scratch directory, and never',
+        'to start work in a folder that already has something in it (use suggest_session for that).',
+        '',
+        'Makes a new folder (parents too), runs `git init` on main and commits any seed files you',
+        'pass, optionally creates a GitHub repository with gh (private unless the user said',
+        'public) and pushes, then starts a new TGXCode session there with your prompt as its first',
+        'message. The prompt can be a slash command or skill, e.g. "/teach photosynthesis".',
+        '',
+        'Nothing is made until the user approves a card showing the path, git, the GitHub repo and',
+        'its visibility, the seed files and the session you will start. This call waits for that',
+        'answer. A public repository is shown in red and can only be approved at their desk.',
+        'If they deny it, say so and do not call again unless they ask you to.',
+        '',
+        'The path must be absolute or start with ~/, be new or an empty folder, and not be inside',
+        'another git repository (pass allowNested only if the user asked for that). Mistakes come',
+        'back as an error before the user sees anything, so fix and retry those.',
+        '',
+        'The new session runs in that folder, not here: put everything it needs in the prompt.',
+        'Its permission mode defaults to yours and cannot be above it.',
+    ].join('\n'),
+    inputSchema: {
+        type: 'object',
+        properties: {
+            path: { type: 'string', description: 'Where the project goes, e.g. "~/Projects/Teach/photosynthesis".' },
+            prompt: {
+                type: 'string',
+                description: 'The new session\'s first message. A slash command or skill invocation is fine.',
+            },
+            git: { type: 'boolean', description: 'git init and commit the seed files. Default true.' },
+            branch: { type: 'string', description: 'The first branch. Default "main".' },
+            github: {
+                type: 'object',
+                description: 'Only if the user asked for a GitHub repository. Omit it for none.',
+                properties: {
+                    name: { type: 'string', description: 'Repository name. Defaults to the folder\'s name.' },
+                    owner: { type: 'string', description: 'An organisation. Defaults to the logged-in account.' },
+                    visibility: { type: 'string', enum: ['private', 'public'],
+                        description: 'Default private. Public only if the user said public.' },
+                    description: { type: 'string' },
+                },
+            },
+            files: {
+                type: 'array',
+                maxItems: 20,
+                description: 'Small seed files, e.g. a README.md or CLAUDE.md: at most 20, 16 KiB each, 64 KiB in all.',
+                items: {
+                    type: 'object',
+                    properties: {
+                        path: { type: 'string', description: 'Relative to the project, with /.' },
+                        content: { type: 'string' },
+                    },
+                    required: ['path', 'content'],
+                },
+            },
+            allowNested: { type: 'boolean', description: 'Allow a project inside another repository. Only if the user asked.' },
+            runtime: { type: 'string', enum: ['claude', 'codex'], description: 'Default claude.' },
+            model: { type: 'string', description: 'Model for the new session. Omit for the default.' },
+            permissionMode: {
+                type: 'string',
+                enum: ['plan', 'manual', 'acceptEdits', 'auto', 'dontAsk'],
+                description: 'The new session\'s mode. Defaults to yours; cannot be above yours.',
+            },
+            title: { type: 'string', description: 'A name for the new session in the rail.' },
+        },
+        required: ['path', 'prompt'],
+    },
+};
+
 const LIST_SECRETS = {
     name: 'list_secrets',
     title: 'List this project\'s secrets',
@@ -1139,7 +1218,7 @@ const ORCHESTRATOR_TOOLS = [SPAWN_WORKER, LIST_WORKERS, NEXT_MESSAGE, SEND_TO_WO
     READ_WORKER, STOP_WORKER, CLOSE_WORKER, GET_USAGE, SET_AUTO_RESUME, SET_SUMMARY, MOVE_SESSION];
 
 const TOOLS = [GUIDE, SUGGEST, LIST, MESSAGE, FIND_TASKS, START_TASK, SET_TASK_STATUS, SCHEDULE,
-    WAKE_ME_UP, INSTALL_ON_PHONE, PHONE_INSTALL_STATUS, REQUEST_SECRET, LIST_SECRETS,
+    WAKE_ME_UP, INSTALL_ON_PHONE, PHONE_INSTALL_STATUS, REQUEST_SECRET, LIST_SECRETS, CREATE_PROJECT,
     ...(ROLE === 'orchestrator' ? ORCHESTRATOR_TOOLS : []),
     ...(ROLE === 'worker' ? [REPORT] : []),
     ...(PREVIEW ? [OPEN_IN_PREVIEW] : [])];
@@ -2083,6 +2162,49 @@ async function callRequestSecret(id, args) {
         + 'unless they say to; tell them what it was needed for.');
 }
 
+// create_project — bridge/projects.js. Held open until the card is answered, and
+// raised again on the next bridge if this one goes: request_secret's rule.
+const PROJECT_RETRY_MS = 90_000;
+const PROJECT_FIELDS = ['path', 'prompt', 'git', 'branch', 'github', 'files', 'allowNested',
+    'runtime', 'model', 'permissionMode', 'title'];
+
+/** The steps `create` reported, one line each. */
+function stepLines(steps) {
+    return (steps || []).map(s => `  ${s.ok ? (s.skipped ? '-' : '✓') : '✗'} ${s.step}${s.detail ? `: ${s.detail}` : ''}`);
+}
+
+async function callCreateProject(id, args) {
+    if (!SESSION_ID) return toolError(id, 'this session does not know its own id');
+    const body = { sessionId: SESSION_ID };
+    for (const k of PROJECT_FIELDS) if (args[k] !== undefined) body[k] = args[k];
+    if (typeof body.path !== 'string' || !body.path.trim()) return toolError(id, 'path is required, e.g. "~/Projects/Teach/photosynthesis"');
+    if (typeof body.prompt !== 'string' || !body.prompt.trim()) return toolError(id, 'prompt is required: the new session\'s first message');
+    const started = Date.now();
+    let r;
+    for (;;) {
+        r = await api('POST', '/api/projects/ask', body);
+        if (r.status !== 0 || Date.now() - started > PROJECT_RETRY_MS) break;
+        await new Promise(res => setTimeout(res, 2000));
+    }
+    if (r.error) return toolError(id, r.error);
+    if (!r.ok) return toolError(id, msgOf(r));
+    const b = r.body || {};
+    if (b.denied) {
+        return say(id, `The user did not approve the project (${b.reason || 'denied'}). Nothing was created. `
+            + 'Do not ask again unless they say to.');
+    }
+    const lines = [b.ok
+        ? `Created ${b.path}${b.auto ? ' (no card: it is under a folder the user set to skip it)' : ''}.`
+        : `The project at ${b.path} was only partly made — tell the user what failed:`];
+    lines.push(...stepLines(b.steps));
+    if (b.repo) lines.push(`GitHub: ${b.repo.url} (${b.repo.visibility})`);
+    if (b.sessionId) {
+        lines.push(`New session: ${b.sessionId}. It runs there on its own; do not do its work here. `
+            + 'message_session reaches it if the user wants you to hand it something.');
+    }
+    return b.ok ? say(id, lines.join('\n')) : toolError(id, lines.join('\n'));
+}
+
 async function callListSecrets(id) {
     const r = await api('GET', `/api/secrets?cwd=${encodeURIComponent(process.cwd())}`);
     if (r.error) return toolError(id, r.error);
@@ -2144,6 +2266,7 @@ async function handle(msg) {
         if (name === 'phone_install_status') return callPhoneInstallStatus(id, args);
         if (name === 'request_secret') return callRequestSecret(id, args);
         if (name === 'list_secrets') return callListSecrets(id, args);
+        if (name === 'create_project') return callCreateProject(id, args);
         if (name === 'open_in_preview' && PREVIEW) return callOpenInPreview(id, args);
         const roleCall = ROLE && ROLE_CALLS[ROLE] && ROLE_CALLS[ROLE][name];
         if (roleCall) return roleCall(id, args);

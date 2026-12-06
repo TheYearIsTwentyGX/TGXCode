@@ -60,6 +60,8 @@ const { PhoneInstalls } = require('./phone-installs');
 const { SudoAsks, sessionKey } = require('./sudo');
 const sudoRoutes = require('./routes/sudo');
 const secretRoutes = require('./routes/secrets');
+const projectRoutes = require('./routes/projects');
+const { ProjectAsks } = require('./projects');
 const { SecretAsks } = require('./secrets');
 const devbrowser = require('./devbrowser');
 const prStore = require('./pr-store');
@@ -227,6 +229,9 @@ const phoneInstalls = new PhoneInstalls({ onChange: (r) => broadcast('phone_inst
 const sudoAsks = new SudoAsks({ allowRemote: () => sudoRoutes.settings().allowRemote });
 // The secrets agents have asked for and you have not answered — bridge/secrets.js.
 const secretAsks = new SecretAsks({ allowRemote: () => secretRoutes.allowRemote() });
+// New projects agents have asked for with create_project — bridge/projects.js.
+// `pool.hasViewer` is assigned further down, so it is looked up when a hold runs out.
+const projectAsks = new ProjectAsks({ hasViewer: (id) => pool.hasViewer(id) });
 // Titles are copied onto an entry as it is filed, so the log still reads
 // properly after a session is renamed or deleted; the test flag is asked for at
 // read time, so labelling a session as scratch afterwards takes its rows out of
@@ -630,6 +635,12 @@ function remoteRefusal(pathname, method) {
     if (pathname === '/api/github/clone') {
         return 'a repository can only be cloned onto the machine it will live on';
     }
+    // create_project's ask comes from an agent on this machine, and the dry run
+    // names paths on it. The card's answers — the list, approve, deny — stay
+    // open; approve refuses a public repository itself (bridge/routes/projects.js).
+    if (pathname === '/api/projects/ask' || pathname === '/api/projects/check') {
+        return 'a project can only be asked for on the machine it will live on';
+    }
     // Exact equality, not a prefix: GET /api/fs stays readable remotely.
     if (pathname === '/api/fs/mkdir') {
         return 'folders can only be created on the machine they live on';
@@ -946,6 +957,7 @@ const ROUTES = [
     require('./routes/subagents'),
     sudoRoutes,
     secretRoutes,
+    projectRoutes,
     require('./routes/push'),
 ];
 
@@ -961,8 +973,9 @@ const ROUTE_DEPS = {
     beacon, drafts, later, standing, snippetStore, templates, schedules, claudeVersion, terminals,
     codexVersion, codexQuota, slashCommands, runs, notifications, reads, orchestrators, attempts,
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd, shutdown,
+    pushTail: (id, rows) => events.pushTail(id, rows),
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
-    phoneInstalls, briefFor, sudoAsks, secretAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
+    phoneInstalls, briefFor, sudoAsks, secretAsks, projectAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
 previewProxy.init({ prefs, runs, index });
@@ -1207,6 +1220,8 @@ pool.sudoAskFor = (sessionId) => sudoAsks.forSession(sessionId);
 // Secrets — bridge/secrets.js. Every session gets the hook and the wrapper's port;
 // what is asked for and not yet answered rides on its status like a sudo ask.
 pool.secretAskFor = (sessionId) => secretAsks.forSession(sessionId);
+// And a project create_project asked for, the same way — bridge/projects.js.
+pool.projectAskFor = (sessionId) => projectAsks.forSession(sessionId);
 
 // The agent brief — what TGXCode is and offers, appended to every session's
 // system prompt at each spawn, new or resumed. See bridge/brief.js. Composed from
@@ -1278,7 +1293,7 @@ pool.on('status', (s) => { notifications.noteRunner(s); broadcast('runner-status
 pool.on('status', (s) => settle.onStatus(s));
 pool.on('turn-complete', (r) => settle.onTurn(r));
 pool.on('failed', (f) => settle.onFailed(f));
-for (const asks of [pool, sudoAsks, secretAsks]) {
+for (const asks of [pool, sudoAsks, secretAsks, projectAsks]) {
     asks.on(asks === pool ? 'permission-request' : 'ask', (p) => settle.onAsk(p));
 }
 // A card is answered from the board, so the board must not be up to a second
@@ -1361,6 +1376,31 @@ const SECRET_OUTCOME = { saved: 'allow', denied: 'deny', cancelled: 'cancelled' 
 secretAsks.on('resolved', (p) => {
     broadcast('secret-resolved', p);
     const row = notifications.resolve(p.requestId, SECRET_OUTCOME[p.outcome] || p.outcome);
+    if (row) broadcast('notification-resolved', { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt });
+    sudoStatus(p.sessionId);
+    attentionChanged();
+});
+
+// A project an agent asked for goes the same places again. Its payload carries the
+// seed files' text (capped in bridge/projects.js) so a card can show what would be
+// written; the runner status carries the same ask without it.
+projectAsks.on('ask', (p) => {
+    const v = askVerdict(p);
+    broadcast('project-ask', { ...p, notify: v.level });
+    filed(notifications.ask(p, v));
+    sudoStatus(p.sessionId);
+    attentionChanged();
+});
+// A hold ran out with somebody watching: the deadline came off. The runner status
+// carries the ask, so re-sending it is the whole announcement — nothing new to notify.
+projectAsks.on('changed', (p) => {
+    sudoStatus(p.sessionId);
+    attentionChanged();
+});
+const PROJECT_OUTCOME = { created: 'allow', failed: 'allow', denied: 'deny', cancelled: 'cancelled' };
+projectAsks.on('resolved', (p) => {
+    broadcast('project-resolved', p);
+    const row = notifications.resolve(p.requestId, PROJECT_OUTCOME[p.outcome] || p.outcome);
     if (row) broadcast('notification-resolved', { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt });
     sudoStatus(p.sessionId);
     attentionChanged();
@@ -1704,6 +1744,7 @@ function attentionPayload() {
     }
     for (const a of sudoAsks.list()) asks.push({ sessionId: a.sessionId, kind: 'sudo', since: a.askedAt });
     for (const a of secretAsks.list()) asks.push({ sessionId: a.sessionId, kind: 'secret', since: a.askedAt });
+    for (const a of projectAsks.list()) asks.push({ sessionId: a.sessionId, kind: 'project', since: a.askedAt });
     const out = attention.compute({
         asks,
         lastTurn: notifications.lastTurn,
@@ -1851,6 +1892,7 @@ function shutdown(code = 0) {
     try { keepAwake.shutdown(); } catch { /* nothing to clean */ }
     try { sudoAsks.close(); } catch { /* nothing to clean */ }
     try { secretAsks.close(); } catch { /* nothing to clean */ }
+    try { projectAsks.close(); } catch { /* nothing to clean */ }
     try { standing.shutdown(); } catch { /* nothing to clean */ }
     // Drafts are written on a 400ms debounce and this process exits 200ms from
     // here, so a draft saved in the last moment before a restart would simply be

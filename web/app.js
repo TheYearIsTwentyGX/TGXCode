@@ -90,6 +90,7 @@ import {
 } from './transcript/approvals.js';
 import { refreshSudo, resolveSudo } from './transcript/sudo.js';
 import { refreshSecret, resolveSecret } from './transcript/secret.js';
+import { refreshProject, resolveProject } from './transcript/project.js';
 import {
     closeDiff, collapseChanges, fetchDiff, jumpFromDiff, loadChanges, renderChanges,
     resetChanges, setDiffOpt, showChanges,
@@ -1038,6 +1039,7 @@ function clearCurrent() {
     state.ask = null;
     state.sudoAsk = null;
     state.secretAsk = null;
+    state.projectAsk = null;
     clearPendingSend();   // the conversation it was drawn in is gone
     leaveAgent();
     clearInterval(state.busyTimer);
@@ -3570,6 +3572,29 @@ function connect() {
         resolveSecret(p);
     });
 
+    // A new project an agent asked for — bridge/projects.js. The secret ask's
+    // rules again; this payload carries the seed files' text for the card.
+    es.addEventListener('project-ask', (e) => {
+        const p = JSON.parse(e.data);
+        announceAsk(p);
+        state.waiting.add(p.sessionId);
+        paintLiveBadge();
+        paintTaskboardBadge();
+        if (state.current && p.sessionId === state.current.sessionId) refreshProject(p);
+    });
+
+    es.addEventListener('project-resolved', (e) => {
+        const p = JSON.parse(e.data);
+        clearAsk(p.sessionId);
+        digestOnResolved(p);
+        if (!(state.ask && state.current && state.current.sessionId === p.sessionId)) {
+            state.waiting.delete(p.sessionId);
+        }
+        paintLiveBadge();
+        paintTaskboardBadge();
+        resolveProject(p);
+    });
+
     es.addEventListener('notice', (e) => {
         const n = JSON.parse(e.data);
         // Rate limits belong to the pill. `rate_limit_event` arrives on every
@@ -3841,6 +3866,8 @@ export function applyRunner(s) {
     refreshSudo((s && s.sudoAsk) || null);
     // And a secret the agent asked for, which has one too.
     refreshSecret((s && s.secretAsk) || null);
+    // And a project create_project asked for — web/transcript/project.js.
+    refreshProject((s && s.projectAsk) || null);
 
     // Approving a plan changes the mode out from under the selector, so a change
     // the bridge reports outranks a mode picked here and not yet sent: what the

@@ -197,6 +197,7 @@ const ASK_TITLE = {
     elicitation: 'an MCP server wants input',
     sudo: 'sudo needs your password',
     secret: 'wants a secret',
+    project: 'wants to create a project',
 };
 
 export function askBody(p, kind) {
@@ -215,6 +216,9 @@ export function askBody(p, kind) {
         return clip(`${i.server || 'An MCP server'}: ${i.message || (i.mode === 'url' ? `open ${i.host || 'a page'}` : 'asks for input')}`, 160);
     }
     if (kind === 'secret') return clip(`${p.name || ''}${p.why ? ` — ${p.why}` : ''}`, 160);
+    if (kind === 'project') {
+        return clip(`${p.path || ''}${p.github ? ` · GitHub ${p.github.visibility === 'public' ? 'PUBLIC' : 'private'}` : ''}`, 160);
+    }
     return clip(toolSummary({ name: p.tool, input: p.input }) || p.description || '', 160);
 }
 
@@ -227,6 +231,8 @@ const ASK_ACTIONS = {
     // A password does not fit on a toast; a click opens the card.
     sudo: [],
     secret: [],
+    // Every effect is on the card, and the card is where it is read.
+    project: [],
 };
 
 /**

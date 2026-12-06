@@ -95,7 +95,7 @@ const TASK = {
         assert.deepStrictEqual(list.result.tools.map(t => t.name), [
             'tgxcode_guide', 'suggest_session', 'list_sessions', 'message_session',
             'find_tasks', 'start_task', 'set_task_status', 'schedule_session', 'wake_me_up',
-            'install_on_phone', 'phone_install_status', 'request_secret', 'list_secrets',
+            'install_on_phone', 'phone_install_status', 'request_secret', 'list_secrets', 'create_project',
         ]);
         for (const t of list.result.tools) {
             const modes = t.inputSchema.properties.permissionMode;
@@ -104,7 +104,7 @@ const TASK = {
                     `${t.name} does not offer bypassPermissions`);
             }
         }
-        ok('tools/list has the ten tools, and none offers bypassPermissions');
+        ok('tools/list has every tool, and none offers bypassPermissions');
 
         // tgxcode_guide: the bridge composes and gates; the tool passes where it
         // is and what it is, and turns a refusal into a tool error.
@@ -381,6 +381,39 @@ const TASK = {
         assert.strictEqual(seen[0].query.get('cwd'), process.cwd());
         assert.match(r.text, /A_KEY, B_KEY/);
         ok('request_secret and list_secrets talk names, never values');
+
+        // create_project: what the model passed goes to the bridge with this
+        // session's id and nothing else; a missing path or prompt never leaves.
+        r = await mcp.call('create_project', { prompt: '/teach x' });
+        assert.strictEqual(r.isError, true);
+        assert.strictEqual(seen.length, 0);
+        answers.set('POST /api/projects/ask', { status: 200, body: {
+            approved: true, ok: true, path: '/h/Teach/x', repo: { url: 'https://github.com/me/x', visibility: 'private' },
+            sessionId: 'new-1', steps: [{ step: 'create folder', ok: true, detail: '/h/Teach/x' },
+                { step: 'commit', ok: true, skipped: true, detail: 'no seed files to commit' }] } });
+        r = await mcp.call('create_project', { path: '~/Teach/x', prompt: '/teach x', github: { visibility: 'private' },
+            permissionMode: 'plan', stray: 1 });
+        assert.strictEqual(r.isError, false, r.text);
+        assert.deepStrictEqual(seen[0].body, { sessionId: 'me', path: '~/Teach/x', prompt: '/teach x',
+            github: { visibility: 'private' }, permissionMode: 'plan' });
+        assert.match(r.text, /^Created \/h\/Teach\/x\./);
+        assert.match(r.text, /✓ create folder/);
+        assert.match(r.text, /GitHub: https:\/\/github.com\/me\/x \(private\)/);
+        assert.match(r.text, /New session: new-1\./);
+        answers.set('POST /api/projects/ask', { status: 200, body: { denied: true, reason: 'denied' } });
+        r = await mcp.call('create_project', { path: '~/Teach/x', prompt: 'hi' });
+        assert.strictEqual(r.isError, false);
+        assert.match(r.text, /did not approve the project \(denied\)\. Nothing was created/);
+        answers.set('POST /api/projects/ask', { status: 409, body: { error: '/h/Teach/x already exists and is not empty' } });
+        r = await mcp.call('create_project', { path: '~/Teach/x', prompt: 'hi' });
+        assert.strictEqual(r.isError, true);
+        assert.match(r.text, /not empty/);
+        answers.set('POST /api/projects/ask', { status: 200, body: { ok: false, path: '/h/x', sessionId: 's',
+            steps: [{ step: 'create repository', ok: false, detail: 'HTTP 422' }] } });
+        r = await mcp.call('create_project', { path: '~/x', prompt: 'hi' });
+        assert.strictEqual(r.isError, true);
+        assert.match(r.text, /partly made[\s\S]*✗ create repository: HTTP 422/);
+        ok('create_project sends what was passed, waits, and reads created, denied, refused and partial');
 
         // set_summary, as an orchestrator: the brief's structured fields are in the
         // schema, and only the ones the model passed reach the bridge — a field
