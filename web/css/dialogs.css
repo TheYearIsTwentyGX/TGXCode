@@ -808,14 +808,15 @@
 /* ── Start a session (#new-scrim) ───────────────────────────────────────────
    Two panes between the head and the footer. Where (.ns-where) is the
    directory, a card on the recessed --s1 ground sized to what it lists. What
-   (.ns-right) is the form, which scrolls (.ns-form, the .modal-body), over the
-   message, which does not (.ns-message): pinned at the foot, right above the
-   buttons that send it, growing upward as it is written so that nothing else
-   on screen moves. The message takes the focus on open and is never inside a
-   scroller, so the dialog opens at its top at any size.
+   (.ns-right, the .modal-body) is one scrolling pane: the form, then the
+   message right under its last control, with no band between them. The message
+   box grows downward as it is written, so nothing above it moves, and once the
+   pane is full the pane scrolls and the caret is kept in view (dialog.js,
+   revealPromptCaret). The focus lands in the message without scrolling, so the
+   dialog opens at its top at any size.
 
-   A fixed height rather than a max, so the footer and the message stay put as
-   the worktree, schedule and template rows come and go. */
+   A fixed height rather than a max, so the footer stays put as the worktree,
+   schedule and template rows come and go. */
 .modal.ns {
     --ns-where: 300px;
     width: min(1040px, 100%);
@@ -880,16 +881,10 @@
 .ns-where-foot .link-btn { margin: 0; }
 
 /* What. */
-.ns-right { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.ns-form { flex: 1 1 auto; min-height: 0; padding: var(--sp-2) var(--sp-9) var(--sp-9) var(--sp-8); }
-.ns-message { flex: none; padding: var(--sp-2) var(--sp-9) 0 var(--sp-8); }
-/* Where the form runs on under the message it fades out rather than stopping
-   on a cut line, which reads as more below. The fade covers only the bottom
-   padding, so the last row, scrolled to, sits clear of it. */
-.ns-form {
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-9)), transparent);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-9)), transparent);
-}
+.ns-right { min-height: 0; min-width: 0; overflow-y: auto; padding: var(--sp-2) var(--sp-9) var(--sp-7) var(--sp-8); }
+/* The next section of the form, set off by the same hairline as the start
+   options. */
+.ns-message { padding-top: var(--sp-6); margin-top: var(--sp-6); box-shadow: inset 0 1px 0 var(--outline-soft); }
 
 /* Template and Name: short fields, so the label goes beside the box and the
    pair costs one line each rather than two. What hangs under one (the
@@ -995,8 +990,8 @@
     .ns-where .picker { flex: none; max-height: 96px; }
     .ns-where .field { margin-bottom: var(--sp-4); }
     .ns-key-hint { display: none; }
-    /* The form starts under the card here, not under the head, so the edge
-       that says it has scrolled goes on the form itself. */
+    /* The pane starts under the card here, not under the head, so the edge
+       that says it has scrolled goes on the pane itself. */
     .modal.ns[data-scrolled] > .modal-head { box-shadow: none; }
-    .modal.ns[data-scrolled] .ns-form { box-shadow: inset 0 1px 0 var(--outline-soft); }
+    .modal.ns[data-scrolled] .ns-right { box-shadow: inset 0 1px 0 var(--outline-soft); }
 }

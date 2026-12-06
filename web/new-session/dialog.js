@@ -29,6 +29,7 @@ import { projectColor } from '../app.js';
 import { closeSnips } from '../snippets/popover.js';
 import { clearAttach } from '../composer/attachments.js';
 import { grow } from '../composer/send.js';
+import { caretLine, revealTop } from '../composer/caret.js';
 import { fillSelectFor } from '../models.js';
 import {
     closeMenus, live, makeComposer, menuOpen, repositionFloatingMenus, updateSlashMenu,
@@ -337,7 +338,9 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
         toast(`Could not list projects: ${err.message}`, 'error');
     }
     setPickerTab(tab || state.browse.tab, { load: true });
-    dom.newPrompt.focus();
+    // Without scrolling: in a narrow window, or with the schedule rows showing,
+    // the message can start below the fold, and the dialog opens at its top.
+    dom.newPrompt.focus({ preventScroll: true });
     // A prompt that arrived already written is there to be read and edited, so
     // put the caret at the end of it rather than in front of the first word.
     const written = dom.newPrompt.value;
@@ -826,9 +829,29 @@ export function newDialogName() {
 
 // ── the first-message box ─────────────────────────────────────────────────
 
-// The dialog's own limits: two lines to start, and a ceiling low enough that a
-// pasted-in briefing cannot push the Start button off the bottom of the modal.
+// The dialog's own limits: two lines to start, and a ceiling past which the box
+// scrolls inside itself, as the composer does, rather than running the pane long.
 const growPrompt = () => grow(dom.newPrompt, 62, 300);
+// Typing, as opposed to a value written on open: only typing should move the pane.
+const typedPrompt = () => { growPrompt(); revealPromptCaret(); };
+
+// The message follows the form in one scrolling pane and grows downward, so a
+// box that grows past the pane's foot would take the caret out of sight. Moves
+// the pane (never the box, whose own scroll the browser keeps on the caret once
+// it is at its cap) as little as shows the caret's line.
+function revealPromptCaret() {
+    const ta = dom.newPrompt;
+    const pane = ta.closest('.modal-body');
+    if (!pane || !ta.isConnected || pane.scrollHeight <= pane.clientHeight) return;
+    const { top, bottom } = caretLine(ta);
+    const y = ta.getBoundingClientRect().top - pane.getBoundingClientRect().top
+        + pane.scrollTop - ta.scrollTop;
+    const pad = parseFloat(getComputedStyle(ta).paddingBottom) || 0;
+    pane.scrollTop = revealTop({
+        top: y + top, bottom: y + bottom + pad, scrollTop: pane.scrollTop,
+        height: pane.clientHeight, max: pane.scrollHeight - pane.clientHeight,
+    });
+}
 
 /**
  * The first-message box, as a composer.
@@ -876,7 +899,7 @@ export const newC = makeComposer({
     // Sizing the box is what this listener used to be for on its own. It stays
     // first: a popover placed against the box has to be placed against the height
     // it has now, not the height it had a keystroke ago.
-    onInput: growPrompt,
+    onInput: typedPrompt,
     perm: dom.newPerm,
     model: dom.newModel,
 });
