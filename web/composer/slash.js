@@ -193,13 +193,22 @@ function slashKey(at) {
     return at.runtime === 'codex' ? `codex:${where}` : where;
 }
 
+// The bridge corrects its list against the skills on disk every 30 s, and says
+// nothing when it does, so a window that fetched once would never learn of a
+// skill installed since. Older than this, the cached list is shown as it is and
+// asked about again behind it.
+const SLASH_STALE_MS = 30_000;
+
 async function loadSlashCommands(c) {
     const at = c.ctx();
     if (!at) return [];
-    const key = slashKey(at);
-    const hit = state.slashCommands.get(key);
+    const hit = state.slashCommands.get(slashKey(at));
     if (hit) return hit.commands;
+    return fetchSlashCommands(at);
+}
 
+async function fetchSlashCommands(at) {
+    const key = slashKey(at);
     // By session where there is one and by path where there is not. The bridge
     // answers both, and says in its own comment that the second form exists for
     // exactly this caller — a dialog that has not started a session yet knows
@@ -209,13 +218,23 @@ async function loadSlashCommands(c) {
         ? `session=${encodeURIComponent(at.sessionId)}`
         : `cwd=${encodeURIComponent(at.cwd)}${at.runtime ? `&runtime=${encodeURIComponent(at.runtime)}` : ''}`;
     const r = await get(`/api/slash-commands?${q}`);
-    const entry = { commands: r.commands || [], at: r.at, exact: r.exact };
+    const entry = { commands: r.commands || [], at: r.at, exact: r.exact, fetched: Date.now() };
     state.slashCommands.set(key, entry);
     // The bridge resolves a cwd that no longer exists to the project directory,
     // so its answer can differ from the summary's. Store both, and the SSE
     // event — which speaks in the bridge's cwd — invalidates the right one.
     if (r.cwd) state.slashCommands.set(slashKey({ ...at, cwd: r.cwd }), entry);
     return entry.commands;
+}
+
+/** Ask again behind a list that is on screen, and redraw only if it changed. */
+function refreshSlashCommands(c, at, held) {
+    held.refreshing = true;
+    const before = held.commands.map(x => x.name).join('\n');
+    fetchSlashCommands(at).then((commands) => {
+        if (commands.map(x => x.name).join('\n') !== before && menuOpen(c.slash)) updateSlashMenu(c);
+    }).catch(() => { /* the list on screen is still the best we have */ })
+        .finally(() => { held.refreshing = false; });
 }
 
 // By the name as displayed, rather than by anything cleverer. Sorting a list on
@@ -298,6 +317,12 @@ export async function updateSlashMenu(c) {
     const seq = ++c.slash.seq;
     const key = slashKey(at);
     let items = state.slashCommands.has(key) ? state.slashCommands.get(key).commands : null;
+
+    // Stale-while-revalidate: this keystroke is answered from what we hold.
+    const held = state.slashCommands.get(key);
+    if (held && Date.now() - (held.fetched || 0) > SLASH_STALE_MS && !held.refreshing) {
+        refreshSlashCommands(c, at, held);
+    }
 
     if (!items) {
         // First `/` in this directory. Show the box rather than nothing, so a
