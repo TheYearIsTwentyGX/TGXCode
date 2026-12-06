@@ -57,7 +57,7 @@ const tasks = require('./tasks');
  */
 function column(s, runner) {
     if (s.archived) return null;
-    if (runner && (runner.pendingPermission || runner.sudoAsk || runner.secretAsk)) return 'needs';
+    if (runner && (runner.pendingPermission || runner.sudoAsk || runner.secretAsk || runner.projectAsk)) return 'needs';
     if (runner && runner.state === 'error') return 'needs';
     // Snoozed: off the board until it wakes. Asks and errors wake it, and are
     // kept above for the moment before that lands.
@@ -181,7 +181,7 @@ function card(s, runner, col, index = null) {
             errorKind: runner.errorKind,
             stalled: runner.stalled,
         } : null,
-        ask: (runner && (runner.pendingPermission || runner.sudoAsk || runner.secretAsk)) || null,
+        ask: (runner && (runner.pendingPermission || runner.sudoAsk || runner.secretAsk || runner.projectAsk)) || null,
 
         // Only where it means something. An idle session's list is whatever it
         // was left at, which is not news, and asking would be a directory read

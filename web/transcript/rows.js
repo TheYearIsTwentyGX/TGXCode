@@ -613,6 +613,7 @@ const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 function renderSystem(ev) {
     const label = ev.subtype === 'permission_denied' ? 'Denied'
         : ev.subtype === 'away_summary' ? 'Summary'
+        : ev.subtype === 'project_created' ? 'New project'
         : sentence(String(ev.subtype || 'note').replace(/_/g, ' '));
     const body = [
         el('div', { class: 'ev-label' }, label),
@@ -621,5 +622,16 @@ function renderSystem(ev) {
         el('div', { class: 'prose', html: renderMarkdown(
             ev.subtype === 'away_summary' ? ev.text : toolNamesIn(ev.text)) }),
     ];
+    // create_project's rows (bridge/routes/projects.js): the new session's first
+    // row names the session that asked for it, and the asking session's names the
+    // new one. Each is a button once that session is one the rail knows.
+    if (ev.subtype === 'project_created') {
+        const other = ev.from || ev.to;
+        if (other && state.sessions.some(s => s.sessionId === other)) {
+            body.push(el('div', { class: 'subagent-btns' },
+                el('button', { class: 'more-btn', type: 'button', onclick: () => openSession(other) },
+                    ev.from ? 'Open the session that asked for it' : 'Open the new session')));
+        }
+    }
     return row(ev, 'system', ...body);
 }

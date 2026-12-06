@@ -66,8 +66,9 @@ const MIN_TURN_MS = 30_000;
 
 // `sudo` is bridge/sudo.js's ask: a permission in all but who answers it.
 // `elicitation` is an MCP server asking for input: a question in all but who asks.
+// `project` is create_project's card (bridge/projects.js): an approval too.
 const TYPE_BY_KIND = { tool: 'permission', plan: 'plan', question: 'question', sudo: 'permission',
-    secret: 'permission', elicitation: 'question' };
+    secret: 'permission', project: 'permission', elicitation: 'question' };
 
 const clip = (s, n) => {
     const t = String(s || '').replace(/\s+/g, ' ').trim();
@@ -732,6 +733,10 @@ function askSummary(p, kind) {
     if (kind === 'sudo') return clip(`sudo ${p.command || ''}`, 200);
     // The name, never a value: there is none on the ask to begin with.
     if (kind === 'secret') return clip(`Wants the secret ${p.name || ''}`, 200);
+    if (kind === 'project') {
+        const pub = p.github && p.github.visibility === 'public' ? ' and a PUBLIC GitHub repo' : '';
+        return clip(`Wants to create a project at ${p.path || ''}${pub}`, 200);
+    }
     if (kind === 'plan') {
         return firstLine((p.input && p.input.plan) || p.description || 'A plan is ready.', 200);
     }
@@ -753,6 +758,11 @@ function askDetail(p, kind) {
             p.runsShell ? 'runs a shell' : null].filter(Boolean).join(' · ');
     }
     if (kind === 'secret') return p.why || null;
+    if (kind === 'project') {
+        return [p.git ? `git on ${p.branch}` : 'no git',
+            p.github ? `GitHub ${p.github.fullName} (${p.github.visibility})` : null,
+            p.session ? `then starts: ${clip(p.session.prompt, 120)}` : null].filter(Boolean).join(' · ');
+    }
     if (kind === 'plan') return (p.input && p.input.plan) || null;
     if (kind === 'question') {
         const qs = (p.input && p.input.questions) || [];

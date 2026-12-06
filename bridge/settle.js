@@ -296,7 +296,7 @@ function settleable(s, runner, flags) {
     if (s.live && s.live.running) return false;
     if (runner) {
         if (runner.state === 'busy' || runner.state === 'starting' || runner.state === 'error') return false;
-        if (runner.queued || runner.pendingPermission || runner.pending || runner.sudoAsk || runner.secretAsk) return false;
+        if (runner.queued || runner.pendingPermission || runner.pending || runner.sudoAsk || runner.secretAsk || runner.projectAsk) return false;
     }
     return true;
 }

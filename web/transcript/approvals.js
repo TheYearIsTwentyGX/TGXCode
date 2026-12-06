@@ -90,6 +90,8 @@ export const ASK_HEAD = {
     elicitation: { name: 'MCP input', title: 'waiting on you' },
     // Its card is web/transcript/sudo.js's; this is for the boards that name it.
     sudo: { name: 'sudo', title: 'needs your password' },
+    // web/transcript/project.js has the card.
+    project: { name: 'New project', title: 'waiting for your approval' },
 };
 
 /** Don't fire single-key shortcuts at somebody who is writing a sentence. */

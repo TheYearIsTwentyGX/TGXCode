@@ -14,7 +14,7 @@
 //   turnFinished  'never' | 'background' | 'always'
 //   failures      a failed turn, a send that never ran, a turn gone silent,
 //                 a session stopped by its budget (bridge/budget.js)
-//   permissions   a tool, a plan, sudo, a secret
+//   permissions   a tool, a plan, sudo, a secret, a new project
 //   questions     a question
 //   workerTurns   'notify' | 'orchestrator' — a live worker's finished (or
 //                 failed) turn says nothing itself; the inbox item its
@@ -43,7 +43,7 @@ const CATEGORY = {
 };
 
 const ASK_CATEGORY = {
-    tool: 'permissions', plan: 'permissions', sudo: 'permissions', secret: 'permissions',
+    tool: 'permissions', plan: 'permissions', sudo: 'permissions', secret: 'permissions', project: 'permissions',
     // An MCP server's form is a question for you, whoever asks it.
     question: 'questions', elicitation: 'questions',
 };

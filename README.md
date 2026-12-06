@@ -67,6 +67,11 @@ cancel, and [`sudo`](docs/manual.md#approving-sudo) and
 [secrets](docs/manual.md#secrets) are asked for the same way, so the agent never
 sees the password.
 
+**New projects on request.** Ask an agent for a new workspace and it makes the
+folder, git, a GitHub repo if you asked (private by default) and a session there
+with its first prompt — after a card shows you every bit of it.
+([More](docs/manual.md#an-agent-making-a-new-project))
+
 **Formatting without remembering the marks.** **Aa** beside the box gives bold,
 lists, quotes, links and code blocks, with the usual shortcuts, and your message
 is drawn formatted in the transcript.
@@ -620,6 +625,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/phone-installs.js` | `/api/phone-installs*`: filing an APK (local only), the list, the download with `Range`, the phone's status reports and progress heartbeats, cancel, retry |
 | `bridge/routes/sudo.js` | `/api/sudo*`: the askpass helper's held-open ask (session key, not the token; local only), the list, and the answer (local only unless `sudo.allowRemote`) and deny |
 | `bridge/routes/secrets.js` | `/api/secrets*`: names (open), the agent's held-open ask, the answer, set, delete and reveal (local only), deny (open), and the wrapper's token-auth'd fetch (local only) |
+| `bridge/routes/projects.js` | `/api/projects/*`: create_project's held-open ask (local only), the card's approve (open, except a public repository) and deny (open), the open asks, and a dry run of the path rules (local only) |
 | `bridge/routes/files.js` | `/api/fs`, `mkdir`, `open`, `/api/attachments`, and the attachment helpers the session routes share |
 | `bridge/events.js` | The `/api/events` stream: connections, the fan-out, the live board's and task board's ticks, transcript follows, the peer list |
 | `bridge/viewers.js` | A polling client's viewer lease (`X-TGXCode-Viewer`), so dropping the stream for polling does not auto-deny its asks |
@@ -639,6 +645,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/scratchpad.js` | A session's scratchpad directories under `/tmp/claude-<uid>/` (one per worktree it entered), listed and read with containment |
 | `bridge/pulls.js` | Everything this app asks GitHub about a pull request, what its status *is*, and the review it leaves behind |
 | `bridge/github-clone.js` | Cloning an existing repository: reading `owner/repo` / `owner\repo` / URL forms, the logged-in account's repo list, resolving with `gh repo view`, destination checks, `gh repo clone` |
+| `bridge/projects.js` | A new project an agent was asked for: the path rules (roots, realpath, new or empty, not nested), seed-file caps, the mode cap, making it (mkdir -p, files, git or `github.publish`, the session) and the card's ask store |
 | `bridge/github.js` | Publishing a directory to GitHub: who gh is logged in as, `git init`, starter files, a first commit, `gh repo create --source --push` and `gh repo edit` |
 | `bridge/github-issues.js` | A directory's open GitHub issues, and one issue as a first message (its text wrapped as data) and a worktree name |
 | `bridge/pr-store.js` | When to ask, and last time's answer kept on disk — so no route ever waits on GitHub. Two lists of a repository, diffed, are the pull request events schedule triggers fire on |
@@ -861,6 +868,7 @@ Two rules worth knowing before you send a patch:
 | `web/transcript/elicitation.js` | The MCP input card in the ask dock: the server's form as native controls, or its link with an explicit Open, answered Submit, Decline or Cancel |
 | `web/transcript/sudo.js` | The sudo card at the foot of the log: the exact command, as whom and where, the Bash command it is part of, a password field sent once and cleared |
 | `web/transcript/secret.js` | The secret card: the name an agent asked for, why, and a masked field sent once and cleared |
+| `web/transcript/project.js` | The new-project card: the folder, git, the GitHub repository (red when public), each seed file's text and the session it starts, with Create and Deny |
 | `web/transcript/review.js` | Reviewing a plan or a question after the fact |
 | `web/transcript/subagents.js` | The subagent list and the pane that opens one's transcript |
 | `web/transcript/suggestions.js` | Suggested follow-ups — the panel, the dialog that shows one at a readable width, and starting or dismissing one |

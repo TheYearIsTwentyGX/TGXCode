@@ -585,6 +585,7 @@ function tbAskWords(ask) {
     if (ask.kind === 'elicitation') return `${clip((ask.input && ask.input.server) || 'An MCP server', 40)} asks you for input.`;
     if (ask.kind === 'sudo') return `Wants your password for sudo ${clip(ask.command || '', 50)}`;
     if (ask.kind === 'secret') return `Wants the secret ${ask.name || ''}`;
+    if (ask.kind === 'project') return `Wants to create a project at ${clip(ask.path || '', 50)}`;
     const what = toolSummary({ name: ask.tool, input: ask.input }) || toolDisplayName(ask.displayName);
     return `Wants to run ${clip(what, 60)}`;
 }

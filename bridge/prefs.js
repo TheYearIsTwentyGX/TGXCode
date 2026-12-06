@@ -334,6 +334,12 @@ const DEFAULTS = {
         // by `newAt`, and joins the list the next time anything is dragged.
         order: [],
         newAt: 'top',
+        // Folders under which a project an agent asks for with create_project
+        // is made without a card: no GitHub repository, not inside another
+        // repository, strictly inside one of these. Empty, every project asks.
+        // User-only with the rest of `projects`, so a checked-in settings file
+        // can never switch the card off. See bridge/projects.js.
+        autoApproveUnder: [],
     },
     quota: {
         // Refresh the quota percentages by starting a short-lived `claude`,
@@ -782,6 +788,10 @@ const SHAPE = {
             && v.every(d => typeof d === 'string' && d.startsWith('/') && d === path.resolve(d))
             && new Set(v).size === v.length,
         newAt: (v) => v === 'top' || v === 'bottom',
+        // The last gate; cleanAutoApprove() has already dropped the entries that fail.
+        autoApproveUnder: (v) => Array.isArray(v) && v.length <= MAX_AUTO_APPROVE
+            && v.every(d => typeof d === 'string' && d.startsWith('/') && d === path.resolve(d) && d !== '/')
+            && new Set(v).size === v.length,
     },
     quota: {
         beacon: (v) => typeof v === 'boolean',
@@ -1090,6 +1100,32 @@ function cleanColors(value, note) {
  * @returns {string[]|undefined} the cleaned list, or undefined to leave the
  *   default alone — which is what a value that is not a list at all gets.
  */
+/**
+ * `projects.autoApproveUnder`: absolute folders, `~` expanded, at most ten. `/`
+ * is refused outright — it would put every project under the roots past the card.
+ */
+const MAX_AUTO_APPROVE = 10;
+function cleanAutoApprove(value, note) {
+    if (!Array.isArray(value)) return undefined;
+    const out = [];
+    for (const raw of value) {
+        const s = typeof raw === 'string' ? cfg.expandHome(raw.trim()) : '';
+        if (!s || !s.startsWith('/') || s.length > 4096 || /[\r\n\0]/.test(s)) {
+            note(`${JSON.stringify(raw)} is not an absolute folder`);
+            continue;
+        }
+        const resolved = path.resolve(s);
+        if (resolved === '/') { note('/ cannot skip the card — name a folder'); continue; }
+        if (out.includes(resolved)) continue;
+        if (out.length >= MAX_AUTO_APPROVE) {
+            note(`more than ${MAX_AUTO_APPROVE} folders — the rest dropped`);
+            break;
+        }
+        out.push(resolved);
+    }
+    return out;
+}
+
 function cleanOrder(value, note) {
     if (!Array.isArray(value)) return undefined;
     const out = [];
@@ -1327,7 +1363,7 @@ function cleanReviewTypes(value, note) {
 const SANITIZE = {
     keyboard: { bindings: cleanBindings },
     spinner: { weights: cleanWeights },
-    projects: { colors: cleanColors, order: cleanOrder },
+    projects: { colors: cleanColors, order: cleanOrder, autoApproveUnder: cleanAutoApprove },
     toolbar: { items: cleanToolbar, conversation: cleanConvToolbar },
     wispr: { transforms: wispr.cleanTransforms },
     preview: { list: cleanLinkList, agentOrigins: cleanAgentOrigins },

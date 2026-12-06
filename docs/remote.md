@@ -633,6 +633,30 @@ refused for: those execute whatever a repository declares, this executes one
 fixed operation with nowhere new to reach, and only one can be in flight at a
 time so it cannot be turned into a fan of processes.
 
+**Answering an agent's new-project card is allowed, unless it makes a public
+repository.** `create_project` (docs/api.md §*New projects*) raises a card listing
+every effect: the folder, git, the repository and its visibility, every seed file's
+text, and the session it starts with its first message and mode. A phone may deny any
+of them, and may approve one that makes **no repository or a private one**:
+`POST /api/projects/asks/:id/approve`. That looks like a contradiction of the
+`POST /api/fs/mkdir` and `POST /api/github/publish` rows below, and the difference is
+who proposes and what can be seen. Those routes let a phone *reach in*: name a folder,
+push whatever a directory holds without seeing it. Here an agent on this machine
+proposes, the phone only consents, and what reaches GitHub is exactly the seed files
+the card shows, in a folder that did not exist before. It is the same act as approving
+a tool call that runs `mkdir`, which a phone already may. Three limits keep it there:
+the session it starts is held to the phone's own mode rule (`dontAsk` and
+`bypassPermissions` cannot be approved remotely, and the tool never offers
+`bypassPermissions` at all); asking for a project, `POST /api/projects/ask`, and the
+dry run `GET /api/projects/check` are refused remotely; and **a public repository is
+approved at the desk** — 403 with `remote: true`, and `remoteApprove: false` on the
+ask so the card shows Deny alone. Publishing is the one effect on the card that cannot
+be taken back, and a leaked token should not be able to make anything public. With
+nobody watching, a card is denied at once unless a push endpoint is registered, when
+it waits `push.holdMinutes` like any other ask. `projects.autoApproveUnder`, which
+skips the card for a plain project under a chosen folder, is user-only and set at the
+desk (`PUT /api/prefs` is refused remotely), and never applies to a repository.
+
 **`POST /api/notify`, which `tgx notify` calls, is allowed remotely.** It files a loud
 notification row of type `external` and pushes it like any other. A phone posting one
 mostly notifies itself, but a script on another machine behind the same pairing
@@ -705,6 +729,7 @@ sessions with `POST /api/sessions`; this grants less than either.
 | `POST /api/sessions/:id/open` | `tgx open`: raises the desktop window and shows a session there. A window nobody is in front of is the row above's reason. An `/api/events` stream from a remote caller is never counted as a desktop window either, whatever it says. |
 | `POST /api/sessions/:id/open-file` | Opens a repository file in its default program — a window on this machine's desktop, which is the row above's reason. It has a second one the others do not: pointed at a `.ps1` or an `.exe` in the checkout, Windows will run it, and at a `.desktop` or an `.AppImage`, so will a Linux desktop. That is strictly less than `/api/terminals/*` already grants and is refused for the same reason. Its sibling `GET /api/sessions/:id/diff` is **not** refused — a diff is a read, its bytes already reach a phone inside the tool results it renders, and it is scoped to the session's own repository root rather than only to the allowed roots. A file extension denylist was once considered and rejected here, on the grounds that it would refuse opening the script you were editing; that was wrong about what the denylist costs, and the route now applies `isLaunchable` — see `docs/api.md`. It refuses nothing, it *reveals* the file in its folder instead of launching it, so the cost is a click. The remote refusal on this route stands regardless: it is about whose desktop the window appears on, not about what the file is. |
 | `POST /api/sessions/:id/checkpoints/:cid/restore` | Writes a file checkpoint back over a working tree on this machine, deleting what the checkpoint lacks. It is undoable (an undo checkpoint is taken first) and previewed, but the preview is the point: a restore is a decision for somebody looking at the files, and a leaked token should not be able to roll a checkout back. Its neighbours `GET …/checkpoints` and `GET …/checkpoints/:cid/preview` are **not** refused, for `GET …/diff`'s reason: reads, scoped to the session's own repository. |
+| `POST /api/projects/ask`, `GET /api/projects/check`, and `POST /api/projects/asks/:id/approve` for a **public** repository | Asking for a new project is an agent on this machine calling `create_project`, and the dry run names paths on it; neither is a phone's. Approving a card that makes a public GitHub repository is refused for the reason in *Allowed* above: it cannot be taken back. Approving any other project card, denying one, and `GET /api/projects/asks` stay open. |
 | `POST /api/fs/mkdir` | Writes to the filesystem. `GET /api/fs` stays allowed, and the asymmetry is the point: reading the tree answers "where could a session start", and a phone may already start one. Creating a directory is reaching past the app into the machine. |
 | `POST /api/sessions` with `worktree` | Starting an ordinary session stays allowed; starting one in a *new worktree* is not. It runs `git worktree add`, which creates a directory and a branch in a repository on this machine — the `POST /api/fs/mkdir` row above, plus a ref. Refused whatever the mode, before the create limit is charged, and before the directory is even resolved, so the answer says nothing about whether `cwd` is a repository. |
 | `POST /api/pr-review/fix` that needs a new worktree | The same rule, reached another way. Fixing a review finding runs on the pull request's branch: where a worktree already has it checked out, a remote caller may start the session there, as it may start any session; where the bridge would have to fetch the branch and `git worktree add` it, the request is refused exactly as `worktree` on `POST /api/sessions` is. The mode refusal and the create limit apply as they do there. |

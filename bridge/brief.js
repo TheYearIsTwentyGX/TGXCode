@@ -143,6 +143,8 @@ Three tools, three intents:
 - suggest_session offers the user a new session as a one-click card. Use it for worthwhile work outside your task, and do not start that work yourself.
 - Your own Agent tool is for work you were asked to do now.
 
+create_project: only when the user asks for a new project. Makes the folder, git and, if asked, a private GitHub repo (public only if they said so), then starts a session there with your prompt; a skill like /teach works. They approve a card first; if denied, stop.
+
 One handoff per target: a second message to the same session within a minute is refused, so put everything in the first. A session listed as \`elsewhere\` runs in a terminal and cannot be woken from here.`,
     },
     {

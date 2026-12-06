@@ -18,6 +18,13 @@ Sessions that TGXCode starts get a few tools of their own:
   isn't running. TGXCode wakes it with the message. The woken session resumes in **plan
   mode**, so it comes back to you with a plan instead of quietly editing a checkout. Handoffs
   are rate-limited, so two agents can't keep waking each other.
+- **`create_project`** makes a new project when you ask for one: *"start a workspace for
+  photosynthesis using the teach skill in `~/Projects/Teach/photosynthesis`"*. A card
+  shows the folder, git, any GitHub repository (private unless you said public; a public
+  one is red and can only be approved at your desk), the seed files and the session it
+  will start with its first message, such as `/teach photosynthesis`. Nothing is made
+  until you approve it. The new session's first row says which session created it.
+  Settings › New projects can skip the card for plain projects under folders you list.
 - **`@` in the composer** inserts a running session's name, which an agent can then message
   directly.
 

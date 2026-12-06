@@ -60,6 +60,9 @@ const UNIT = ['auth.test.js', 'code-mode.test.js', 'dom-ids.test.js', 'temp.test
     'quota-pace.test.js', 'unread.test.js', 'notify-routing.test.js',
     'budget.test.js', 'tgx-cli.test.js',
     'checkpoints.test.js', 'wiki.test.js',
+    // create_project. projects-ask starts its own isolated bridge: it makes
+    // folders and sessions, and writes a settings file.
+    'projects.test.js', 'projects-ask.test.js',
     // The phone preview proxy. The live one starts its own isolated bridge.
     'preview-proxy.test.js', 'preview-proxy-live.test.js'];
 const LIVE = ['gate.test.js', 'browser.test.js', 'refusals.test.js', 'unpaired.test.js',
