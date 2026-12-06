@@ -16,16 +16,31 @@
 // should hide these from command menus." That field is absent when empty, so a
 // missing one means none, never unknown.
 //
-// **We do not scan the filesystem for the list.** That was the obvious design
-// and it is worse on every axis: it cannot see built-ins at all (most of the
-// menu), it cannot apply `userInvocable` or `terminalOriented` — those are
-// properties of a loaded command, not of a file — and on this machine
-// ~/.claude/commands does not exist while only three of seven installed plugins
-// ship a commands/ directory. It would work hard for a fraction of the answer.
+// **The CLI's list is the base, and disk corrects it.** The list is only as new as
+// the last process started in that exact directory, so a skill installed since
+// is missing from every directory's list until something runs there — and the
+// palette and the composer's recognition of `/name` both read this. So `for()`
+// also reads `<root>/skills/*/SKILL.md` and `<root>/commands/**/*.md` for the
+// user's root and the project's, **adds** the ones the list lacks and **removes**
+// the ones whose file has gone. It does not build the list from files: built-ins
+// (most of the menu), bundled skills and plugin commands have no file we can
+// see, and `terminal_slash_commands` is a property of a loaded command. So a
+// name leaves only if init reported it *and* we saw a file behind it then
+// (`disk`, recorded by `note()`); anything else is the CLI's word, kept.
 //
-// Disk is still read, but only for *descriptions*: `init` gives names, and a
-// name on its own is a poor menu row. See `docsFor` below, which is best-effort
-// and never gates a command from being offered.
+// **Plugins are left alone.** Whether a plugin's skills apply depends on
+// `enabledPlugins` across three settings scopes, and getting that wrong would
+// offer commands that do not run. A plugin skill is `plugin:skill` in the list,
+// and `reload-plugins` is how the CLI itself picks one up.
+//
+// **Hidden is not the same as model-only.** `user-invocable: false` keeps a
+// skill or command out of the `/` menu (the model can still use it), and the
+// CLI omits it from `slash_commands` — checked against a real init, not just
+// the docs. `disable-model-invocation: true` is the opposite: only the user may
+// invoke it, so it is in `slash_commands` and in the menu. Only the first hides.
+//
+// Disk is also read for *descriptions*: `init` gives names, and a name on its
+// own is a poor menu row. See `docsFor` below, which is best-effort.
 //
 // **Keyed by cwd, not by session id.** Commands resolve from the working
 // directory, so every session in a checkout has the same list and one session's
@@ -44,7 +59,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { CACHE_DIR, HOME } = require('./config');
+const { CACHE_DIR, CLAUDE_CONFIG_HOME } = require('./config');
 
 const SLASH_CACHE_FILE = path.join(CACHE_DIR, 'slash-commands.json');
 const VERSION = 1;
@@ -59,11 +74,19 @@ const MAX_ENTRIES = 50;
 // without a restart; long enough that holding a key down does not walk the disk.
 const DOC_TTL_MS = 30_000;
 
+// A skill installed or removed shows in the palette within this long.
+const DISK_TTL_MS = DOC_TTL_MS;
+
 class SlashCommandCache {
     constructor() {
-        /** cwd -> { cwd, commands: string[], at: number, source: 'runner'|'cache' } */
+        /**
+         * cwd -> { cwd, commands: string[], at, source: 'runner'|'cache',
+         *          disk: string[] } — `disk` is the part of `commands` a file
+         * under the user's or the project's `.claude` backed when it was taken.
+         */
         this.entries = new Map();
         this._docs = new Map();     // cwd -> { at, map: Map<name, {description, argumentHint}> }
+        this._local = new Map();    // cwd -> { at, map: Map<name, doc> } user + project files only
         this._saveTimer = null;
         this.load();
     }
@@ -88,13 +111,18 @@ class SlashCommandCache {
 
         const commands = all.filter(n => typeof n === 'string' && !terminal.has(n));
 
+        // Which of these a file backs *now*, so a later delete is known to be a
+        // delete and not a built-in we never had a file for.
+        const disk = this.backed(cwd, commands, true);
+
         const prev = this.entries.get(cwd);
         if (prev && sameList(prev.commands, commands)) {
             prev.source = 'runner';
+            if (!sameList(prev.disk || [], disk)) { prev.disk = disk; this.save(); }
             return null;
         }
 
-        const entry = { cwd, commands, at: Date.now(), source: 'runner' };
+        const entry = { cwd, commands, at: Date.now(), source: 'runner', disk };
         this.entries.set(cwd, entry);
         this._evict();
         this.save();
@@ -121,7 +149,7 @@ class SlashCommandCache {
             at: entry.at,
             exact: Boolean(exact),
             source: exact ? entry.source : 'fallback',
-            commands: entry.commands.map((name) => {
+            commands: this.merged(entry, cwd).map((name) => {
                 const d = docs.get(name);
                 // Built-ins have no file and so no description. A row with just a
                 // name is honest; an invented one is not.
@@ -132,6 +160,32 @@ class SlashCommandCache {
                 return out;
             }),
         };
+    }
+
+    /**
+     * The CLI's list for `entry`, corrected by what is on disk for `cwd`.
+     *
+     * Dropped: a name `entry.disk` says a file backed, which no visible file backs
+     * now — deleted, renamed, or turned `user-invocable: false`. For a fallback
+     * entry this is also what strips another project's own commands, because
+     * `cwd` is not the directory the list came from.
+     * Added: a visible file's name the list lacks, which is a skill installed
+     * since a process last started where the list was taken.
+     */
+    merged(entry, cwd) {
+        const local = this.localFor(cwd);
+        const visible = (n) => { const d = local.get(n); return Boolean(d) && d.invocable; };
+        const gone = new Set((entry.disk || []).filter(n => !visible(n)));
+        const out = entry.commands.filter(n => !gone.has(n));
+        const have = new Set(out);
+        for (const n of [...local.keys()].sort()) if (visible(n) && !have.has(n)) out.push(n);
+        return out;
+    }
+
+    /** The names in `commands` that a user- or project-level file backs. */
+    backed(cwd, commands, fresh = false) {
+        const local = this.localFor(cwd, fresh);
+        return commands.filter(n => { const d = local.get(n); return d && d.invocable; });
     }
 
     _mostRecent() {
@@ -167,10 +221,29 @@ class SlashCommandCache {
         // shadowing a plugin's shows the project's description, which is the one
         // the CLI will actually run.
         for (const [dir, prefix] of pluginRoots()) collectDir(map, dir, prefix);
+        for (const [name, doc] of this.localFor(cwd)) map.set(name, doc);
+
+        this._docs.set(cwd, { at: Date.now(), map });
+        return map;
+    }
+
+    /**
+     * name -> doc for the files of the user's `.claude` and the project's, which
+     * is everything `merged` is willing to add or take away. `doc.invocable` is
+     * false for `user-invocable: false`; those rows stay in the map so a name
+     * that turned hidden can be told from one that never existed.
+     */
+    localFor(cwd, fresh = false) {
+        const key = cwd || '';
+        const hit = this._local.get(key);
+        if (!fresh && hit && (Date.now() - hit.at) < DISK_TTL_MS) return hit.map;
+
+        const map = new Map();
         collectHome(map);
         collectProject(map, cwd);
 
-        this._docs.set(cwd, { at: Date.now(), map });
+        this._local.set(key, { at: Date.now(), map });
+        if (this._local.size > MAX_ENTRIES) this._local.delete(this._local.keys().next().value);
         return map;
     }
 
@@ -188,11 +261,16 @@ class SlashCommandCache {
                     cwd: e.cwd,
                     commands: e.commands.filter(n => typeof n === 'string'),
                     at: Number(e.at) || 0,
+                    // A file written before `disk` existed has none; what is on
+                    // disk now is the best account of what backed it, and means a
+                    // delete from here on is noticed.
+                    disk: Array.isArray(e.disk) ? e.disk.filter(n => typeof n === 'string') : null,
                     // Not 'runner': no process has confirmed this list since the
                     // bridge started, and /api/slash-commands says so.
                     source: 'cache',
                 });
             }
+            for (const e of this.entries.values()) if (!e.disk) e.disk = this.backed(e.cwd, e.commands);
             this._evict();
         } catch (err) {
             console.error(`[tgxcode] ignoring unreadable ${SLASH_CACHE_FILE}: ${err.message}`);
@@ -210,7 +288,7 @@ class SlashCommandCache {
                 fs.writeFileSync(tmp, JSON.stringify({
                     version: VERSION,
                     entries: [...this.entries.values()].map(e => ({
-                        cwd: e.cwd, commands: e.commands, at: e.at,
+                        cwd: e.cwd, commands: e.commands, at: e.at, disk: e.disk || [],
                     })),
                 }, null, 2));
                 fs.renameSync(tmp, SLASH_CACHE_FILE);
@@ -240,7 +318,7 @@ function sameList(a, b) {
  * what makes the list come out right.
  */
 function pluginRoots() {
-    const manifest = path.join(HOME, '.claude', 'plugins', 'installed_plugins.json');
+    const manifest = path.join(CLAUDE_CONFIG_HOME, 'plugins', 'installed_plugins.json');
     let data;
     try { data = JSON.parse(fs.readFileSync(manifest, 'utf8')); } catch { return []; }
     const plugins = data && data.plugins;
@@ -265,7 +343,7 @@ function pluginRoots() {
 }
 
 function collectHome(map) {
-    collectDir(map, path.join(HOME, '.claude'), '');
+    collectDir(map, CLAUDE_CONFIG_HOME, '');
 }
 
 function collectProject(map, cwd) {
@@ -278,46 +356,72 @@ function collectProject(map, cwd) {
  *
  * A nested command file is namespaced by its directories — `commands/a/b.md` is
  * `/a:b` — which is the same colon the plugin prefix uses, so both fall out of
- * one join.
+ * one join. A skill is exactly one directory down — `skills/<name>/SKILL.md` —
+ * and is named by its frontmatter `name` when it has one, as the CLI does; deeper
+ * ones (`skills/synced/<bucket>/<name>`) are not skills of this root.
+ *
+ * Every file gets a row, described or not: `/name` runs a skill with no
+ * frontmatter at all, and the map is also what says a name has a file behind it.
  */
 function collectDir(map, root, prefix) {
     const ns = prefix ? `${prefix}:` : '';
 
     walk(path.join(root, 'commands'), 4, (file, rel) => {
         if (!file.endsWith('.md')) return;
-        const name = ns + rel.slice(0, -3).split(path.sep).join(':');
+        const parts = rel.slice(0, -3).split(path.sep);
+        if (parts.some(p => p.startsWith('.'))) return;
         const doc = readDoc(file);
-        if (doc) map.set(name, doc);
+        if (doc) map.set(ns + parts.join(':'), doc);
     });
 
-    // A skill is invocable as /<name> too, and carries the same two keys.
-    walk(path.join(root, 'skills'), 2, (file, rel) => {
-        if (path.basename(file) !== 'SKILL.md') return;
-        const dir = path.dirname(rel);
-        if (dir === '.') return;
-        const name = ns + dir.split(path.sep).join(':');
+    walk(path.join(root, 'skills'), 1, (file, rel) => {
+        const parts = rel.split(path.sep);
+        if (parts.length !== 2 || parts[1] !== 'SKILL.md' || parts[0].startsWith('.')) return;
         const doc = readDoc(file);
-        if (doc) map.set(name, doc);
+        if (!doc) return;
+        const name = ns + (doc.name || parts[0]);
+        // A later root's file of this name that is hidden hides it; the CLI
+        // lets the one it loads win and we cannot tell which that is, so
+        // erring towards "not offered" is the safe side.
+        map.set(name, doc);
     });
 }
 
-/** Depth-limited directory walk that never throws. */
+/**
+ * Depth-limited directory walk that never throws. A symlink is followed, since
+ * a skill directory linked in from another checkout is how people keep them;
+ * depth bounds any loop.
+ */
 function walk(dir, depth, onFile, base = dir) {
     if (depth < 0) return;
     let items;
     try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const item of items) {
         const full = path.join(dir, item.name);
-        if (item.isDirectory()) walk(full, depth - 1, onFile, base);
-        else if (item.isFile()) onFile(full, path.relative(base, full));
+        let isDir = item.isDirectory();
+        let isFile = item.isFile();
+        if (item.isSymbolicLink()) {
+            try { const st = fs.statSync(full); isDir = st.isDirectory(); isFile = st.isFile(); } catch { continue; }
+        }
+        if (isDir) walk(full, depth - 1, onFile, base);
+        else if (isFile) onFile(full, path.relative(base, full));
     }
 }
 
-// Frontmatter is two string fields here, so it gets two lines of parser rather
-// than a YAML dependency. Anything it cannot read is simply a command without a
-// description, which the menu already handles.
-const FM_KEYS = { description: 'description', 'argument-hint': 'argumentHint' };
+// Frontmatter is a few string fields here, so it gets a few lines of parser
+// rather than a YAML dependency. Anything it cannot read is simply a command
+// without a description, which the menu already handles.
+const FM_KEYS = { description: 'description', 'argument-hint': 'argumentHint', name: 'name' };
+// A skill or command name is a slash word; anything else in `name:` is ignored
+// and the directory's name stands.
+const NAME_RE = /^[A-Za-z0-9][\w.:-]*$/;
 
+/**
+ * `{description?, argumentHint?, name?, invocable}` for one file, or null when it
+ * cannot be read. `invocable` is false only for `user-invocable: false`, which
+ * keeps a command out of the `/` menu; `disable-model-invocation` is the other
+ * way round (the menu is the *only* way in) and changes nothing here.
+ */
 function readDoc(file) {
     let head;
     try {
@@ -327,21 +431,35 @@ function readDoc(file) {
         const buf = Buffer.alloc(4096);
         const n = fs.readSync(fd, buf, 0, 4096, 0);
         fs.closeSync(fd);
-        head = buf.slice(0, n).toString('utf8');
+        head = buf.slice(0, n).toString('utf8').replace(/^\uFEFF/, '');
     } catch { return null; }
 
+    const out = { invocable: true };
     const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head);
-    if (!m) return null;
+    if (!m) return out;
 
-    const out = {};
-    for (const line of m[1].split(/\r?\n/)) {
-        const kv = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(line);
+    const lines = m[1].split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const kv = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(lines[i]);
         if (!kv) continue;
+        let value = kv[2].trim();
+        // `description: >` and `|`: the text is the indented lines under it.
+        if (/^[>|][+-]?$/.test(value)) {
+            const text = [];
+            while (i + 1 < lines.length && /^\s+\S/.test(lines[i + 1])) text.push(lines[++i].trim());
+            value = text.join(' ');
+        }
+        value = value.replace(/^["'](.*)["']$/, '$1');
+        if (kv[1] === 'user-invocable') {
+            if (/^false$/i.test(value)) out.invocable = false;
+            continue;
+        }
         const key = FM_KEYS[kv[1]];
-        if (!key) continue;
-        out[key] = kv[2].trim().replace(/^["'](.*)["']$/, '$1');
+        if (!key || !value) continue;
+        if (key === 'name' && !NAME_RE.test(value)) continue;
+        out[key] = value;
     }
-    return (out.description || out.argumentHint) ? out : null;
+    return out;
 }
 
 module.exports = { SlashCommandCache, SLASH_CACHE_FILE, pluginRoots };

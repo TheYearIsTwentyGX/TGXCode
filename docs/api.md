@@ -4571,6 +4571,22 @@ client, so every surface gets it. `description` and `argumentHint` are read from
 the command's own frontmatter and are simply absent for the built-ins, which
 have no file.
 
+**It is corrected against the files on disk, so it is never older than about 30
+seconds for skills and commands.** An init only arrives when a process starts in that
+exact directory, so a skill installed since would otherwise be missing from every
+list. The user's `.claude/skills/<name>/SKILL.md` and `.claude/commands/**/*.md`
+(`$CLAUDE_CONFIG_DIR` when set) and the project's are re-read, and the answer is the CLI's list
+with those that have no file now taken out (only names the bridge saw a file behind
+when the list was taken, so built-ins, bundled skills and plugin commands are never
+touched) and those the list lacks put in. A skill with `user-invocable: false` is
+left out, as the CLI leaves it; one with `disable-model-invocation: true` is
+offered, because that only stops the model. **Plugin skills (`plugin:skill`) are
+neither added nor removed this way** — they are the CLI's word. No field changed
+shape: a name that came from disk looks like any other, and `source`/`exact` still
+describe where the *base* list came from. A client that holds the list should
+fetch again after about 30 seconds, as the desktop window does, or on a
+`slash-commands` event (which is still only sent when an init changes the list).
+
 `source` is `runner` (a process reported it this bridge lifetime), `cache`
 (read back from disk at startup), `fallback` (another directory's list, with
 `exact: false`) or `none`. An unknown directory is `commands: []` and 200, never
