@@ -313,7 +313,7 @@ export function wireWispr() {
     for (const w of WISPR) w.c.wispr = w;
 
     dom.btnWispr.append(icon('wispr', 17));
-    dom.newBtnWispr.append(icon('wispr', 15));
+    dom.newBtnWispr.append(icon('wispr', 17));
 
     for (const w of WISPR) {
         w.btn.addEventListener('click', (e) => {
@@ -326,9 +326,10 @@ export function wireWispr() {
     window.addEventListener('resize', () => {
         for (const w of WISPR) if (!w.node.hidden) positionWispr(w);
     });
-    dom.newScrim.querySelector('.modal-body').addEventListener('scroll', () => {
+    // Any pane of the dialog, for the reason wireNewDialog() gives.
+    dom.newScrim.querySelector('.modal').addEventListener('scroll', () => {
         if (!dom.newWisprMenu.hidden) positionWispr(WISPR[1]);
-    });
+    }, { capture: true, passive: true });
 
     dom.wisprAdd.addEventListener('click', () => {
         if (!wisprDraft) wisprDraft = [];

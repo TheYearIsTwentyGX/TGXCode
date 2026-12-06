@@ -182,7 +182,10 @@ export function wireSnippets() {
 
     // The glyph goes in from script rather than being written into the markup,
     // because every other icon in this app comes out of the ICON map.
+    // The dialog's is the same button in the same box (index.html), so the
+    // same glyph.
     dom.btnSnippets.append(icon('snippets', 17));
+    dom.newBtnSnippets.append(icon('snippets', 17));
 
     // The editor dialog's own controls are its component's (editor.js); the
     // scrim around it is web/index.html's, and so is a click outside it.

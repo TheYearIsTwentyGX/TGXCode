@@ -2,8 +2,10 @@
 
 ## Your first session
 
-Press <kbd>Ctrl</kbd>+<kbd>N</kbd> (or **Start a session**), pick a directory, write what you
-want and start it.
+Press <kbd>Ctrl</kbd>+<kbd>N</kbd> (or **Start a session**), pick a directory on the left,
+write what you want on the right, and start it with **Start** or
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. The message box is the composer's, so `/`, `@`,
+snippets and attachments work there too.
 
 **A new session starts in plan mode.** The first message is the one written with the least
 idea of what it will touch, so the agent comes back with a plan for you to approve before it

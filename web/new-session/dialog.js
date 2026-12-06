@@ -286,7 +286,7 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     // records of a create call, and neither store carries attachments — see
     // docs/api.md — so offering the control there would be offering something that
     // silently does not survive being saved.
-    dom.newAttachRow.hidden = schedMode || Boolean(draft);
+    dom.newAttachBtn.hidden = schedMode || Boolean(draft);
     clearAttach(newC);
 
     // The worktree row, on the same terms and for a stronger reason: a draft and a
@@ -318,6 +318,8 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     // The picker and Save as template… are plain Start only. Editing a template
     // writes its worktree and orchestrator over the resets just above.
     prepareTemplates({ plain: !schedMode && !draft && !template, template });
+    // After the template step, which hides Start while a template is edited.
+    paintNewKeyHint();
 
     dom.newTitle.textContent = schedMode
         ? (sched ? 'Edit schedule'
@@ -676,6 +678,25 @@ export function cloneFromNew() {
     });
 }
 
+/**
+ * The button Ctrl+Enter presses: the filled one in the footer, or, while a
+ * template is edited, the template's own Save changes. Null when none is on
+ * screen.
+ */
+function newPrimary() {
+    if (state.templates.editing) return dom.newTplSaveGo;
+    if (!dom.newSchedSave.hidden) return dom.newSchedSave;
+    if (!dom.newGo.hidden) return dom.newGo;
+    return null;
+}
+
+/** The footer's quiet hint for the chord, in the words of what it will do. */
+function paintNewKeyHint() {
+    const btn = newPrimary();
+    dom.newKeyHint.textContent = !btn ? ''
+        : btn === dom.newGo ? 'Ctrl+Enter to start' : 'Ctrl+Enter to save';
+}
+
 export function closeNew() {
     closeModal(dom.newScrim);
     // Hiding the scrim does not blur the box inside it, so the blur-to-close
@@ -849,9 +870,26 @@ export const newC = makeComposer({
  */
 export function wireNewDialog() {
     // A popover positioned from script has to be told when the page moves under it.
-    // The modal body is the one scroll container between this box and the window.
-    dom.newScrim.querySelector('.modal-body')
-        .addEventListener('scroll', repositionFloatingMenus);
+    // Caught on the way down from the box rather than on one pane, because which
+    // pane scrolls depends on the window: the message pane when it is wide, both
+    // panes as one column when it is narrow (dialogs.css).
+    dom.newScrim.querySelector('.modal')
+        .addEventListener('scroll', repositionFloatingMenus, { capture: true, passive: true });
+
+    // Ctrl+Enter (Cmd+Enter) presses the filled button, from anywhere in the
+    // dialog. Plain Enter stays a newline in the first message, which is the
+    // long one, and keeps its own meaning in the path box, the filters and the
+    // New-folder name. With a `/` or `@` menu open the composer's capture
+    // handler has already taken the key. A click rather than a call, so a
+    // button that is disabled (Starting…, Saving) refuses it the same way.
+    dom.newScrim.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+        if (e.isComposing || e.keyCode === 229) return;
+        const btn = newPrimary();
+        if (!btn) return;
+        e.preventDefault();
+        btn.click();
+    });
 
     // ✕, Cancel and a whole click outside — no Escape; see modalUp().
     for (const n of dom.newScrim.querySelectorAll('[data-close]')) {

@@ -433,6 +433,29 @@ peek, and in what `list_workers` and `read_worker` tell the orchestrator. The li
 models is `bridge/models.js` — the composer, the Start dialog and the settings all
 draw from it.
 
+### Starting a session
+
+*Start a session* (`Ctrl+N`) is two panes. On the left is **where**: the working
+directory box, with *Recent* and *Browse* under it, *New folder* in Browse, and
+*Clone from GitHub…* (or *Publish to GitHub…*, for a directory with no `origin`) at
+the foot. On the right is **what**: a template, the name, and the first message,
+which is written in the same box as the composer's, with the same `/` and `@` menus,
+snippets, formatting (*Aa*) and paperclip. Agent, Model, Effort and Permissions sit
+under it, as they do under the composer. Below a line are the options for starting
+it: *Create a worktree*, *Run N ways*, *Start as an orchestrator* and *Code Mode*.
+A schedule's trigger, budget and gate come after those in schedule mode.
+
+**Enter is a newline in the first message, and `Ctrl+Enter` starts the session**,
+from anywhere in the dialog. In schedule mode, or while editing a template, it
+saves instead, and the footer says which. `Esc` closes a menu or a filter, never
+the dialog, so a first message cannot be lost to a stray key. The paperclip is
+there only when you are starting: a draft or a schedule keeps no files.
+
+The focus opens in the first message. `Tab` goes on to the settings, the options
+and the footer; `Shift+Tab` goes back through the name and the template to the
+directory. In a narrow window the two panes stack, with the directory first, and
+scroll together.
+
 ### Find and replace in the message
 
 `Ctrl+H` opens a bar above the composer with *Find* and *Replace*;
@@ -504,7 +527,8 @@ dialog; the window remembers whether it is out. The shortcuts work either way.
 - **A newline inside a list or quote carries it on**, with the next number or an
   unticked box, and on an empty item steps out one level, then out of the list.
   The newline is whichever key makes one: `Shift+Enter`, or `Enter` under
-  *Composer send* → *Ctrl+Enter sends*, and always in the Start dialog. An
+  *Composer send* → *Ctrl+Enter sends*, and always in the Start dialog, where
+  `Ctrl+Enter` starts the session. An
   `Enter` that sends still sends.
 - **`Tab` / `Shift+Tab`** nest and un-nest a list item with its children. Where
   there is nothing to do (the first item, one already nested as far as it goes,
@@ -929,7 +953,7 @@ attempt gets a row of its own with an agent and a model, for example Claude Opus
 Claude Sonnet and Codex. The worktree box ticks itself and stays ticked, because
 every attempt needs its own: the name you give becomes `<name>-1` … `<name>-4`, each
 on its own branch, all from the **same commit**. Start as an orchestrator is not
-offered, and the footer's single Agent / Model / Effort pickers step aside.
+offered, and the single Agent / Model / Effort pickers under the message step aside.
 
 Start opens **Compare**. Each attempt has a card showing its state, what it changed
 since that shared commit (lines added and removed, files, commits, anything still

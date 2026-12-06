@@ -89,27 +89,6 @@
     padding: var(--sp-7) var(--sp-9) var(--sp-8);
 }
 .modal-foot .spacer { flex: 1; }
-/* Model and permission mode ride along with the actions. They wrap rather than
-   squeezing the buttons when the window is narrow. */
-.modal-foot .opts { flex-wrap: wrap; margin: 0; }
-
-/* Two rows: settings, then what to do with them. For a footer carrying more than
-   a pair of buttons — see the comment on #new-scrim's. The gap is wider than the
-   one between buttons because it is separating two kinds of thing rather than
-   spacing a row of one kind. */
-.modal-foot.stacked {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--sp-7);
-}
-/* Given the whole row, the settings no longer have to squeeze past the buttons.
-   Still allowed to wrap — the modal is `min(640px, 100%)` and goes narrow on a
-   phone-width window — but now it can only break between the pairs, because each
-   is an `.opt` of its own. The gap is the wide one for the same reason. */
-.modal-foot.stacked .opts { flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); padding-left: 0; }
-/* The composer's rule spaces label/select pairs apart; here each pair is an .opt
-   and the row's gap already does it. */
-.modal-foot.stacked .opts select + label { margin-left: 0; }
 .opt {
     display: flex;
     align-items: center;
@@ -119,22 +98,15 @@
 /* The select gives up width before the label does: `inherit` truncated is still
    readable, whereas a clipped "Permissions" stops naming anything. */
 .opt label { flex: none; }
+/* `display: flex` beats the browser's `[hidden]`; the Start dialog hides its
+   Agent pair while a template is edited. */
+.opt[hidden] { display: none; }
 .opt select { min-width: 0; }
-/* The composer's selects rest on --s2, which is this dialog's own ground, so
+/* The composer's selects rest on --s2, which is a dialog's own ground, so
    here they vanished into plain text. A control is one step above what it sits
    on. */
 .modal .opts select { background: var(--s3); }
 .modal .opts select:hover { background: var(--s4); }
-
-.foot-acts {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--sp-4);
-}
-/* The way out goes to the far edge, away from the things you might commit, so
-   the eye that lands on the primary at the right does not land on Cancel next. */
-.foot-acts > [data-close] { margin-right: auto; }
 
 .field { margin-bottom: var(--sp-7); }
 .field > label {
@@ -832,3 +804,134 @@
 #gc-input-note[data-kind="bad"], #gc-dest-note[data-kind="bad"] { color: var(--yellow); }
 #gc-input-note[data-kind="ok"], #gc-dest-note[data-kind="ok"] { color: var(--green); }
 .field label.check[hidden] { display: none; }
+
+/* ── Start a session (#new-scrim) ───────────────────────────────────────────
+   Two panes between the head and the footer: where (.ns-where, the directory,
+   a sidebar on the recessed --s1 ground) and what and how (.ns-what, the
+   message box and everything about starting it). The message takes the focus
+   on open, and here it is near the top of its pane, so the dialog opens
+   unscrolled; as the last field of one column it opened scrolled past the
+   directory at any height under about 1000px.
+
+   A fixed height rather than a max: the panes do not jump as the worktree,
+   schedule or template rows come and go, and the Recent list has a height to
+   fill. The right pane is the scroll container (.modal-body). */
+.modal.ns {
+    --ns-where: 300px;
+    width: min(1040px, 100%);
+    height: min(800px, 88vh);
+}
+.ns-panes {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: var(--ns-where) minmax(0, 1fr);
+}
+
+/* Where. One box deep: the list inside sits straight on the pane's ground
+   rather than in a well of its own, as it does in the single-column picker. */
+.ns-where {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: var(--sp-2) 0 var(--sp-2) var(--sp-7);
+    padding: var(--sp-7) var(--sp-6) var(--sp-5);
+    background: var(--s1);
+    /* One step under the modal's --r-xl. */
+    border-radius: var(--r-lg);
+}
+.ns-where .field { margin-bottom: var(--sp-5); }
+.ns-where .field > input { padding: var(--sp-5) var(--sp-6); }
+.ns-where .picker-tabs { flex: none; }
+.ns-list { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
+.ns-list[hidden] { display: none; }
+.ns-list > input.picker-filter { flex: none; }
+.ns-where .picker {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
+}
+.ns-where .picker-row { padding: var(--sp-4) var(--sp-5); }
+/* A recent row is a name over its path in a column this narrow: side by side,
+   the path was cut to its first two segments and said nothing. */
+#new-picker .picker-row { flex-wrap: wrap; row-gap: 0; }
+#new-picker .picker-row > .path { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#new-picker .picker-row[data-tinted] > .path { padding-left: calc(8px + var(--sp-5)); }
+.ns-where .browse-foot { flex: none; flex-wrap: wrap; }
+/* The folder name gets the pane's width; the GitHub box and Create follow. */
+.ns-where .mkdir-name { flex-basis: 100%; }
+.ns-where #new-browse-note:empty { display: none; }
+.ns-where-foot {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-7);
+    padding-top: var(--sp-5);
+    font-size: var(--fs-sm);
+}
+.ns-where-foot .link-btn { margin: 0; }
+
+/* What and how. */
+.ns-what { padding: var(--sp-2) var(--sp-9) var(--sp-4) var(--sp-8); }
+/* Template and Name: short fields, so the label goes beside the box and the
+   pair costs one line each rather than two. What hangs under one (the
+   template's placeholder boxes) starts under the box, not under the label. */
+.ns-row {
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--sp-5);
+    margin-bottom: var(--sp-5);
+}
+.ns-row[hidden] { display: none; }
+.ns-row > label { margin: 0; }
+.ns-row > :not(label) { grid-column: 2; }
+.ns-row > input[type="text"] { padding: var(--sp-4) var(--sp-6); }
+.ns-row .tpl-line select { height: var(--ctl-sm); padding: 0 var(--sp-5); border-radius: var(--pill); background: var(--s3); }
+.ns-row .tpl-line select:hover { background: var(--s4); }
+
+.ns-message { margin-top: var(--sp-6); }
+.ns-label-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--sp-5);
+    margin-bottom: var(--sp-4);
+}
+.ns-label-line > label { font: 500 var(--fs-md)/var(--lh-none) var(--sans); color: var(--text-3); }
+.ns-label-line .link-btn { margin: 0; font-size: var(--fs-sm); }
+.ns-message .issue-panel { margin: 0 0 var(--sp-4); }
+/* The live composer's settings row, under the box; each pair is an `.opt`, so a
+   narrow pane wraps between them. */
+.ns-message .opts { flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); }
+.ns-message .opts select + label { margin-left: 0; }
+
+/* How to start it: set apart from the message by a hairline, because these
+   are about the session's surroundings rather than what it is told. */
+.ns-start { padding-top: var(--sp-6); margin-top: var(--sp-7); box-shadow: inset 0 1px 0 var(--outline-soft); }
+.ns-start .ways-list { margin-left: 26px; }
+.ns-start #new-wt-note, .ns-start #new-orch-note { margin-left: 26px; }
+.ns-start #new-wt-setup-row { margin: var(--sp-4) 0 0 26px; }
+
+/* One row: the way out at the far left, the hint, then the buttons in
+   rising weight to Start. */
+.ns-foot { flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-4); padding-top: var(--sp-6); }
+.ns-foot > [data-close] { margin-right: auto; }
+.ns-key-hint { font-size: var(--fs-sm); color: var(--text-4); white-space: nowrap; margin-right: var(--sp-4); }
+.ns-key-hint:empty { display: none; }
+
+/* A narrow window — a desktop window dragged thin, not a phone: one column,
+   where above what, scrolling as one. The focus opens in the message, so the
+   column opens scrolled to it, and the directory is a scroll (or Shift+Tab)
+   above. The popovers follow any pane's scroll (wireNewDialog). */
+@media (max-width: 860px) {
+    .modal.ns { height: 92vh; }
+    .ns-panes { display: block; overflow-y: auto; scroll-padding-block: var(--sp-4); }
+    .ns-where { margin: 0 var(--sp-7) var(--sp-5); }
+    .ns-where .picker { height: 160px; flex: none; }
+    .ns-what { overflow: visible; }
+    .ns-key-hint { display: none; }
+}

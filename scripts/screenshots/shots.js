@@ -110,6 +110,38 @@ const clip = (page, selector, pad = 0) => async () => {
 };
 void clip;
 
+/**
+ * Start a session, filled in: the taskly project picked from Recent, a first
+ * message typed, and (once the repository check has answered) the worktree box
+ * ticked so the start options show.
+ */
+async function openNewSession(page, { worktree = true } = {}) {
+    await page.click('#btn-new');
+    await settle(page, 900);
+    await page.locator('#new-picker .picker-row', { hasText: 'taskly' }).first().click();
+    await page.locator('#new-prompt').fill('Let people snooze a task until tomorrow morning, '
+        + 'and show snoozed tasks greyed out at the bottom of the list.');
+    if (worktree) {
+        await page.waitForSelector('#new-wt-row:not([hidden])');
+        await page.check('#new-wt');
+    }
+    await settle(page, 700);
+}
+
+/**
+ * A screenshot of the dialog. Its directory box holds the temp home in its
+ * `.value`, which boot()'s rewrite cannot reach (it rewrites attributes), so the
+ * boxes are rewritten here, last, after everything that reads them has run.
+ */
+async function shootDialog(page, ctx) {
+    await page.evaluate((root) => {
+        for (const e of document.querySelectorAll('#new-scrim input, #new-scrim textarea')) {
+            if (e.value && e.value.includes(root)) e.value = e.value.split(`${root}/demo`).join('/home/demo');
+        }
+    }, ctx.root);
+    return page.screenshot();
+}
+
 const shots = [
     // The one the README opens with: a conversation, what the session changed
     // (the drawer on the right), and a diff open in the log.
@@ -345,6 +377,67 @@ const shots = [
         },
     },
 
+    // Start a session, filled in. The README's picture of the dialog.
+    {
+        name: 'new-session',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openNewSession(page);
+            return shootDialog(page, ctx);
+        },
+    },
+
+    // The rest of the dialog's modes. `extra`: only taken when named with
+    // --only, for a pull request's before and after rather than the README.
+    {
+        name: 'new-session-ways',
+        extra: true,
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openNewSession(page);
+            await page.selectOption('#new-ways', '3');
+            await settle(page, 900);
+            return shootDialog(page, ctx);
+        },
+    },
+    {
+        name: 'new-session-schedule',
+        extra: true,
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openNewSession(page, { worktree: false });
+            await page.click('#new-sched');
+            await settle(page, 1200);
+            return shootDialog(page, ctx);
+        },
+    },
+    {
+        name: 'new-session-template',
+        extra: true,
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openNewSession(page);
+            await page.click('#new-tpl-save');
+            await page.fill('#new-tpl-name', 'Small feature');
+            await page.click('#new-tpl-save-go');
+            // It stays open with the new template picked, so Edit is offered.
+            await page.waitForSelector('#new-tpl-edit:not([hidden])');
+            await page.click('#new-tpl-edit');
+            await settle(page, 1200);
+            return shootDialog(page, ctx);
+        },
+    },
+    {
+        name: 'new-session-narrow',
+        extra: true,
+        viewport: { width: 820, height: 900 },
+        width: 820,
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openNewSession(page);
+            return shootDialog(page, ctx);
+        },
+    },
 ];
 
 module.exports = { shots };

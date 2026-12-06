@@ -958,6 +958,10 @@
                  web/composer/formatting.js. -->
             <div id="fmt-bar" class="fmt-bar" role="toolbar" aria-label="Formatting" hidden></div>
 
+            <!-- The Start-a-session dialog's message box is this same row, with
+                 the tools that need a session left out. A tool added here is
+                 added there too, or named as live-only, in
+                 test/composer-parity.test.js. -->
             <div class="input-row">
               <!-- Behind the textarea, holding the same text in transparent ink
                    with the find matches marked — a textarea cannot style its own
@@ -1665,7 +1669,13 @@
 <div id="palette-scrim" class="scrim pal-scrim" hidden></div>
 
 <div id="new-scrim" class="scrim" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-title">
+  <!-- Two panes under one head and over one footer: where (the directory, a
+       sidebar on a recessed ground) and what and how (the message, its settings,
+       and the options for starting it). The message box takes the focus on open
+       and sits near the top of its pane, so the dialog opens unscrolled; it used
+       to be the last field of a single column and opened scrolled past the
+       directory. The layout is web/css/dialogs.css, "Start a session". -->
+  <div class="modal ns" role="dialog" aria-modal="true" aria-labelledby="new-title">
     <!-- The head says which project before it says what you are doing with it.
          Two lines in a column, so the chip reads as the heading's subject rather
          than as a control beside it; .modal-close keeps its margin-left:auto and
@@ -1679,32 +1689,17 @@
       </span>
       <button class="modal-close" data-close type="button" aria-label="Close">✕</button>
     </div>
-    <div class="modal-body">
-      <!-- Session templates — web/new-session/templates.js. Plain Start only:
-           picking one fills the fields below, and Start is still the button that
-           runs it. `#new-tpl-fill` holds one box per placeholder the template
-           asks about, drawn when one is picked. -->
-      <div class="field" id="new-tpl-row" hidden>
-        <label for="new-tpl">Template</label>
-        <div class="tpl-line">
-          <select id="new-tpl"></select>
-          <button id="new-tpl-edit" class="btn small" type="button" disabled>Edit</button>
-          <button id="new-tpl-del" class="btn small" type="button" disabled>Delete</button>
-          <!-- Keep what is on screen for next time. Here rather than in the
-               footer, which has no room for a fifth button. It opens
-               #new-tpl-save-row, because a template needs a name and a scope. -->
-          <button id="new-tpl-save" class="btn small" type="button">Save as…</button>
+    <div class="ns-panes">
+      <!-- Where. First in the document, so Tab from the head reaches it and
+           Shift+Tab from the message walks back to it; the focus itself opens in
+           the message. The list scrolls inside the pane, so a long Recent list
+           never makes the dialog taller. -->
+      <section class="ns-where" aria-label="Working directory">
+        <div class="field ns-cwd">
+          <label for="new-cwd">Working directory</label>
+          <input id="new-cwd" type="text" spellcheck="false" placeholder="Type a path, or pick one below"
+                 title="Pick one below or type a path; Enter browses to it">
         </div>
-        <div id="new-tpl-fill" class="tpl-fill" hidden></div>
-      </div>
-      <div class="field">
-        <label for="new-cwd">Working directory</label>
-        <input id="new-cwd" type="text" spellcheck="false">
-        <div class="note">Pick one below or type a path; Enter browses to it.
-          <button id="new-gh" class="link-btn" type="button" hidden>Publish to GitHub…</button>
-          <button id="new-clone" class="link-btn" type="button">Clone from GitHub…</button></div>
-      </div>
-      <div class="field">
         <div class="picker-tabs" role="tablist" aria-label="Pick a working directory">
           <button id="new-tab-recent" class="picker-tab" type="button" role="tab"
                   aria-selected="true" aria-controls="new-recent">Recent</button>
@@ -1714,7 +1709,7 @@
         <!-- The filter searches every directory the bridge knows, not only the
              rows on screen — the list is capped, and the one you are looking
              for is the one that fell off the end of it. -->
-        <div id="new-recent" role="tabpanel" aria-labelledby="new-tab-recent">
+        <div id="new-recent" class="ns-list field" role="tabpanel" aria-labelledby="new-tab-recent">
           <input id="new-recent-filter" class="picker-filter" type="text"
                  spellcheck="false" autocomplete="off"
                  placeholder="Filter by name or path" aria-label="Filter recent directories">
@@ -1722,7 +1717,7 @@
         </div>
         <!-- Browsing and selecting are one gesture: walking into a folder is how
              you choose it, and #new-cwd above always says which one that is. -->
-        <div id="new-browse" role="tabpanel" aria-labelledby="new-tab-browse" hidden>
+        <div id="new-browse" class="ns-list" role="tabpanel" aria-labelledby="new-tab-browse" hidden>
           <div id="new-roots" class="crumbs" hidden></div>
           <div id="new-crumbs" class="crumbs"></div>
           <div id="new-tree" class="picker" aria-label="Folders"></div>
@@ -1735,155 +1730,58 @@
               <span>and publish to GitHub</span>
             </label>
             <button id="new-mkdir-go" class="btn small primary" type="button" hidden>Create</button>
-            <span id="new-browse-note" class="note"></span>
           </div>
+          <div id="new-browse-note" class="note"></div>
         </div>
-      </div>
-      <!-- How to start it: two checkboxes on one line, both plain-Start only (a
-           draft or a schedule is validated when saved, before any worktree could
-           exist, and neither store has either field).
-
-           One line rather than a field each, and the orchestrator's note only
-           once it is ticked: the dialog focuses the first-message box on open and
-           scrolls to it, so every line added here pushes the directory and the
-           worktree box off the top. A field of its own did exactly that — the
-           worktree box looked as though it had been replaced.
-
-           Create a worktree: shown only when the directory is a repository with
-           a commit to branch from (paintNewWorktree). Start as an orchestrator:
-           `orchestrator: true` on the create call, so it has its tools from the
-           first turn rather than after the restart the header toggle costs
-           (web/orchestrator.js). -->
-      <div class="field" id="new-start-row" hidden>
-        <div class="check-line">
-          <label class="check" id="new-wt-row" hidden>
-            <input id="new-wt" type="checkbox">
-            <span>Create a worktree</span>
-          </label>
-          <label class="check" id="new-orch-row">
-            <input id="new-orch" type="checkbox">
-            <span>Start as an orchestrator</span>
-          </label>
-          <!-- Claude Code's experimental Code Mode. Pinned to the session from
-               its first start, so Start only; Settings › Code Mode says whether
-               it starts ticked. Sent as `codeMode` on the create call. -->
-          <label class="check" id="new-code-row"
-                 title="The agent writes one JavaScript program that calls its tools. Kept for the life of the session. Claude only; needs a 5.5 model or later.">
-            <input id="new-code" type="checkbox">
-            <span>Code Mode (experimental)</span>
-          </label>
-          <!-- Run the same prompt 2–4 ways, each attempt on its own runtime and
-               model in its own worktree (`attempts` on the create call). Offered
-               where a worktree is; web/new-session/ways.js. -->
-          <label class="ways-pick" id="new-ways-row" hidden>
-            <span>Run</span>
-            <select id="new-ways" aria-label="How many ways to run it">
-              <option value="1" selected>1 way</option>
-              <option value="2">2 ways</option>
-              <option value="3">3 ways</option>
-              <option value="4">4 ways</option>
-            </select>
-          </label>
+        <!-- The two ways to get a directory that is not on disk yet, or not on
+             GitHub yet. At the pane's foot, under the list they add to. -->
+        <div class="ns-where-foot">
+          <button id="new-clone" class="link-btn" type="button">Clone from GitHub…</button>
+          <button id="new-gh" class="link-btn" type="button" hidden>Publish to GitHub…</button>
         </div>
-        <div id="new-ways-list" class="ways-list" hidden></div>
-        <div id="new-wt-fields" class="wt-fields" hidden>
-          <input id="new-wt-name" type="text" spellcheck="false" autocomplete="off"
-                 placeholder="name" aria-label="Worktree name" maxlength="60">
-          <span class="wt-from">from</span>
-          <input id="new-wt-base" type="text" spellcheck="false" autocomplete="off"
-                 placeholder="HEAD" aria-label="Branch, tag or commit to start from">
+      </section>
+
+      <!-- What and how. `.modal-body` because it is the scroll container: the
+           dialog's popovers are positioned from script and listen for its
+           scroll (repositionFloatingMenus), and openModal() draws the line
+           under the head when it has scrolled. -->
+      <div class="modal-body ns-what">
+        <!-- Session templates — web/new-session/templates.js. Plain Start only:
+             picking one fills the fields below, and Start is still the button that
+             runs it. `#new-tpl-fill` holds one box per placeholder the template
+             asks about, drawn when one is picked. -->
+        <div class="field ns-row" id="new-tpl-row" hidden>
+          <label for="new-tpl">Template</label>
+          <div class="tpl-line">
+            <select id="new-tpl"></select>
+            <button id="new-tpl-edit" class="btn small" type="button" disabled>Edit</button>
+            <button id="new-tpl-del" class="btn small" type="button" disabled>Delete</button>
+            <!-- Keep what is on screen for next time. It opens #new-tpl-save-row,
+                 because a template needs a name and a scope. -->
+            <button id="new-tpl-save" class="btn small" type="button">Save as…</button>
+          </div>
+          <div id="new-tpl-fill" class="tpl-fill" hidden></div>
         </div>
-        <div id="new-wt-note" class="note" hidden></div>
-        <!-- The project's setup command (.tgxcode/worktree.json), offered when it
-             declares one. Ticked by default only once it has been approved here;
-             ticking it approves it. See bridge/worktree-prep.js. -->
-        <label class="check" id="new-wt-setup-row" hidden>
-          <input id="new-wt-setup" type="checkbox">
-          <span id="new-wt-setup-label">Run setup</span>
-        </label>
-        <div class="note" id="new-orch-note" hidden></div>
-      </div>
-      <!-- What a draft or a schedule is called on its card, and what the session
-           Start makes is called in the rail. Shown in every mode, including plain
-           Start-a-session, because Save-as-draft is in this same footer — hiding
-           it there would mean a draft could only be named after it had been saved
-           once. Left empty, a started session names itself from its conversation
-           as it always has.
+        <!-- What a draft or a schedule is called on its card, and what the session
+             Start makes is called in the rail. Shown in every mode, because
+             Save-as-draft is in this same footer. Left empty, a started session
+             names itself from its conversation as it always has.
 
-           `#new-name`, not `#new-title`: that id is already the dialog's own
-           heading. The label says Name and the wire says `title`. -->
-      <div class="field">
-        <label for="new-name">Name</label>
-        <input id="new-name" type="text" spellcheck="false" autocomplete="off"
-               placeholder="Optional — names the session, draft or schedule">
-      </div>
-      <div class="field">
-        <label for="new-prompt">First message</label>
-        <!-- The same two popovers the live composer has, on the box you write a
-             session's first message in — `/` for the commands that directory can
-             run, `@` for the sessions already running.
-
-             Wrapped in a .composer-field rather than sitting loose in the .field,
-             because two things need one stable element to ask about: the
-             click-outside rule, which closes a composer's menus on a click that
-             is not in it, and the paste and drop handlers that an attachment
-             strip will hang off. The popovers themselves are positioned from
-             script — see positionMenu — because .modal is `overflow: hidden` and
-             .modal-body scrolls, so an absolutely positioned one is clipped twice
-             over and this field is the last one in the dialog. -->
-        <div class="composer-field">
-          <div id="new-slash-menu" class="slash-menu floating" role="listbox" hidden
-               aria-label="Slash commands"></div>
-          <div id="new-mention-menu" class="slash-menu mention floating" role="listbox" hidden
-               aria-label="Mentions"></div>
-          <!-- Held files, above the box for the same reason the live composer's
-               strip is above its input row: they are part of the message you are
-               writing, and reading downward should reach the box last. -->
-          <div id="new-attach" class="attach" hidden
-               aria-label="Files attached to this message"></div>
-          <!-- rows="2" and no min-height: the box is sized by its contents from
-               the first keystroke, so a one-line prompt does not sit in a tall
-               empty well. -->
-          <div id="new-fmt-bar" class="fmt-bar" role="toolbar" aria-label="Formatting" hidden></div>
-          <textarea id="new-prompt" class="grow" rows="2"
-                    placeholder="What should this session do?"
-                    role="combobox" aria-expanded="false" aria-autocomplete="list"
-                    aria-controls="new-slash-menu new-mention-menu"></textarea>
-          <!-- Hidden in draft and schedule mode; see openNew(). Paste and drop are
-               the gestures people use, and this is for the times there is nothing
-               to drag from. -->
-          <!-- The same popover the live composer has, so a snippet is available
-               where a session's first message is written as well as where every
-               message after it is. A labelled button rather than the bare icon
-               used up there: the row below already carries a labelled Attach
-               files, and a lone glyph beside it would read as decoration.
-
-               Its own row rather than a place in that one, because that one is
-               hidden in draft and schedule mode — see openNew() — and a snippet is
-               just as useful when you are writing a draft. -->
-          <div class="compose-foot snip-foot">
-            <div class="snip-wrap">
-              <button id="new-btn-snippets" class="btn small" type="button"
-                      aria-haspopup="listbox" aria-expanded="false"
-                      aria-controls="new-snip-menu">Snippets</button>
-              <div id="new-snip-menu" class="snip-menu" role="listbox" hidden
-                   aria-label="Snippets"></div>
-            </div>
-            <button id="new-btn-format" class="btn small btn-format-small" type="button"
-                    aria-pressed="false" aria-controls="new-fmt-bar"
-                    aria-label="Formatting tools">Aa</button>
+             `#new-name`, not `#new-title`: that id is already the dialog's own
+             heading. The label says Name and the wire says `title`. -->
+        <div class="field ns-row">
+          <label for="new-name">Name</label>
+          <input id="new-name" type="text" spellcheck="false" autocomplete="off"
+                 placeholder="Optional — names the session, draft or schedule">
+        </div>
+        <div class="field ns-message">
+          <div class="ns-label-line">
+            <label for="new-prompt">First message</label>
             <!-- web/new-session/issues.js. Shown only where the directory has a
-                 GitHub origin and gh can read it. -->
-            <button id="new-issue" class="btn small" type="button" hidden
+                 GitHub origin and gh can read it. On the label's line because it
+                 fills the box below; its panel opens between the two. -->
+            <button id="new-issue" class="link-btn" type="button" hidden
                     aria-expanded="false" aria-controls="new-issue-panel">From an issue…</button>
-            <div class="wispr-wrap" hidden>
-              <button id="new-btn-wispr" class="btn small btn-wispr-small" type="button"
-                      aria-haspopup="listbox" aria-expanded="false"
-                      aria-controls="new-wispr-menu"
-                      title="Wispr Flow transforms" aria-label="Wispr Flow transforms"></button>
-              <div id="new-wispr-menu" class="snip-menu later-menu wispr-menu" role="listbox" hidden
-                   aria-label="Wispr Flow transforms"></div>
-            </div>
           </div>
           <div id="new-issue-panel" class="issue-panel" hidden>
             <input id="new-issue-filter" class="picker-filter" type="text" spellcheck="false"
@@ -1892,326 +1790,425 @@
             <div id="new-issue-list" class="picker" aria-label="Open issues"></div>
             <div id="new-issue-note" class="note"></div>
           </div>
-          <div class="compose-foot" id="new-attach-row">
-            <input id="new-attach-input" type="file" multiple hidden aria-hidden="true">
-            <button id="new-attach-btn" class="btn small" type="button">Attach files</button>
-            <span class="note">Or paste a screenshot, or drop files here. They are
-              saved into this directory when the session starts.</span>
-          </div>
-        </div>
-      </div>
-      <!-- Only shown in schedule mode; see openNew(). These rows rather than a
-           second dialog because everything above — the directory, the message,
-           the model, the permission mode — is the same decision either way, and
-           the directory picker is the expensive half of this form.
+          <!-- The live composer's box, with its classes, so web/css/composer.css
+               draws both and the dialog only steps the ground up for the --s2
+               modal. Its logic is the live one's too: makeComposer (`newC` in
+               web/new-session/dialog.js) for `/`, `@` and snippets, and
+               wireAttachments, wireFormatting and Wispr beside it.
 
-           A trigger picker rather than the cron box this used to be: five fields
-           in the bridge's local time is a thing you have to already know, and
-           "every weekday at 9" is the sentence most schedules actually are. The
-           expression is still what gets stored — the rows compose one, and the
-           bridge hands back the shape of one so an existing schedule can select
-           its own row. Custom keeps the box for everything a picker should not
-           pretend to draw. -->
-      <!-- What starts it: the clock below, or an event. A pull request event is
-           noticed by the bridge's PR refresher, so within 20 seconds to 20
-           minutes; an API trigger is POST /api/schedules/:id/fire. Each event is
-           its own run, and what it carries reaches the agent wrapped as data —
-           see bridge/schedule-triggers.js. -->
-      <div class="field" id="new-trig-row" hidden>
-        <label for="new-trig-kind">Starts</label>
-        <select id="new-trig-kind" class="gh-select">
-          <option value="cron">on a schedule</option>
-          <option value="pr">when a pull request changes</option>
-          <option value="api">when called through the API</option>
-        </select>
-      </div>
-      <div class="field" id="new-trig-pr-row" hidden>
-        <label>On</label>
-        <div class="trig-events" role="group" aria-label="Pull request events">
-          <label><input type="checkbox" class="trig-ev" value="opened" checked> opened</label>
-          <label><input type="checkbox" class="trig-ev" value="ready_for_review"> ready for review</label>
-          <label><input type="checkbox" class="trig-ev" value="labeled"> labelled</label>
-          <label><input type="checkbox" class="trig-ev" value="review_requested"> review requested</label>
-          <label><input type="checkbox" class="trig-ev" value="merged"> merged</label>
-        </div>
-        <div class="trig-filters">
-          <input id="new-trig-repo" type="text" spellcheck="false" placeholder="owner/name (default: this checkout's)" aria-label="Repository">
-          <input id="new-trig-authors" type="text" spellcheck="false" placeholder="authors, comma-separated" aria-label="Authors">
-          <input id="new-trig-base" type="text" spellcheck="false" placeholder="base branch, e.g. main" aria-label="Base branch">
-          <input id="new-trig-head" type="text" spellcheck="false" placeholder="head branch, e.g. feat-*" aria-label="Head branch">
-          <input id="new-trig-labels" type="text" spellcheck="false" placeholder="labels, comma-separated" aria-label="Labels">
-          <select id="new-trig-draft" class="gh-select" aria-label="Drafts">
-            <option value="">drafts or not</option>
-            <option value="false">not drafts</option>
-            <option value="true">drafts only</option>
-          </select>
-          <input id="new-trig-title" type="text" placeholder="title contains" aria-label="Title contains">
-          <input id="new-trig-body" type="text" placeholder="description contains" aria-label="Description contains">
-        </div>
-        <div class="note">Each matching event starts its own run. Pull requests are
-          noticed within 20 seconds to 20 minutes. Empty filters match anything; the
-          title and description reach the agent quoted, as data.
-          <code>{{pr}}</code>, <code>{{prUrl}}</code>, <code>{{prBranch}}</code>,
-          <code>{{prBase}}</code>, <code>{{prAuthor}}</code> and <code>{{repo}}</code> fill in.</div>
-      </div>
-      <div class="field" id="new-trig-api-row" hidden>
-        <div class="note" id="new-trig-api-note">Each call to
-          <code>POST /api/schedules/&lt;id&gt;/fire</code> with the bridge token starts
-          a run. Send <code>{"text": "…"}</code> for the agent to read (quoted, as
-          data) and <code>{"eventId": "…"}</code> to make a retry safe.</div>
-      </div>
-      <div class="field" id="new-cron-row" hidden>
-        <label id="new-when-label">Runs</label>
-        <div class="when" role="radiogroup" aria-labelledby="new-when-label">
-          <!-- Each row is a div with its own label for the radio, not a label
-               wrapping the lot: a label wrapping its own time input re-targets
-               clicks meant for the input at the radio, so you could not put the
-               caret in the hour without the row jumping. The arguments select
-               their row on input instead — see whenWire() in app.js. -->
-          <div class="when-opt">
-            <label class="when-pick" for="new-when-once">
-              <input type="radio" name="new-when" id="new-when-once" value="once">
-              <span>One time</span>
-            </label>
-            <span class="when-args">
-              on <input id="new-when-date" class="when-in" type="date"
-                        aria-label="Date to run on">
-              at <input id="new-when-once-time" class="when-in" type="time"
-                        aria-label="Time to run at">
-            </span>
+               Left out because there is no session yet: pinned snippets, the
+               queue, Send later, Steer now, Send, the lock and branch banners,
+               and find-and-replace. test/composer-parity.test.js holds the two
+               composers to the same tools apart from those.
+
+               Wrapped in a .composer-field, the click-outside rule's container
+               and the drop zone. The popovers are positioned from script
+               (`float`), because .modal clips and .modal-body scrolls. -->
+          <div class="composer-field">
+            <div id="new-slash-menu" class="slash-menu floating" role="listbox" hidden
+                 aria-label="Slash commands"></div>
+            <div id="new-mention-menu" class="slash-menu mention floating" role="listbox" hidden
+                 aria-label="Mentions"></div>
+            <!-- Held files: bytes in this page, saved into the directory only
+                 when the session starts. -->
+            <div id="new-attach" class="attach" hidden
+                 aria-label="Files attached to this message"></div>
+            <div id="new-fmt-bar" class="fmt-bar" role="toolbar" aria-label="Formatting" hidden></div>
+            <div class="input-row">
+              <!-- rows="2": the box is sized by its contents from the first
+                   keystroke (grow()), so a one-line prompt does not sit in a tall
+                   empty well. Enter is a newline here; Ctrl+Enter starts. -->
+              <textarea id="new-prompt" rows="2"
+                        placeholder="What should this session do?"
+                        role="combobox" aria-expanded="false" aria-autocomplete="list"
+                        aria-controls="new-slash-menu new-mention-menu"></textarea>
+              <div class="wispr-wrap" hidden>
+                <button id="new-btn-wispr" class="btn-wispr" type="button"
+                        aria-haspopup="listbox" aria-expanded="false"
+                        aria-controls="new-wispr-menu"
+                        title="Wispr Flow transforms" aria-label="Wispr Flow transforms"></button>
+                <div id="new-wispr-menu" class="snip-menu later-menu wispr-menu" role="listbox" hidden
+                     aria-label="Wispr Flow transforms"></div>
+              </div>
+              <button id="new-btn-format" class="btn-format" type="button"
+                      aria-pressed="false" aria-controls="new-fmt-bar"
+                      aria-label="Formatting tools">Aa</button>
+              <!-- Hidden in draft and schedule mode, whose stores carry no files;
+                   see openNew(). -->
+              <input id="new-attach-input" type="file" multiple hidden aria-hidden="true">
+              <button id="new-attach-btn" class="btn-attach" type="button"
+                      title="Attach files (or paste, or drop them here). Saved into the directory when the session starts."
+                      aria-label="Attach files">
+                <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                  <path d="M9.5 3.5 5 8a2.5 2.5 0 0 0 3.5 3.5l4.5-4.5a4 4 0 0 0-5.7-5.7L2.8 5.9a5.5 5.5 0 0 0 7.8 7.8l3-3"
+                        fill="none" stroke="currentColor" stroke-width="1.4"
+                        stroke-linecap="round"/>
+                </svg>
+              </button>
+              <div class="snip-wrap">
+                <button id="new-btn-snippets" class="btn-snippets" type="button"
+                        aria-haspopup="listbox" aria-expanded="false"
+                        aria-controls="new-snip-menu"
+                        title="Snippets" aria-label="Snippets"></button>
+                <div id="new-snip-menu" class="snip-menu" role="listbox" hidden
+                     aria-label="Snippets"></div>
+              </div>
+            </div>
           </div>
-          <div class="when-opt">
-            <label class="when-pick" for="new-when-every">
-              <input type="radio" name="new-when" id="new-when-every" value="every">
-              <span>Every</span>
-            </label>
-            <span class="when-args">
-              <input id="new-when-count" class="when-in num" type="number" min="1"
-                     max="59" step="1" aria-label="How often">
-              <select id="new-when-unit" aria-label="Minutes or hours">
-                <option value="minutes">minutes</option>
-                <option value="hours">hours</option>
+          <!-- The live composer's settings row, under the box as it is there.
+               Each label paired with its select in an `.opt`, so the row wraps
+               between settings and never inside one. -->
+          <div class="opts">
+            <span class="opt">
+              <label for="new-runtime">Agent</label>
+              <!-- Which CLI the session runs on. The model and effort lists are
+                   refilled for it: Claude's from the page, Codex's from Codex
+                   itself (model/list), never written down here. -->
+              <select id="new-runtime">
+                <option value="claude" selected>Claude</option>
+                <option value="codex">Codex</option>
+              </select>
+            </span>
+            <span class="opt">
+              <label for="new-model">Model</label>
+              <!-- Filled in by web/dom.js, as the composer's is. -->
+              <select id="new-model">
+                <option value="">Default</option>
+              </select>
+            </span>
+            <span class="opt">
+              <label for="new-effort">Effort</label>
+              <select id="new-effort">
+                <option value="">Default</option>
+              </select>
+            </span>
+            <span class="opt">
+              <label for="new-perm">Permissions</label>
+              <!-- Its own control rather than borrowing the composer's: the mode a
+                   new session starts in is a decision about that session. -->
+              <select id="new-perm">
+                <option value="acceptEdits">Accept edits</option>
+                <option value="auto">Auto</option>
+                <option value="manual">Manual</option>
+                <!-- Default here, unlike the composer: the first message of a
+                     session is the one written with the least idea of what it will
+                     touch, so it is worth reading a plan back first. -->
+                <option value="plan" selected>Plan</option>
+                <option value="dontAsk">Don’t ask</option>
+                <option value="bypassPermissions">Bypass permissions</option>
               </select>
             </span>
           </div>
-          <div class="when-opt">
-            <label class="when-pick" for="new-when-daily">
-              <input type="radio" name="new-when" id="new-when-daily" value="daily">
-              <span>Daily</span>
-            </label>
-            <span class="when-args">
-              at <input id="new-when-daily-time" class="when-in" type="time"
-                        aria-label="Time to run at">
-            </span>
-          </div>
-          <div class="when-opt">
-            <label class="when-pick" for="new-when-weekly">
-              <input type="radio" name="new-when" id="new-when-weekly" value="weekly">
-              <span>Weekly</span>
-            </label>
-            <span class="when-args">
-              at <input id="new-when-weekly-time" class="when-in" type="time"
-                        aria-label="Time to run at">
-            </span>
-            <!-- Sunday first, matching DAY_SHORT in bridge/schedule.js — so the
-                 ticks read in the same order as the sentence underneath. -->
-            <div id="new-when-days" class="when-days" role="group"
-                 aria-label="Days of the week"></div>
-          </div>
-          <div class="when-opt">
-            <label class="when-pick" for="new-when-monthly">
-              <input type="radio" name="new-when" id="new-when-monthly" value="monthly">
-              <span>Monthly</span>
-            </label>
-            <span class="when-args">
-              on the <select id="new-when-dom" aria-label="Day of the month"></select>
-              at <input id="new-when-monthly-time" class="when-in" type="time"
-                        aria-label="Time to run at">
-            </span>
-          </div>
-          <div class="when-opt">
-            <label class="when-pick" for="new-when-custom">
-              <input type="radio" name="new-when" id="new-when-custom" value="custom">
-              <span>Custom</span>
-            </label>
-            <span class="when-args grow">
-              <input id="new-cron" type="text" spellcheck="false"
-                     placeholder="0 2 * * 2-6" aria-label="Cron expression">
-            </span>
-          </div>
         </div>
-        <!-- Filled in from the bridge's own describeCron as the controls change,
-             so what it says is checked by the thing that will actually run it
-             rather than by a second parser in the page. -->
-        <div id="new-cron-note" class="note">Five fields, local time: minute hour
-          day-of-month month day-of-week.</div>
-      </div>
-      <!-- What one run may spend before the bridge stops it — bridge/budget.js.
-           Dollars for Claude, tokens for Codex; the note says which, and that a
-           dollar figure is list price, not what a plan bills. -->
-      <div class="field" id="new-budget-row" hidden>
-        <label for="new-budget">Stop a run once it has spent</label>
-        <span class="budget-in"><span id="new-budget-unit">$</span>
-          <input id="new-budget" class="when-in" type="text" inputmode="decimal"
-                 placeholder="no limit" spellcheck="false"></span>
-        <div class="note" id="new-budget-note"></div>
-      </div>
-      <div class="field" id="new-gate-row" hidden>
-        <label for="new-gate-kind">Only run when there is something to do</label>
-        <select id="new-gate-kind">
-          <option value="">every time — no gate</option>
-          <option value="git-commits">a branch has new commits</option>
-          <option value="open-prs">there are open pull requests to review</option>
-        </select>
-        <div class="note" id="new-gate-note">A gated run that finds nothing new
-          starts no session at all.</div>
-      </div>
-      <div class="field" id="new-gate-ref-row" hidden>
-        <label for="new-gate-ref">Which ref to watch</label>
-        <input id="new-gate-ref" type="text" spellcheck="false"
-               placeholder="origin/main">
-        <div class="note">The range since the last run reaches the prompt as
-          <code>{{range}}</code>, with <code>{{head}}</code>,
-          <code>{{since}}</code>, <code>{{count}}</code>, <code>{{ref}}</code> and
-          <code>{{date}}</code>.</div>
-      </div>
-      <!-- Only in schedule mode, and only for a pull-request gate. One session
-           per unreviewed PR, so the two switches here are about cost and about
-           what gets written to somebody else's repository. -->
-      <div class="field" id="new-pr-row" hidden>
-        <label class="check">
-          <input id="new-pr-drafts" type="checkbox" checked>
-          <span>Review drafts too</span>
-        </label>
-        <label class="check">
-          <input id="new-pr-post" type="checkbox" checked>
-          <span>Comment on the pull request and label it</span>
-        </label>
-        <div class="note">One review session per pull request whose latest commit
-          has not been reviewed yet, newest first. The PR reaches the prompt as
-          <code>{{pr}}</code>, with <code>{{prTitle}}</code>,
-          <code>{{prBranch}}</code>, <code>{{prBase}}</code>,
-          <code>{{prUrl}}</code>, <code>{{repo}}</code> and a
-          <code>{{range}}</code> covering just that PR. With commenting on, the
-          bridge posts the review and a <code>review-clean</code> /
-          <code>review-concerns</code> / <code>review-blocked</code> label when
-          the session finishes. A test schedule never posts.</div>
-      </div>
-      <!-- Saving the dialog as a template: opened by Save as template… in the
-           footer, and always open while a template is being edited, where it is
-           also how you rename one. The scope list is drawn per open from the
-           directory in the box. -->
-      <div class="field" id="new-tpl-save-row" hidden>
-        <label for="new-tpl-name">Template name</label>
-        <div class="tpl-line">
-          <input id="new-tpl-name" type="text" spellcheck="false" autocomplete="off"
-                 placeholder="What the picker lists it as">
-          <select id="new-tpl-scope" aria-label="Where the template is offered"></select>
-          <button id="new-tpl-save-go" class="btn small primary" type="button">Save template</button>
-          <button id="new-tpl-save-cancel" class="btn small quiet" type="button">Cancel</button>
+        <!-- How to start it: Start only (a draft or a schedule is validated when
+             saved, before any worktree could exist, and neither store has these
+             fields). The orchestrator's note shows only once it is ticked.
+
+             Create a worktree: shown only when the directory is a repository with
+             a commit to branch from (paintNewWorktree). Start as an orchestrator:
+             `orchestrator: true` on the create call, so it has its tools from the
+             first turn (web/orchestrator.js). -->
+        <div class="field ns-start" id="new-start-row" hidden>
+          <div class="check-line">
+            <label class="check" id="new-wt-row" hidden>
+              <input id="new-wt" type="checkbox">
+              <span>Create a worktree</span>
+            </label>
+            <!-- Run the same prompt 2–4 ways, each attempt on its own runtime and
+                 model in its own worktree (`attempts` on the create call). Offered
+                 where a worktree is; web/new-session/ways.js. -->
+            <label class="ways-pick" id="new-ways-row" hidden>
+              <span>Run</span>
+              <select id="new-ways" aria-label="How many ways to run it">
+                <option value="1" selected>1 way</option>
+                <option value="2">2 ways</option>
+                <option value="3">3 ways</option>
+                <option value="4">4 ways</option>
+              </select>
+            </label>
+            <label class="check" id="new-orch-row">
+              <input id="new-orch" type="checkbox">
+              <span>Start as an orchestrator</span>
+            </label>
+            <!-- Claude Code's experimental Code Mode. Pinned to the session from
+                 its first start, so Start only; Settings › Code Mode says whether
+                 it starts ticked. Sent as `codeMode` on the create call. -->
+            <label class="check" id="new-code-row"
+                   title="The agent writes one JavaScript program that calls its tools. Kept for the life of the session. Claude only; needs a 5.5 model or later.">
+              <input id="new-code" type="checkbox">
+              <span>Code Mode (experimental)</span>
+            </label>
+          </div>
+          <div id="new-ways-list" class="ways-list" hidden></div>
+          <div id="new-wt-fields" class="wt-fields" hidden>
+            <input id="new-wt-name" type="text" spellcheck="false" autocomplete="off"
+                   placeholder="name" aria-label="Worktree name" maxlength="60">
+            <span class="wt-from">from</span>
+            <input id="new-wt-base" type="text" spellcheck="false" autocomplete="off"
+                   placeholder="HEAD" aria-label="Branch, tag or commit to start from">
+          </div>
+          <div id="new-wt-note" class="note" hidden></div>
+          <!-- The project's setup command (.tgxcode/worktree.json), offered when it
+               declares one. Ticked by default only once it has been approved here;
+               ticking it approves it. See bridge/worktree-prep.js. -->
+          <label class="check" id="new-wt-setup-row" hidden>
+            <input id="new-wt-setup" type="checkbox">
+            <span id="new-wt-setup-label">Run setup</span>
+          </label>
+          <div class="note" id="new-orch-note" hidden></div>
         </div>
-        <div class="note">Write <code>{{task}}</code> (any name) in the first message or the
-          worktree name to be asked for it when the template is used.
-          <code>{{branch}}</code>, <code>{{date}}</code> and <code>{{project}}</code>
-          are filled in for you.</div>
-      </div>
-      <!-- Only shown by a development bridge; see markInstance(). -->
-      <div class="field" id="new-test-row" hidden>
-        <label class="check">
-          <input id="new-test" type="checkbox">
-          <span>Test session — dev only</span>
-        </label>
-        <div class="note">Kept out of the everyday window on :45888. Use this for
-          sessions you are starting to try something out, and delete them when
-          you are done.</div>
+        <!-- Only shown in schedule mode; see openNew(). These rows rather than a
+             second dialog because everything above — the directory, the message,
+             the model, the permission mode — is the same decision either way, and
+             the directory picker is the expensive half of this form.
+
+             A trigger picker rather than the cron box this used to be: five fields
+             in the bridge's local time is a thing you have to already know, and
+             "every weekday at 9" is the sentence most schedules actually are. The
+             expression is still what gets stored — the rows compose one, and the
+             bridge hands back the shape of one so an existing schedule can select
+             its own row. Custom keeps the box for everything a picker should not
+             pretend to draw. -->
+        <!-- What starts it: the clock below, or an event. A pull request event is
+             noticed by the bridge's PR refresher, so within 20 seconds to 20
+             minutes; an API trigger is POST /api/schedules/:id/fire. Each event is
+             its own run, and what it carries reaches the agent wrapped as data —
+             see bridge/schedule-triggers.js. -->
+        <div class="field" id="new-trig-row" hidden>
+          <label for="new-trig-kind">Starts</label>
+          <select id="new-trig-kind" class="gh-select">
+            <option value="cron">on a schedule</option>
+            <option value="pr">when a pull request changes</option>
+            <option value="api">when called through the API</option>
+          </select>
+        </div>
+        <div class="field" id="new-trig-pr-row" hidden>
+          <label>On</label>
+          <div class="trig-events" role="group" aria-label="Pull request events">
+            <label><input type="checkbox" class="trig-ev" value="opened" checked> opened</label>
+            <label><input type="checkbox" class="trig-ev" value="ready_for_review"> ready for review</label>
+            <label><input type="checkbox" class="trig-ev" value="labeled"> labelled</label>
+            <label><input type="checkbox" class="trig-ev" value="review_requested"> review requested</label>
+            <label><input type="checkbox" class="trig-ev" value="merged"> merged</label>
+          </div>
+          <div class="trig-filters">
+            <input id="new-trig-repo" type="text" spellcheck="false" placeholder="owner/name (default: this checkout's)" aria-label="Repository">
+            <input id="new-trig-authors" type="text" spellcheck="false" placeholder="authors, comma-separated" aria-label="Authors">
+            <input id="new-trig-base" type="text" spellcheck="false" placeholder="base branch, e.g. main" aria-label="Base branch">
+            <input id="new-trig-head" type="text" spellcheck="false" placeholder="head branch, e.g. feat-*" aria-label="Head branch">
+            <input id="new-trig-labels" type="text" spellcheck="false" placeholder="labels, comma-separated" aria-label="Labels">
+            <select id="new-trig-draft" class="gh-select" aria-label="Drafts">
+              <option value="">drafts or not</option>
+              <option value="false">not drafts</option>
+              <option value="true">drafts only</option>
+            </select>
+            <input id="new-trig-title" type="text" placeholder="title contains" aria-label="Title contains">
+            <input id="new-trig-body" type="text" placeholder="description contains" aria-label="Description contains">
+          </div>
+          <div class="note">Each matching event starts its own run. Pull requests are
+            noticed within 20 seconds to 20 minutes. Empty filters match anything; the
+            title and description reach the agent quoted, as data.
+            <code>{{pr}}</code>, <code>{{prUrl}}</code>, <code>{{prBranch}}</code>,
+            <code>{{prBase}}</code>, <code>{{prAuthor}}</code> and <code>{{repo}}</code> fill in.</div>
+        </div>
+        <div class="field" id="new-trig-api-row" hidden>
+          <div class="note" id="new-trig-api-note">Each call to
+            <code>POST /api/schedules/&lt;id&gt;/fire</code> with the bridge token starts
+            a run. Send <code>{"text": "…"}</code> for the agent to read (quoted, as
+            data) and <code>{"eventId": "…"}</code> to make a retry safe.</div>
+        </div>
+        <div class="field" id="new-cron-row" hidden>
+          <label id="new-when-label">Runs</label>
+          <div class="when" role="radiogroup" aria-labelledby="new-when-label">
+            <!-- Each row is a div with its own label for the radio, not a label
+                 wrapping the lot: a label wrapping its own time input re-targets
+                 clicks meant for the input at the radio, so you could not put the
+                 caret in the hour without the row jumping. The arguments select
+                 their row on input instead — see whenWire() in app.js. -->
+            <div class="when-opt">
+              <label class="when-pick" for="new-when-once">
+                <input type="radio" name="new-when" id="new-when-once" value="once">
+                <span>One time</span>
+              </label>
+              <span class="when-args">
+                on <input id="new-when-date" class="when-in" type="date"
+                          aria-label="Date to run on">
+                at <input id="new-when-once-time" class="when-in" type="time"
+                          aria-label="Time to run at">
+              </span>
+            </div>
+            <div class="when-opt">
+              <label class="when-pick" for="new-when-every">
+                <input type="radio" name="new-when" id="new-when-every" value="every">
+                <span>Every</span>
+              </label>
+              <span class="when-args">
+                <input id="new-when-count" class="when-in num" type="number" min="1"
+                       max="59" step="1" aria-label="How often">
+                <select id="new-when-unit" aria-label="Minutes or hours">
+                  <option value="minutes">minutes</option>
+                  <option value="hours">hours</option>
+                </select>
+              </span>
+            </div>
+            <div class="when-opt">
+              <label class="when-pick" for="new-when-daily">
+                <input type="radio" name="new-when" id="new-when-daily" value="daily">
+                <span>Daily</span>
+              </label>
+              <span class="when-args">
+                at <input id="new-when-daily-time" class="when-in" type="time"
+                          aria-label="Time to run at">
+              </span>
+            </div>
+            <div class="when-opt">
+              <label class="when-pick" for="new-when-weekly">
+                <input type="radio" name="new-when" id="new-when-weekly" value="weekly">
+                <span>Weekly</span>
+              </label>
+              <span class="when-args">
+                at <input id="new-when-weekly-time" class="when-in" type="time"
+                          aria-label="Time to run at">
+              </span>
+              <!-- Sunday first, matching DAY_SHORT in bridge/schedule.js — so the
+                   ticks read in the same order as the sentence underneath. -->
+              <div id="new-when-days" class="when-days" role="group"
+                   aria-label="Days of the week"></div>
+            </div>
+            <div class="when-opt">
+              <label class="when-pick" for="new-when-monthly">
+                <input type="radio" name="new-when" id="new-when-monthly" value="monthly">
+                <span>Monthly</span>
+              </label>
+              <span class="when-args">
+                on the <select id="new-when-dom" aria-label="Day of the month"></select>
+                at <input id="new-when-monthly-time" class="when-in" type="time"
+                          aria-label="Time to run at">
+              </span>
+            </div>
+            <div class="when-opt">
+              <label class="when-pick" for="new-when-custom">
+                <input type="radio" name="new-when" id="new-when-custom" value="custom">
+                <span>Custom</span>
+              </label>
+              <span class="when-args grow">
+                <input id="new-cron" type="text" spellcheck="false"
+                       placeholder="0 2 * * 2-6" aria-label="Cron expression">
+              </span>
+            </div>
+          </div>
+          <!-- Filled in from the bridge's own describeCron as the controls change,
+               so what it says is checked by the thing that will actually run it
+               rather than by a second parser in the page. -->
+          <div id="new-cron-note" class="note">Five fields, local time: minute hour
+            day-of-month month day-of-week.</div>
+        </div>
+        <!-- What one run may spend before the bridge stops it — bridge/budget.js.
+             Dollars for Claude, tokens for Codex; the note says which, and that a
+             dollar figure is list price, not what a plan bills. -->
+        <div class="field" id="new-budget-row" hidden>
+          <label for="new-budget">Stop a run once it has spent</label>
+          <span class="budget-in"><span id="new-budget-unit">$</span>
+            <input id="new-budget" class="when-in" type="text" inputmode="decimal"
+                   placeholder="no limit" spellcheck="false"></span>
+          <div class="note" id="new-budget-note"></div>
+        </div>
+        <div class="field" id="new-gate-row" hidden>
+          <label for="new-gate-kind">Only run when there is something to do</label>
+          <select id="new-gate-kind">
+            <option value="">every time — no gate</option>
+            <option value="git-commits">a branch has new commits</option>
+            <option value="open-prs">there are open pull requests to review</option>
+          </select>
+          <div class="note" id="new-gate-note">A gated run that finds nothing new
+            starts no session at all.</div>
+        </div>
+        <div class="field" id="new-gate-ref-row" hidden>
+          <label for="new-gate-ref">Which ref to watch</label>
+          <input id="new-gate-ref" type="text" spellcheck="false"
+                 placeholder="origin/main">
+          <div class="note">The range since the last run reaches the prompt as
+            <code>{{range}}</code>, with <code>{{head}}</code>,
+            <code>{{since}}</code>, <code>{{count}}</code>, <code>{{ref}}</code> and
+            <code>{{date}}</code>.</div>
+        </div>
+        <!-- Only in schedule mode, and only for a pull-request gate. One session
+             per unreviewed PR, so the two switches here are about cost and about
+             what gets written to somebody else's repository. -->
+        <div class="field" id="new-pr-row" hidden>
+          <label class="check">
+            <input id="new-pr-drafts" type="checkbox" checked>
+            <span>Review drafts too</span>
+          </label>
+          <label class="check">
+            <input id="new-pr-post" type="checkbox" checked>
+            <span>Comment on the pull request and label it</span>
+          </label>
+          <div class="note">One review session per pull request whose latest commit
+            has not been reviewed yet, newest first. The PR reaches the prompt as
+            <code>{{pr}}</code>, with <code>{{prTitle}}</code>,
+            <code>{{prBranch}}</code>, <code>{{prBase}}</code>,
+            <code>{{prUrl}}</code>, <code>{{repo}}</code> and a
+            <code>{{range}}</code> covering just that PR. With commenting on, the
+            bridge posts the review and a <code>review-clean</code> /
+            <code>review-concerns</code> / <code>review-blocked</code> label when
+            the session finishes. A test schedule never posts.</div>
+        </div>
+        <!-- Saving the dialog as a template: opened by Save as… beside the
+             template picker, and always open while a template is being edited,
+             where it is also how you rename one. The scope list is drawn per open from the
+             directory in the box. -->
+        <div class="field" id="new-tpl-save-row" hidden>
+          <label for="new-tpl-name">Template name</label>
+          <div class="tpl-line">
+            <input id="new-tpl-name" type="text" spellcheck="false" autocomplete="off"
+                   placeholder="What the picker lists it as">
+            <select id="new-tpl-scope" aria-label="Where the template is offered"></select>
+            <button id="new-tpl-save-go" class="btn small primary" type="button">Save template</button>
+            <button id="new-tpl-save-cancel" class="btn small quiet" type="button">Cancel</button>
+          </div>
+          <div class="note">Write <code>{{task}}</code> (any name) in the first message or the
+            worktree name to be asked for it when the template is used.
+            <code>{{branch}}</code>, <code>{{date}}</code> and <code>{{project}}</code>
+            are filled in for you.</div>
+        </div>
+        <!-- Only shown by a development bridge; see markInstance(). -->
+        <div class="field" id="new-test-row" hidden>
+          <label class="check">
+            <input id="new-test" type="checkbox">
+            <span>Test session — dev only</span>
+          </label>
+          <div class="note">Kept out of the everyday window on :45888. Use this for
+            sessions you are starting to try something out, and delete them when
+            you are done.</div>
+        </div>
       </div>
     </div>
-    <!-- Stacked, unlike the other dialogs' footers: three buttons and two
-         labelled selects do not fit on one 640px line, and squeezed onto one they
-         wrapped mid-control — "Permissions" beside the model select, "plan"
-         orphaned underneath. Two rows is also the truer reading of it, since the
-         selects are settings for the thing and the buttons are what to do with
-         it. -->
-    <div class="modal-foot stacked">
-      <!-- Each label paired with its own control in an `.opt`, so that when the
-           row does have to wrap it breaks *between* the two settings and never
-           inside one. Flat, the wrap fell wherever it fit — which is how
-           "Permissions" ended up beside the model's select with "plan" orphaned
-           on the line below. -->
-      <div class="opts">
-        <span class="opt">
-          <label for="new-runtime">Agent</label>
-          <!-- Which CLI the session runs on. The model and effort lists below are
-               refilled for it: Claude's from the page, Codex's from Codex itself
-               (model/list), never written down here. -->
-          <select id="new-runtime">
-            <option value="claude" selected>Claude</option>
-            <option value="codex">Codex</option>
-          </select>
-        </span>
-        <span class="opt">
-          <label for="new-model">Model</label>
-          <!-- Filled in by web/dom.js, as the composer's is. -->
-          <select id="new-model">
-            <option value="">Default</option>
-          </select>
-        </span>
-        <span class="opt">
-          <label for="new-effort">Effort</label>
-          <select id="new-effort">
-            <option value="">Default</option>
-          </select>
-        </span>
-        <span class="opt">
-          <label for="new-perm">Permissions</label>
-          <!-- Its own control rather than borrowing the composer's: the mode a new
-               session starts in is a decision about that session, and the composer
-               belongs to whichever conversation happens to be open behind this. -->
-          <select id="new-perm">
-            <option value="acceptEdits">Accept edits</option>
-            <option value="auto">Auto</option>
-            <option value="manual">Manual</option>
-            <!-- Default here, unlike the composer: the first message of a session
-                 is the one written with the least idea of what it will touch, so
-                 it is worth reading a plan back before anything is changed. -->
-            <option value="plan" selected>Plan</option>
-            <option value="dontAsk">Don’t ask</option>
-            <option value="bypassPermissions">Bypass permissions</option>
-          </select>
-        </span>
-      </div>
-      <!-- Three weights for three roles, which the first cut of this got wrong:
-           Cancel and Save shared `.btn` and so looked identical, though one
-           throws the dialog away and the other commits it. Quiet, tonal, filled —
-           discard, keep, run. -->
-      <div class="foot-acts">
-        <button class="btn quiet" data-close type="button">Cancel</button>
-        <!-- The same dialog, kept rather than run. Everything above is already
-             the whole of a create call, so holding it back needs no second
-             form — only a second button, and a title that says which of the two
-             you are doing. See openNew() and drSave() in app.js. -->
-        <button id="new-save" class="btn tonal" type="button">Save as draft</button>
-        <!-- The third thing you can do with a written-out create call: hand it to
-             the clock. It reopens this same dialog in schedule mode with what is
-             in front of you carried across — see drToSchedule() in app.js — so it
-             is a conversion rather than a fourth form. Hidden in schedule mode,
-             where you are already there. A text button for the same reason:
-             it changes what the dialog is for and commits nothing, so it should
-             not weigh what Save as draft and Start weigh. -->
-        <button id="new-sched" class="btn quiet" type="button">Schedule</button>
-        <!-- The fourth: hand it to an orchestrator as a task, which decides how
-             to start it — web/orch-picker.js. Quiet for Schedule's reason: it
-             commits nothing here, and Start stays the one filled button. Hidden
-             in schedule mode, disabled while files are held or the orchestrator
-             box is ticked — see paintNewSend() in new-session/trigger.js. -->
-        <button id="new-orch-send" class="btn quiet" type="button">Send to orchestrator…</button>
-        <button id="new-go" class="btn primary" type="button">Start</button>
-        <!-- Schedule mode replaces Start rather than joining it: "save this" and
-             "run this now" are the same button's job here, since a schedule you
-             saved has not run and is not meant to yet. Hidden outside that mode
-             so the ordinary footer keeps its three buttons. -->
-        <button id="new-sched-save" class="btn primary" type="button" hidden>Save schedule</button>
-      </div>
+    <!-- One row: the settings that used to share it are under the message now.
+         Three weights for three roles — quiet, tonal, filled: discard, keep, run —
+         and Start is the only filled button. The way out is at the far left, away
+         from what you might commit. -->
+    <div class="modal-foot ns-foot">
+      <button class="btn quiet" data-close type="button">Cancel</button>
+      <!-- Says which key runs the filled button: "start", or "save" in schedule
+           mode and while a template is edited. Written by paintNewKeyHint() in
+           web/new-session/dialog.js. -->
+      <span id="new-key-hint" class="ns-key-hint" aria-hidden="true"></span>
+      <!-- Hand it to an orchestrator as a task, which decides how to start it —
+           web/orch-picker.js. Quiet: it commits nothing here. Hidden in schedule
+           mode, disabled while files are held or the orchestrator box is ticked —
+           see paintNewSend() in new-session/trigger.js. -->
+      <button id="new-orch-send" class="btn quiet" type="button">Send to orchestrator…</button>
+      <!-- Hand it to the clock: reopens this dialog in schedule mode with what is
+           on screen carried across — drToSchedule() in new-session/trigger.js.
+           Quiet, because it changes what the dialog is for and commits nothing. -->
+      <button id="new-sched" class="btn quiet" type="button">Schedule</button>
+      <!-- The same create call, kept rather than run — drSave(). -->
+      <button id="new-save" class="btn tonal" type="button">Save as draft</button>
+      <button id="new-go" class="btn primary" type="button">Start</button>
+      <!-- Schedule mode replaces Start rather than joining it: a schedule you
+           saved has not run and is not meant to yet. -->
+      <button id="new-sched-save" class="btn primary" type="button" hidden>Save schedule</button>
     </div>
   </div>
 </div>

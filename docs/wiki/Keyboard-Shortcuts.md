@@ -100,6 +100,8 @@ by `npm run wiki:keys`.
 These are how the widgets work, not shortcuts:
 - <kbd>Enter</kbd> sends. *Settings → Keyboard → Composer send* can swap it with
   <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line.
+- In *Start a session*, <kbd>Enter</kbd> is a new line and <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
+  starts the session (or saves the schedule or template being edited).
 - In a message box, a newline inside a list or quote carries it on, and
   <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> nest and un-nest a list item.
 - <kbd>Esc</kbd> leaves a subagent, or closes whatever is on top.
