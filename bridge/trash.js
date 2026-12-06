@@ -11,10 +11,14 @@
 const fs = require('fs');
 const path = require('path');
 
-/** `<trashDir>/<ISO time, filename-safe>-<name>`. */
+/** `<trashDir>/<ISO time, filename-safe>-<name>`, or `…-<n>-<name>` if that is taken. */
 function trashPath(trashDir, name) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    return path.join(trashDir, `${stamp}-${name}`);
+    // Two things of the same name trashed in the same millisecond (one import
+    // replacing a skill in several places) must not land on each other.
+    let dest = path.join(trashDir, `${stamp}-${name}`);
+    for (let n = 2; fs.existsSync(dest); n++) dest = path.join(trashDir, `${stamp}-${n}-${name}`);
+    return dest;
 }
 
 /**

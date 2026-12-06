@@ -47,8 +47,10 @@ transcript as it streams.
 The Skills page lists the skills each agent can load: yours, the project's, plugins' and the
 built-in ones. It can edit, copy and delete them, and search for skills to **import** from a
 repository. An import shows a preview first, which scores the skill's risk from its hooks,
-pre-approved tools, scripts and binaries. Plugin and built-in skills are read-only, because
-their next update would overwrite an edit.
+pre-approved tools, scripts and binaries. One import can install into several places at
+once: Claude Code, Codex or both, globally and in any number of projects. If any of those
+places already has the skill, nothing is installed until you choose to replace it there.
+Plugin and built-in skills are read-only, because their next update would overwrite an edit.
 
 **Gotcha:** an imported skill is instructions a model will follow. Read it, not just its
 score, before you install it.

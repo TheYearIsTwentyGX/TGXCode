@@ -19,6 +19,8 @@ process.env.TGXCODE_ROOTS = home;
 process.env.CODEX_HOME = path.join(home, 'codex-home');
 process.env.XDG_CACHE_HOME = path.join(home, 'cache');
 process.env.XDG_DATA_HOME = path.join(home, 'data');
+// bridge/skills.js puts the Claude user root under CLAUDE_CONFIG_DIR when it is set.
+delete process.env.CLAUDE_CONFIG_DIR;
 
 const cfg = require('../bridge/config.js');
 const skills = require('../bridge/skills.js');

@@ -205,7 +205,8 @@ settings files, Codex's `config.toml`, and the memory files (`CLAUDE.md`,
 - **Hooks** — what runs when, from every settings file, plugin and skill, with
   ready-made recipes.
 - **Skills** — Claude Code's and Codex's. Edit one, or import one behind a preview
-  that scores its risk from its hooks, pre-approved tools, scripts and binaries.
+  that scores its risk from its hooks, pre-approved tools, scripts and binaries, into
+  either agent or both, globally and in any number of projects at once.
 - **MCP servers** — every one either CLI loads (yours, the project's, the
   plugins'), with secrets masked, status on request, an on/off switch per project
   and Import from pasted JSON.

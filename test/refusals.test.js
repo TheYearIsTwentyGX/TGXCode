@@ -242,6 +242,10 @@ const HOME = os.homedir();
         headers: PHONE, body: { source: 'anthropics/skills' },
     })).status, 403);
     check('searching for skills', (await call('GET', '/api/skills/search?q=pdf', { headers: PHONE })).status, 403);
+    check('installing an import into several places', (await call('POST', '/api/skills/import/install', {
+        headers: PHONE, body: { id: 'x', digest: 'x', skills: ['pdf'], confirmedRisk: true,
+            targets: [{ runtime: 'claude', scope: 'user' }, { runtime: 'codex', scope: 'user' }] },
+    })).status, 403);
     // A local search that looks like an option never reaches `npx skills find`:
     // skills@1.9.1 accepts `--` but does not honour it, so the dash is refused.
     check('a search starting with "-" is a 400, not an npx flag',

@@ -187,6 +187,39 @@
 .skp-will { display: flex; flex-direction: column; gap: var(--sp-2); }
 .skp-will code { font: 400 var(--fs-xs) var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
 
+/* Where to install: Claude Code and Codex against Everywhere and each project. */
+.skp-dests { display: flex; flex-direction: column; gap: var(--sp-4); }
+.skp-dest-presets { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.skp-dest-filter { max-width: 320px; }
+.skp-dest-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 7.5rem 7.5rem;
+    align-items: center;
+    column-gap: var(--sp-4);
+    max-height: 320px;
+    overflow-y: auto;
+    padding: var(--sp-2) var(--sp-4);
+    background: var(--s3);
+    border-radius: var(--r-sm);
+}
+.skp-dest-grid > * { padding: var(--sp-2) 0; border-bottom: 1px solid var(--outline-soft); }
+.skp-dest-h { position: sticky; top: 0; background: var(--s3); font-size: var(--fs-xs); color: var(--text-3); text-align: center; z-index: 1; }
+.skp-dest-h:first-child { text-align: left; }
+.skp-dest-name { min-width: 0; font-size: var(--fs-sm); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skp-dest-sub { margin-left: var(--sp-3); font-size: var(--fs-xs); color: var(--text-4); }
+.skp-dest-cell { display: flex; justify-content: center; cursor: pointer; }
+.skp-dest-none { grid-column: 1 / -1; }
+.skp-will-dest { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); background: var(--s3); border-radius: var(--r-sm); }
+.skp-will-dest.clash { box-shadow: inset 0 0 0 1px var(--yellow); }
+.skp-will-h { font-size: var(--fs-sm); color: var(--text); }
+.skp-will-replace { margin-top: var(--sp-2); color: var(--yellow); }
+.skp-results-panel { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4); background: var(--s3); border-radius: var(--r-sm); }
+.skp-res { display: flex; align-items: baseline; gap: var(--sp-4); flex-wrap: wrap; font-size: var(--fs-sm); }
+.skp-res code { font: 400 var(--fs-xs) var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
+.skp-res-status { flex: none; width: 7rem; color: var(--green); }
+.skp-res.failed .skp-res-status, .skp-res.exists .skp-res-status { color: var(--red); }
+.skp-res-err { color: var(--text-3); font-size: var(--fs-xs); }
+
 @media (max-width: 900px) {
     .skp-split, .skp-files { grid-template-columns: minmax(0, 1fr); }
     .skp-rail { position: static; max-height: 240px; }
@@ -302,6 +335,9 @@
 .skp-risk-skill { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-6); background: var(--s2); border-radius: var(--r); }
 .skp-risk-skill-head { display: flex; align-items: baseline; gap: var(--sp-4); flex-wrap: wrap; }
 .skp-risk-skill-head .skp-safety-level { margin-left: auto; }
+.skp-risk-dests { display: flex; flex-direction: column; gap: var(--sp-1); max-height: 180px; overflow-y: auto; }
+.skp-risk-dests code { font: 400 var(--fs-xs) var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
+.skp-risk-rt { color: var(--text-4); font-family: var(--sans); }
 .skp-risk-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--text-2); }
 .skp-risk-list strong { color: var(--text); font-weight: 500; }
 .skp-risk-hook { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-3); }

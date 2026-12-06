@@ -10,7 +10,16 @@
 //   That one is marked and listed first; ticking is still a decision.
 // - **Every file can be opened** before ticking. Executables, scripts, binaries,
 //   frontmatter hooks and pre-approved tools are flagged on the skill's card.
-// - **Install shows the exact directories it will create.**
+// - **Install goes to any number of places at once**: a matrix of Claude Code
+//   and Codex against "Everywhere" (the user roots) and each project, with
+//   presets that only tick boxes. One request carries every destination
+//   (`targets`), so the digest and the red-skill gate are checked once.
+// - **Install shows the exact directories it will create**, every one of them,
+//   grouped by destination. A clash anywhere refuses the whole request; the
+//   clashing destinations then get a Replace tick of their own.
+// - **A destination that fails to write is reported, not rolled back.** The
+//   rest stay installed, the staging is kept, and only the failed destinations
+//   stay ticked, so Install again retries just those.
 // - **Each skill has a Safety section**: the bridge's 0–100 score
 //   (bridge/skill-safety.js) as a marker on a green→yellow→red bar, and the
 //   factors it is made of, each row tinted by its own share. A declared hook is
@@ -26,12 +35,14 @@ import { html, useEffect, useRef } from '../vendor/preact.js';
 import { del, get, post } from '../api.js';
 import { toast } from '../dom.js';
 import { shortPath } from '../format.js';
-import { bytes, loadSkills, renderSkills, skDir, skState, targetPicker } from './page.js';
+import { state } from '../state.js';
+import { bytes, loadSkills, renderSkills, skDir, skState } from './page.js';
 
 const fresh = () => ({
     q: '', searching: false, results: null, searchError: null, searchVia: null,
     source: '', skill: null, staging: false, staged: null, stageError: null,
-    ticked: {}, open: null, target: { runtime: 'claude', scope: 'user' }, overwrite: false, installing: false,
+    ticked: {}, open: null, dests: { 'claude:user': true }, overwrite: false, replace: {}, conflicts: null,
+    results: null, projFilter: '', installing: false,
     groups: {}, showAll: {}, texts: {}, confirming: false,
 });
 
@@ -77,7 +88,7 @@ async function stage(source, skill = null) {
     const i = imp();
     if (i.staged) del(`/api/skills/import/${encodeURIComponent(i.staged.id)}`).catch(() => {});
     Object.assign(i, { source, skill, staging: true, staged: null, stageError: null, ticked: {}, open: null,
-        groups: {}, showAll: {}, texts: {}, confirming: false });
+        groups: {}, showAll: {}, texts: {}, confirming: false, replace: {}, conflicts: null, results: null });
     renderSkills();
     try {
         const got = await post('/api/skills/import/stage', { source, ...(skill ? { skill } : {}) });
@@ -92,10 +103,61 @@ async function stage(source, skill = null) {
     renderSkills();
 }
 
-function targetDir(t, name) {
-    const proj = skDir();
-    if (t.runtime === 'claude') return t.scope === 'user' ? `~/.claude/skills/${name}` : `${shortPath(proj)}/.claude/skills/${name}`;
-    return t.scope === 'user' ? `$CODEX_HOME/skills/${name}` : `${shortPath(proj)}/.agents/skills/${name}`;
+// ---------------------------------------------------------------------------
+// Destinations
+// ---------------------------------------------------------------------------
+
+const RUNTIMES = [['claude', 'Claude Code'], ['codex', 'Codex']];
+const RUNTIME_NAME = Object.fromEntries(RUNTIMES);
+const PROJECT_FILTER_FROM = 8;
+
+/** `claude:user`, or `codex:project:/abs/dir`: one key per skills root. */
+const destKey = (runtime, scope, project) => (scope === 'user' ? `${runtime}:user` : `${runtime}:project:${project}`);
+
+/** The projects a destination can be: the page's project first, then the same list its picker shows. */
+function projectList() {
+    return [...new Set([skDir(), ...state.settings.projects.map(p => p.cwd)].filter(Boolean))];
+}
+
+/** The ticked destinations, user roots first, then projects in list order. */
+function destList(i) {
+    const out = [];
+    for (const [rt] of RUNTIMES) if (i.dests[destKey(rt, 'user')]) out.push({ key: destKey(rt, 'user'), runtime: rt, scope: 'user' });
+    const known = projectList();
+    const extra = Object.keys(i.dests).filter(k => i.dests[k] && k.includes(':project:')).map(k => k.split(':project:')[1]);
+    for (const p of [...new Set([...known, ...extra])]) {
+        for (const [rt] of RUNTIMES) {
+            const key = destKey(rt, 'project', p);
+            if (i.dests[key]) out.push({ key, runtime: rt, scope: 'project', project: p });
+        }
+    }
+    return out;
+}
+
+function destRoot(d) {
+    if (d.runtime === 'claude') return d.scope === 'user' ? '~/.claude/skills' : `${shortPath(d.project)}/.claude/skills`;
+    return d.scope === 'user' ? '$CODEX_HOME/skills' : `${shortPath(d.project)}/.agents/skills`;
+}
+
+const destTitle = (d) => `${RUNTIME_NAME[d.runtime]} — ${d.scope === 'user' ? 'everywhere' : shortPath(d.project)}`;
+const placesText = (n) => `${n} place${n === 1 ? '' : 's'}`;
+
+/** Every runtime among the destinations, as words. */
+function runtimesText(dests) {
+    const names = RUNTIMES.filter(([rt]) => dests.some(d => d.runtime === rt)).map(([, n]) => n);
+    return names.join(' or ') || 'Claude Code';
+}
+
+/** Presets set the ticks to exactly this; they are shortcuts, nothing more. */
+function preset(i, keys) {
+    i.dests = Object.fromEntries(keys.map(k => [k, true]));
+    i.conflicts = null;
+    renderSkills();
+}
+
+function toggleDest(i, key, on) {
+    if (on) i.dests[key] = true; else delete i.dests[key];
+    renderSkills();
 }
 
 const tickedRows = (i) => (i.staged ? i.staged.skills.filter(k => i.ticked[k.folder]) : []);
@@ -112,16 +174,32 @@ async function install(confirmedRisk) {
     const s = skState();
     const i = imp();
     const chosen = Object.keys(i.ticked).filter(k => i.ticked[k]);
-    if (!i.staged || !chosen.length) return;
+    const dests = destList(i);
+    if (!i.staged || !chosen.length || !dests.length) return;
     i.installing = true;
     i.confirming = false;
     renderSkills();
     try {
         const got = await post('/api/skills/import/install', {
-            id: i.staged.id, digest: i.staged.digest, skills: chosen, target: i.target, project: skDir(), overwrite: i.overwrite,
+            id: i.staged.id, digest: i.staged.digest, skills: chosen, overwrite: i.overwrite,
+            targets: dests.map(d => ({ runtime: d.runtime, scope: d.scope, ...(d.project ? { project: d.project } : {}),
+                overwrite: Boolean(i.overwrite || i.replace[d.key]) })),
             ...(confirmedRisk ? { confirmedRisk: true } : {}),
         });
-        toast(`Installed ${got.installed.map(x => x.name).join(', ')} into ${got.root.label}.`, 'ok');
+        const names = [...new Set(got.installed.map(x => x.name))].join(', ');
+        if (got.failed) {
+            // What landed stays; only the destinations that failed stay ticked, so Install again retries those.
+            const bad = new Set(got.results.filter(r => r.status === 'failed' || r.status === 'exists')
+                .map(r => destKey(r.target.runtime, r.target.scope, r.target.project)));
+            i.dests = Object.fromEntries([...bad].map(k => [k, true]));
+            i.results = got.results;
+            i.conflicts = null;
+            i.installing = false;
+            toast(`${got.failed} of ${got.results.length} could not be written; the rest are installed.`, 'error');
+            renderSkills();
+            return;
+        }
+        toast(`Installed ${names} into ${got.root ? got.root.label : placesText(dests.length)}.`, 'ok');
         s.imp = null;
         s.mode = 'browse';
         s.sel = got.installed[0].dir;
@@ -129,8 +207,17 @@ async function install(confirmedRisk) {
         return;
     } catch (err) {
         i.installing = false;
+        const data = err.data || {};
         // The bridge rated something red that this page did not: show the warning rather than the refusal.
-        if (err.data && err.data.code === 'unconfirmed') { i.confirming = true; renderSkills(); return; }
+        if (data.code === 'unconfirmed') { i.confirming = true; renderSkills(); return; }
+        if (Array.isArray(data.conflicts)) {
+            // Nothing was written. Mark where, so each destination can be told to replace on its own.
+            i.conflicts = {};
+            for (const c of data.conflicts) {
+                const k = destKey(c.target.runtime, c.target.scope, c.target.project);
+                (i.conflicts[k] = i.conflicts[k] || []).push(c);
+            }
+        }
         toast(`Could not install: ${err.message}`, 'error');
         if (err.status === 404) { i.staged = null; i.stageError = err.message; }
     }
@@ -196,6 +283,7 @@ function results(i) {
 function preview(i) {
     const st = i.staged;
     const chosen = st.skills.filter(k => i.ticked[k.folder]);
+    const dests = destList(i);
     return html`<section class="skp-step">
         <h3 class="skp-step-h">Preview — ${st.fullName || st.source}${st.ref ? html` <code>@${st.ref}</code>` : null}${st.sub ? html` <code>/${st.sub}</code>` : null}</h3>
         <p class="cmd-field-note">${st.skills.length} skill${st.skills.length === 1 ? '' : 's'}</p>
@@ -204,22 +292,94 @@ function preview(i) {
         </div>
 
         <h3 class="skp-step-h">Install into</h3>
-        ${targetPicker(i.target, (t) => { i.target = t; renderSkills(); })}
+        ${destPicker(i)}
         <label class="skp-target skp-overwrite">
             <input type="checkbox" checked=${i.overwrite} onChange=${(e) => { i.overwrite = e.target.checked; renderSkills(); }} />
-            <span>Replace a skill of the same name (the old one goes to the trash)</span>
+            <span>Replace a skill of the same name everywhere (each old one goes to the trash)</span>
         </label>
-        ${chosen.length ? html`<div class="skp-will">
-            <div class="cmd-field-label">Will create</div>
-            ${chosen.map(k => html`<code key=${k.folder}>${targetDir(i.target, k.installAs)}/ — ${k.files.length} file${k.files.length === 1 ? '' : 's'}, ${bytes(k.bytes)}</code>`)}
-        </div>` : null}
+        ${i.results ? resultsPanel(i) : null}
+        ${chosen.length && dests.length ? willCreate(i, chosen, dests) : null}
         <div class="skp-save">
             <span class="cmd-field-note">Preview expires ${new Date(st.expiresAt).toLocaleTimeString()}.</span>
             <div class="cmd-card-spacer"></div>
-            <button class="btn small primary" type="button" disabled=${!chosen.length || i.installing} onClick=${pressInstall}>
-                ${i.installing ? 'Installing…' : chosen.length ? `Install ${chosen.length}` : 'Tick a skill to install'}</button>
+            <button class="btn small primary" type="button" disabled=${!chosen.length || !dests.length || i.installing} onClick=${pressInstall}>
+                ${i.installing ? 'Installing…' : !chosen.length ? 'Tick a skill to install' : !dests.length ? 'Choose where to install'
+                    : `Install ${chosen.length}${dests.length > 1 ? ` into ${placesText(dests.length)}` : ''}`}</button>
         </div>
     </section>`;
+}
+
+/** Claude Code and Codex, against Everywhere and each project. */
+function destPicker(i) {
+    const here = skDir();
+    const all = projectList();
+    const f = i.projFilter.trim().toLowerCase();
+    // A filter never hides a ticked project or the page's own.
+    const shown = all.filter(p => !f || p === here || p.toLowerCase().includes(f)
+        || RUNTIMES.some(([rt]) => i.dests[destKey(rt, 'project', p)]));
+    const n = destList(i).length;
+    const box = (key, label) => html`<input type="checkbox" aria-label=${label} checked=${Boolean(i.dests[key])}
+        onChange=${(e) => toggleDest(i, key, e.target.checked)} />`;
+    return html`<div class="skp-dests">
+        <div class="skp-dest-presets">
+            <button class="btn small tonal" type="button" onClick=${() => preset(i, ['claude:user', 'codex:user'])}>Both agents, globally</button>
+            <button class="btn small tonal" type="button" disabled=${!here}
+                title=${here ? shortPath(here) : 'Choose a project at the top of the page first'}
+                onClick=${() => preset(i, [destKey('claude', 'project', here), destKey('codex', 'project', here)])}>This project, both agents</button>
+            <button class="btn small quiet" type="button" disabled=${!n} onClick=${() => preset(i, [])}>Clear</button>
+            <div class="cmd-card-spacer"></div>
+            <span class="cmd-field-note">${n ? placesText(n) : 'Nowhere yet'}</span>
+        </div>
+        ${all.length > PROJECT_FILTER_FROM ? html`<input class="skp-input skp-dest-filter" type="search" placeholder="Filter projects"
+            value=${i.projFilter} onInput=${(e) => { i.projFilter = e.target.value; renderSkills(); }} />` : null}
+        <div class="skp-dest-grid" role="group" aria-label="Where to install">
+            <span class="skp-dest-h"></span>
+            ${RUNTIMES.map(([rt, name]) => html`<span key=${rt} class="skp-dest-h">${name}</span>`)}
+            <span class="skp-dest-name">Everywhere <span class="skp-dest-sub skp-mono">~/.claude/skills · $CODEX_HOME/skills</span></span>
+            ${RUNTIMES.map(([rt, name]) => html`<label key=${`u:${rt}`} class="skp-dest-cell">${box(destKey(rt, 'user'), `${name}, everywhere`)}</label>`)}
+            ${shown.map(p => html`
+                <span key=${`n:${p}`} class="skp-dest-name" title=${p}>${shortPath(p)}${p === here ? html` <span class="skp-chip">this project</span>` : null}</span>
+                ${RUNTIMES.map(([rt, name]) => html`<label key=${`p:${rt}:${p}`} class="skp-dest-cell">${box(destKey(rt, 'project', p), `${name}, ${shortPath(p)}`)}</label>`)}`)}
+            ${!all.length ? html`<span class="skp-dest-none cmd-field-note">No projects known yet — choose one at the top of the page.</span>` : null}
+        </div>
+    </div>`;
+}
+
+/** Every directory Install will create, by destination. */
+function willCreate(i, chosen, dests) {
+    const total = chosen.length * dests.length;
+    return html`<div class="skp-will">
+        <div class="cmd-field-label">Will create${dests.length > 1 || chosen.length > 1
+            ? ` — ${chosen.length} skill${chosen.length === 1 ? '' : 's'} × ${placesText(dests.length)} = ${total} folder${total === 1 ? '' : 's'}` : ''}</div>
+        ${dests.map((d) => {
+            const clash = i.conflicts && i.conflicts[d.key];
+            return html`<div key=${d.key} class=${`skp-will-dest${clash ? ' clash' : ''}`}>
+                <div class="skp-will-h">${destTitle(d)}</div>
+                ${chosen.map(k => html`<code key=${k.folder}>${destRoot(d)}/${k.installAs}/ — ${k.files.length} file${k.files.length === 1 ? '' : 's'}, ${bytes(k.bytes)}</code>`)}
+                ${clash ? html`<label class="skp-target skp-will-replace">
+                    <input type="checkbox" checked=${Boolean(i.overwrite || i.replace[d.key])} disabled=${i.overwrite}
+                        onChange=${(e) => { i.replace[d.key] = e.target.checked; renderSkills(); }} />
+                    <span>${clash.map(c => c.skill).join(', ')} ${clash.length === 1 ? 'is' : 'are'} already here${
+                        clash.some(c => c.status !== 'exists') ? ` (${clash.find(c => c.status !== 'exists').error})` : ''} — replace here, old copy to the trash</span>
+                </label>` : null}
+            </div>`;
+        })}
+    </div>`;
+}
+
+const STATUS_TEXT = { installed: 'installed', replaced: 'replaced', exists: 'appeared meanwhile', failed: 'failed' };
+
+/** The last install's rows, after one or more destinations could not be written. */
+function resultsPanel(i) {
+    return html`<div class="skp-results-panel">
+        <div class="cmd-field-label">Last install</div>
+        ${i.results.map(r => html`<div key=${r.dir} class=${`skp-res ${r.status}`}>
+            <span class="skp-res-status">${STATUS_TEXT[r.status] || r.status}</span>
+            <code>${shortPath(r.dir)}</code>
+            ${r.error ? html`<span class="skp-res-err">${r.error}</span>` : null}
+        </div>`)}
+        <div class="cmd-field-note">The failed places are still ticked: fix what stopped them, then Install again.</div>
+    </div>`;
 }
 
 function card(i, k) {
@@ -330,7 +490,8 @@ function RiskScreen({ i }) {
     const back = useRef(null);
     useEffect(() => { if (back.current) back.current.focus(); }, []);
     const red = tickedRows(i).filter(needsConfirm);
-    const runtime = i.target.runtime === 'codex' ? 'Codex' : 'Claude Code';
+    const dests = destList(i);
+    const runtime = runtimesText(dests);
     const cancel = () => { i.confirming = false; renderSkills(); };
     // Tab stays inside: the page behind is still in the DOM, and a focus that
     // wandered onto it could press something the screen is there to stop.
@@ -348,12 +509,17 @@ function RiskScreen({ i }) {
         aria-describedby="skp-risk-lede" onKeyDown=${keep}>
         <div class="skp-risk-inner">
             <h2 id="skp-risk-h" class="skp-risk-h">${red.length === 1 ? `Install ${red[0].name}?` : `Install ${red.length} high-risk skills?`}</h2>
-            <p id="skp-risk-lede" class="skp-risk-lede">${red.length === 1 ? 'Installed, it loads' : 'Installed, they load'} in every ${runtime} session.</p>
+            <p id="skp-risk-lede" class="skp-risk-lede">${dests.length > 1
+                ? `Installed into ${placesText(dests.length)}, ${red.length === 1 ? 'it loads' : 'they load'} in every ${runtime} session that reads any of them. Each place is more sessions it runs in.`
+                : `Installed, ${red.length === 1 ? 'it loads' : 'they load'} in every ${runtime} session.`}</p>
             ${red.map(k => html`<section key=${k.folder} class="skp-risk-skill">
                 <div class="skp-risk-skill-head">
                     <span class="skp-card-name">${k.name}</span>
-                    <span class="skp-card-path skp-mono">${targetDir(i.target, k.installAs)}/</span>
                     <span class="skp-safety-level" style=${`color: ${scoreColour(k.safety.score)}`}>${LEVEL_LABEL[k.safety.level]} <span class="skp-safety-score">${k.safety.score}</span></span>
+                </div>
+                <div class="skp-risk-dests">
+                    <div class="cmd-field-label">Into ${placesText(dests.length)}</div>
+                    ${dests.map(d => html`<code key=${d.key} class="skp-mono">${destRoot(d)}/${k.installAs}/ <span class="skp-risk-rt">${RUNTIME_NAME[d.runtime]}</span></code>`)}
                 </div>
                 <ul class="skp-risk-list">
                     ${k.safety.hooks.map((h, n) => html`<li key=${`h${n}`} class="skp-risk-hook">
