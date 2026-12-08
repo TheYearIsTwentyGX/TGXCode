@@ -13,6 +13,9 @@
 //   GET  /api/projects/check?path=&allowNested=1
 //                                       the path rules, touching nothing. This
 //                                       machine only
+//   POST /api/projects/new              a person, not an agent: one new project
+//                                       folder, and git if asked. From a phone
+//                                       too, unless projects.fromPhone is off
 //
 // Not `GET /api/projects`, which is the Start dialog's list of directories
 // (bridge/routes/sessions.js) and is matched exactly, before this module.
@@ -49,6 +52,48 @@ let pushTail = null;
 function init(deps) {
     ({ pool, index, flags, prefs, projectAsks, modeRefusal, tooManyCreates } = deps);
     pushTail = deps.pushTail || null;
+}
+
+/** The user's `projects.fromPhone`; on unless it says `false`. */
+function fromPhone() {
+    try { return (prefs.forCwd().projects || {}).fromPhone !== false; } catch { return true; }
+}
+
+/**
+ * A new project a person asked for directly — the phone's Start a session ›
+ * New project. Nothing but a folder and, unless `git: false`, `git init -b main`:
+ * no GitHub, no seed files, no session (the client starts that next, through
+ * POST /api/sessions, with every rule that route applies). So there is no card:
+ * the person tapping Start is the approval.
+ *
+ * Open to a phone, which /api/fs/mkdir is not, because it is strictly less than
+ * what a phone can already do by starting a session in an existing folder — and
+ * the path rules are create_project's, which are stricter than mkdir's: new or
+ * empty, not inside another repository, realpath'd inside the roots. The desk
+ * can switch it off with `projects.fromPhone`.
+ */
+async function createNew(req, res, who) {
+    if (who.remote && !fromPhone()) {
+        return send(res, 403, {
+            error: 'creating projects from the phone is switched off — turn it on in Settings › New projects on the desktop',
+            remote: true,
+        });
+    }
+    const body = await readJson(req);
+    const dest = await projects.checkTarget(body.path);
+    if (dest.problem) return send(res, dest.status, { error: dest.problem, path: dest.path });
+    const p = {
+        path: dest.path, creates: dest.creates, existing: dest.existing, nested: null,
+        allowNested: false, git: body.git !== false, branch: 'main', github: null, files: [],
+    };
+    try {
+        const result = await projects.create(p);
+        const made = result.steps.some(s => s.step === 'create folder' && s.ok);
+        return send(res, made ? 200 : 409, made ? result : { ...result, error: projects.firstFailure(result) });
+    } catch (err) {
+        if (err instanceof Refusal) return send(res, err.status, { error: err.message });
+        throw err;
+    }
 }
 
 /** The user's `projects.autoApproveUnder`; empty when it cannot be read. */
@@ -194,6 +239,8 @@ async function handle(req, res, url, pathname, seg, who) {
     if (seg[1] !== 'projects' || seg.length < 3) return NEXT;
 
     if (pathname === '/api/projects/ask' && req.method === 'POST') return ask(req, res, who);
+
+    if (pathname === '/api/projects/new' && req.method === 'POST') return createNew(req, res, who);
 
     if (pathname === '/api/projects/asks' && req.method === 'GET') {
         return send(res, 200, { asks: projectAsks.list(), autoApproveUnder: autoApproveUnder() });

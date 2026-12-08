@@ -340,6 +340,11 @@ const DEFAULTS = {
         // User-only with the rest of `projects`, so a checked-in settings file
         // can never switch the card off. See bridge/projects.js.
         autoApproveUnder: [],
+        // Whether a phone may make a new project folder (POST /api/projects/new):
+        // a folder, and git if asked, nothing more. On by default; switched off
+        // here, at the desk, and nowhere else — `projects` is user-only and
+        // PUT /api/prefs is refused remotely, so a phone cannot turn it back on.
+        fromPhone: true,
     },
     quota: {
         // Refresh the quota percentages by starting a short-lived `claude`,
@@ -792,6 +797,7 @@ const SHAPE = {
         autoApproveUnder: (v) => Array.isArray(v) && v.length <= MAX_AUTO_APPROVE
             && v.every(d => typeof d === 'string' && d.startsWith('/') && d === path.resolve(d) && d !== '/')
             && new Set(v).size === v.length,
+        fromPhone: (v) => typeof v === 'boolean',
     },
     quota: {
         beacon: (v) => typeof v === 'boolean',

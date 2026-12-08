@@ -2467,6 +2467,10 @@ GitHub repository and not inside another repository, is made **without a card**
 (§*New projects*). User-only like the rest of `projects`: a project's own settings
 file cannot set it.
 
+And **`fromPhone`**, a boolean, default `true`: whether a phone may make a new
+project folder with `POST /api/projects/new` (§*New projects*). `false` refuses a
+remote caller with `403`; the desk is unaffected.
+
 `order` is one key like the maps are, so a `PUT` naming it replaces the whole
 list. The desktop sends the whole list after every drag, including projects
 that were not on screen at the time, which keep their places.
@@ -9448,6 +9452,29 @@ up withdraws the card (`project-resolved`, `cancelled`).
 
 The path rules alone, touching nothing: `{path, problem: string|null, status, creates,
 existing, nested}`. Local only.
+
+### `POST /api/projects/new` — a person's, from the phone
+
+`{path, git?}` → `{ok, path, steps, repo: null, sessionId: null}`. The phone's Start a
+session › New project: a person names the folder and taps Start, so there is **no
+card** and no agent — the tap is the approval. It makes the folder (and any missing
+ones above it) and, unless `git: false`, runs `git init -b main`. No GitHub, no seed
+files, and no session: the client starts that next with `POST /api/sessions`, under
+every rule that route applies.
+
+The path rules are `GET /api/projects/check`'s, with no `allowNested`: inside the
+allowed roots after realpath, new or an empty folder, not an allowed root itself, no
+`.`/`..` segment, and not inside another repository. A problem is `{error, path}` with
+check's status (`400`, `403` or `409`). `steps` is `create`'s list (`create folder`,
+`git init`); a `git init` failure is still `200`, because the folder exists and a retry
+could not make it again — read `ok` and `steps`. `409` with `error` when nothing could
+be made, including a second create of the same path already running.
+
+**Open to a phone**, unlike `POST /api/fs/mkdir`, unless **`projects.fromPhone`** is
+`false` (default `true`): then a remote caller gets `403` with `remote: true` and a
+sentence pointing at Settings › New projects. The desk is never gated by it. It is
+user-only with the rest of `projects`, and `PUT /api/prefs` is refused remotely, so a
+phone cannot switch it back on.
 
 ## Push to a phone
 
