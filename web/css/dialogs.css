@@ -694,6 +694,11 @@
 .mkdir-gh { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; cursor: pointer; }
 .mkdir-gh[hidden] { display: none; }
 .mkdir-gh input { accent-color: var(--blue); }
+.mkdir-gh.disabled { cursor: default; color: var(--text-4); }
+.mkdir-gh.disabled input { cursor: default; }
+/* The bridge's own refusal, on its own line under the row's controls. */
+.mkdir-err { flex-basis: 100%; font-size: var(--fs-sm); line-height: var(--lh-base); color: var(--red); overflow-wrap: anywhere; }
+.mkdir-err[hidden] { display: none; }
 
 
 /* Start-a-session's worktree row: a name and a base on one line under the box. */

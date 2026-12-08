@@ -912,6 +912,7 @@ Two rules worth knowing before you send a patch:
 | `web/new-session/issues.js` | "From an issue…": the issue list and what picking one fills in |
 | `web/new-session/ways.js` | "Run N ways" in Start a session: one runtime and model per attempt |
 | `web/new-session/picker.js` | The Recent and Browse tabs over one directory, and the New-folder row |
+| `web/new-session/mkdir-git.js` | The New-folder row's "Set up git" rules: its default, and which route makes the folder. No imports, so `test/mkdir-git.test.js` loads it |
 | `web/github/publish.js` | The Publish to GitHub dialog, opened from the project ⋮ menu and from Start-a-session |
 | `web/github/clone.js` | The Clone from GitHub dialog, opened from Start-a-session |
 | `web/worktrees.js` | The worktree janitor dialog, opened from the project ⋮ menu and a dashboard project heading. Removing one safe row takes one click; Remove all safe asks first, in the dialog. Each worktree's port block and last setup result, with Run / Rerun setup |

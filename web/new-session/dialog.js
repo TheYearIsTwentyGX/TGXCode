@@ -34,7 +34,7 @@ import {
     closeMenus, live, makeComposer, menuOpen, repositionFloatingMenus, updateSlashMenu,
 } from '../composer/slash.js';
 import {
-    browseNote, browseTo, cancelMkdir, setPickerTab, startMkdir, submitMkdir,
+    browseNote, browseTo, cancelMkdir, clearMkdirErr, setPickerTab, startMkdir, submitMkdir, touchGitBox,
 } from './picker.js';
 import {
     describeCronSoon, paintBudget, paintGateFields, paintNewAttach, paintNewSend, paintTriggerFields, setTrigger, setWhen,
@@ -987,6 +987,8 @@ export function wireNewDialog() {
     });
     dom.newMkdir.addEventListener('click', startMkdir);
     dom.newMkdirGo.addEventListener('click', submitMkdir);
+    dom.newMkdirGit.addEventListener('change', touchGitBox);
+    dom.newMkdirName.addEventListener('input', clearMkdirErr);
     dom.newMkdirName.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); submitMkdir(); return; }
         // The central ladder swallows Escape over a modal, so nothing further down
