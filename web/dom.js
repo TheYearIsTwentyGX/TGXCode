@@ -99,7 +99,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'new-test', 'new-test-row', 'new-code', 'new-code-row', 'new-go', 'new-save', 'new-title', 'new-name',
     'new-tab-recent', 'new-tab-browse', 'new-recent', 'new-recent-filter', 'new-browse', 'new-roots', 'new-crumbs',
     'new-tree', 'new-mkdir', 'new-mkdir-name', 'new-mkdir-go', 'new-browse-note',
-    'new-mkdir-gh', 'new-mkdir-gh-row', 'new-gh',
+    'new-mkdir-gh', 'new-mkdir-gh-row', 'new-mkdir-git', 'new-mkdir-git-row', 'new-mkdir-err', 'new-gh',
     'new-issue', 'new-issue-panel', 'new-issue-filter', 'new-issue-list', 'new-issue-note',
     'new-start-row', 'new-orch-row', 'new-orch', 'new-orch-note',
     'new-ways-row', 'new-ways', 'new-ways-list', 'try-scrim', 'try-title', 'try-body', 'try-foot',

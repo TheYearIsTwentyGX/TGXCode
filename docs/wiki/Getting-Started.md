@@ -19,7 +19,8 @@ The dialog can also:
 - **start from an open GitHub issue**: picking one writes the first message and asks for
   `Closes #N` on the pull request;
 - **pick the agent**, Claude or Codex ([Claude and Codex](Claude-and-Codex)).
-- **make a new folder** (Browse › **New folder**), and publish it to GitHub. An agent can
+- **make a new folder** (Browse › **New folder**), with git set up in it and, if you
+  like, published to GitHub. An agent can
   do the same when you ask it for a new project, after you approve a card
   ([Orchestrators and workers](Orchestrators-and-Workers#sessions-that-talk-to-each-other)).
 

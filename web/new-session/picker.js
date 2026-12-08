@@ -15,6 +15,7 @@ import { dom, el, toast } from '../dom.js';
 import { clip, shortPath, tildeTail } from '../format.js';
 import { state } from '../state.js';
 import { newCwd, publishFromNew, setNewCwd } from './dialog.js';
+import { gitBox, insideRepo, madeMessage, mkdirRequest } from './mkdir-git.js';
 
 // ── the directory picker ─────────────────────────────────────────────────
 //
@@ -245,13 +246,56 @@ function rowIndex(i) {
 
 // ── new folder ───────────────────────────────────────────────────────────
 
+let repoAsk = null;   // the in-flight "is this folder in a repository?", for submitMkdir to wait on
+
+/** Put the Set up git box in the state `gitBox` says for what is known now. */
+function paintGitBox() {
+    const box = gitBox({
+        inRepo: state.browse.repo.inRepo,
+        touched: state.browse.gitTouched,
+        ticked: dom.newMkdirGit.checked,
+    });
+    dom.newMkdirGit.checked = box.checked;
+    dom.newMkdirGit.disabled = box.disabled;
+    dom.newMkdirGitRow.title = box.title;
+    dom.newMkdirGitRow.classList.toggle('disabled', box.disabled);
+}
+
+/**
+ * Ask whether the folder being browsed is inside a repository, with the
+ * question the Publish link already asks. One `git` call, on opening the row
+ * rather than on every step through the tree.
+ */
+function askRepo(dir) {
+    state.browse.repo = { dir, inRepo: null };
+    paintGitBox();
+    const ask = (async () => {
+        let inRepo = false;
+        try { inRepo = insideRepo(await get(`/api/github/repo-state?cwd=${encodeURIComponent(dir)}`)); } catch { /* the route will say */ }
+        if (state.browse.repo.dir !== dir) return;
+        state.browse.repo = { dir, inRepo };
+        paintGitBox();
+    })();
+    repoAsk = ask;
+    return ask;
+}
+
+function showMkdirErr(text) {
+    dom.newMkdirErr.textContent = text || '';
+    dom.newMkdirErr.hidden = !text;
+}
+
 export function startMkdir() {
     state.browse.naming = true;
+    state.browse.gitTouched = false;
     dom.newMkdir.hidden = true;
     dom.newMkdirName.hidden = false;
     dom.newMkdirGo.hidden = false;
+    dom.newMkdirGitRow.hidden = false;
     dom.newMkdirGhRow.hidden = false;
     dom.newMkdirName.value = '';
+    showMkdirErr('');
+    askRepo(state.browse.dir);
     dom.newMkdirName.focus();
 }
 
@@ -260,8 +304,20 @@ export function cancelMkdir() {
     dom.newMkdir.hidden = false;
     dom.newMkdirName.hidden = true;
     dom.newMkdirGo.hidden = true;
+    dom.newMkdirGitRow.hidden = true;
     dom.newMkdirGhRow.hidden = true;
     dom.newMkdirName.value = '';
+    showMkdirErr('');
+}
+
+/** Wired to the Set up git box: a click is an answer, and the default stops moving it. */
+export function touchGitBox() {
+    state.browse.gitTouched = true;
+}
+
+/** Wired to the name box: whatever it said is no longer what was typed. */
+export function clearMkdirErr() {
+    showMkdirErr('');
 }
 
 export async function submitMkdir() {
@@ -273,13 +329,19 @@ export async function submitMkdir() {
     // Pre-empt the duplicate the pane can already see. The server still answers
     // for the one it cannot — something else may have created it meanwhile.
     if (state.browse.entries.some(e => e.name === name)) {
-        toast(`${name} is already here.`, 'warn');
+        showMkdirErr(`${name} is already here.`);
+        dom.newMkdirName.focus();
         return;
     }
 
     dom.newMkdirGo.disabled = true;
     try {
-        const r = await post('/api/fs/mkdir', { parent, name });
+        // Not before the box has its answer: the default is the point of it.
+        if (state.browse.repo.inRepo === null && repoAsk) await repoAsk;
+        const git = dom.newMkdirGit.checked && !dom.newMkdirGit.disabled;
+        const req = mkdirRequest({ parent, name, git });
+        if (req.problem) { showMkdirErr(req.problem); dom.newMkdirName.focus(); return; }
+        const r = await post(req.url, req.body);
         // Read before cancelMkdir hides it. The box stays ticked for the next
         // folder, because somebody making several projects in a row means it
         // for each of them.
@@ -287,15 +349,17 @@ export async function submitMkdir() {
         cancelMkdir();
         // Walking in is what selects it, so this is also the pick.
         await browseTo(r.path);
-        toast(r.created ? `Created ${name}.` : `${name} was already there.`, 'ok');
+        const done = madeMessage(r, name);
+        toast(done.text, done.kind);
         dom.newPrompt.focus();
         // Over this dialog rather than instead of it: cancelling it leaves the
         // folder made and picked, and the session can still be started.
         if (publish) publishFromNew(r.path);
     } catch (err) {
         // The name box stays open with the text in it — retyping a rejected name
-        // is the one thing that should not be part of fixing it.
-        toast(`Could not create the folder: ${err.message}`, 'error');
+        // is the one thing that should not be part of fixing it. The sentence is
+        // the bridge's own: not empty, inside a repository, outside the roots.
+        showMkdirErr(err.message);
         dom.newMkdirName.focus();
     } finally {
         dom.newMkdirGo.disabled = false;

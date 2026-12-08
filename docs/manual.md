@@ -2020,8 +2020,14 @@ delete.
 The card is a consent check, not a sandbox: an agent with Bash can still run `mkdir`
 and `gh repo create` itself, under the usual permission prompts. The tool's
 description and the agent brief tell agents to use it only when you asked for a new
-project. To make one yourself, Start a session › Browse › **New folder** (with *and
-publish to GitHub*) does the same by hand.
+project. To make one yourself, Start a session › Browse › **New folder** does the same
+by hand: name it, leave **Set up git** ticked to run `git init -b main` in it, and
+tick *and publish to GitHub* to put it on GitHub too. *Set up git* starts ticked
+when the folder you are browsing is not in a repository, which makes a new project
+(untick it for a plain folder). Inside a repository it is off and greyed (*inside a git
+repository already*), and Create makes a plain subfolder, as it always did. A
+refusal (the folder is not empty, it is outside your allowed roots) shows in red
+under the buttons, and the name stays in the box.
 
 ### Starting from a GitHub issue
 

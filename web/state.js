@@ -679,5 +679,7 @@ export const state = {
         known: new Map(),   // cwd -> project, from /api/projects, for the row tags
         focus: null,        // path holding the tree's single tab stop
         naming: false,      // the New folder name box is open
+        repo: { dir: null, inRepo: null },  // is `dir` inside a git repository? null while asked
+        gitTouched: false,  // the Set up git box was clicked since the row opened
     },
 };

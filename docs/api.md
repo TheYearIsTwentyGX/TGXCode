@@ -9453,7 +9453,7 @@ up withdraws the card (`project-resolved`, `cancelled`).
 The path rules alone, touching nothing: `{path, problem: string|null, status, creates,
 existing, nested}`. Local only.
 
-### `POST /api/projects/new` — a person's, from the phone
+### `POST /api/projects/new` — a person's, from the phone or the desk
 
 `{path, git?}` → `{ok, path, steps, repo: null, sessionId: null}`. The phone's Start a
 session › New project: a person names the folder and taps Start, so there is **no
@@ -9475,6 +9475,13 @@ be made, including a second create of the same path already running.
 sentence pointing at Settings › New projects. The desk is never gated by it. It is
 user-only with the rest of `projects`, and `PUT /api/prefs` is refused remotely, so a
 phone cannot switch it back on.
+
+The desktop's Start a session › Browse › **New folder** calls it too, with
+`git: true`, when its *Set up git* box is ticked; the box is ticked by default and
+locked off when `GET /api/github/repo-state?cwd=<browsed folder>` says `isGit` or
+`insideOther`, because this route would refuse a folder inside a repository. Unticked,
+it calls `POST /api/fs/mkdir` as before, which is the one that may make a subfolder
+inside a repository. Neither route changed.
 
 ## Push to a phone
 

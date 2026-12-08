@@ -1725,11 +1725,16 @@
             <button id="new-mkdir" class="btn small" type="button">New folder</button>
             <input id="new-mkdir-name" class="mkdir-name" type="text" spellcheck="false"
                    hidden placeholder="Folder name" aria-label="New folder name">
+            <label id="new-mkdir-git-row" class="mkdir-gh" hidden>
+              <input id="new-mkdir-git" type="checkbox" checked>
+              <span>Set up git</span>
+            </label>
             <label id="new-mkdir-gh-row" class="mkdir-gh" hidden>
               <input id="new-mkdir-gh" type="checkbox">
               <span>and publish to GitHub</span>
             </label>
             <button id="new-mkdir-go" class="btn small primary" type="button" hidden>Create</button>
+            <div id="new-mkdir-err" class="mkdir-err" role="alert" hidden></div>
           </div>
           <div id="new-browse-note" class="note"></div>
         </div>
