@@ -319,6 +319,40 @@ let watcher = null;
         assert.ok(!fs.existsSync(target));
         ok('an agent that stops waiting withdraws the card, and it can no longer be approved');
     }
+
+    // --- a person makes one from the phone (POST /api/projects/new) ---------
+    {
+        const made = path.join(home, 'Ideas', 'phone-idea');
+        const r = await call('POST', '/api/projects/new', { path: made }, PHONE());
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        assert.strictEqual(r.body.ok, true, JSON.stringify(r.body.steps));
+        assert.strictEqual(r.body.path, made);
+        assert.ok(fs.existsSync(path.join(made, '.git')), 'git by default');
+        assert.strictEqual(r.body.sessionId, null, 'no session: the client starts that');
+
+        const plain = path.join(home, 'Ideas', 'no-git');
+        const r2 = await call('POST', '/api/projects/new', { path: plain, git: false }, PHONE());
+        assert.strictEqual(r2.status, 200, JSON.stringify(r2.body));
+        assert.ok(fs.existsSync(plain) && !fs.existsSync(path.join(plain, '.git')), 'git: false is a bare folder');
+
+        assert.strictEqual((await call('POST', '/api/projects/new', { path: made }, PHONE())).status, 409, 'not empty');
+        assert.strictEqual((await call('POST', '/api/projects/new', { path: path.join(made, 'inner') }, PHONE())).status, 409,
+            'inside another repository');
+        assert.strictEqual((await call('POST', '/api/projects/new', { path: '/etc/nope' }, PHONE())).status, 403, 'outside the roots');
+        assert.strictEqual((await call('POST', '/api/projects/new', { path: `${home}/Ideas/../x` }, PHONE())).status, 400, 'a .. segment');
+
+        const off = await call('PUT', '/api/prefs', { scope: 'user', patch: { projects: { fromPhone: false } } });
+        assert.strictEqual(off.status, 200, JSON.stringify(off.body));
+        const refused = await call('POST', '/api/projects/new', { path: path.join(home, 'Ideas', 'later') }, PHONE());
+        assert.strictEqual(refused.status, 403);
+        assert.strictEqual(refused.body.remote, true);
+        assert.ok(!fs.existsSync(path.join(home, 'Ideas', 'later')));
+        const desk = await call('POST', '/api/projects/new', { path: path.join(home, 'Ideas', 'desk') });
+        assert.strictEqual(desk.status, 200, 'the desk is not gated by the phone switch');
+        assert.strictEqual((await call('PUT', '/api/prefs', { scope: 'user', patch: { projects: { fromPhone: true } } },
+            PHONE())).status, 403, 'and a phone cannot switch it back on');
+        ok('a phone makes a project folder with git, under the path rules, unless the desk switched it off');
+    }
 })().then(() => {
     console.log(`\n${pass} groups passed`);
 }, (err) => {

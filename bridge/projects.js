@@ -600,6 +600,6 @@ function createdNote(ask, result, ts) {
 
 module.exports = {
     MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_PROMPT, VISIBILITIES,
-    checkTarget, seedPathProblem, checkFiles, plan, create, autoApproved, createdNote,
+    checkTarget, seedPathProblem, checkFiles, plan, create, autoApproved, createdNote, firstFailure,
     ProjectAsks,
 };

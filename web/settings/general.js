@@ -237,6 +237,11 @@ export const SETTINGS = [
                     + 'as long as it makes no GitHub repository and is not inside another repository; '
                     + 'the asking session still gets a row saying what was made. GitHub always asks. '
                     + 'Saved when you leave the box.' },
+            { key: 'fromPhone', type: 'bool',
+                label: 'Let the phone app create new project folders',
+                note: 'Start a session › New project on the phone makes one folder inside the allowed '
+                    + 'roots, and runs git init if asked. No GitHub, no files. Only this machine can '
+                    + 'change this.' },
         ],
     },
     {
