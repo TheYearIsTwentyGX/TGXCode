@@ -4694,7 +4694,8 @@ wirePrRefs();
 // The Start-a-session dialog's first-message box, built in new-session/dialog.js.
 wireComposer(newC);
 wireAttachments(newC);
-// Enter in this box never starts the session, so every Enter is a newline.
+// Plain Enter in this box never starts the session, so every Enter is a newline.
+// Ctrl+Enter starts it (wireNewDialog), and the formatting keys leave Ctrl alone.
 wireFormatting(newC, { bar: dom.newFmtBar, toggle: dom.newBtnFormat, sends: () => false });
 
 wireWispr();

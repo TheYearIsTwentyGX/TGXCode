@@ -756,8 +756,8 @@ export async function startNew() {
     const runtime = newDialogRuntime();
     if (runtime) body.runtime = runtime;
     // Run N ways: one attempt per row, each with its own runtime and model, so
-    // the footer's single choices are not sent beside them. The worktree name is
-    // the stem each attempt's `<name>-<i>` is made from.
+    // the single Agent / Model / Effort choices are not sent beside them. The
+    // worktree name is the stem each attempt's `<name>-<i>` is made from.
     const tries = newDialogAttempts();
     if (tries) {
         body.attempts = tries;

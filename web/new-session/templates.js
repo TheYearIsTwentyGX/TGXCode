@@ -17,8 +17,9 @@
 import { del, get, patch, post } from '../api.js';
 import { dom, el, toast } from '../dom.js';
 import { state } from '../state.js';
+import { homeKnown } from '../format.js';
 import {
-    closeNew, newDialogStartOptions, openNew, setNewCwd, setNewStartOptions,
+    closeNew, newCwd, newDialogStartOptions, openNew, setNewCwd, setNewStartOptions,
 } from './dialog.js';
 
 // ── the list ─────────────────────────────────────────────────────────────
@@ -107,7 +108,10 @@ export function prepareTemplates({ plain, template }) {
     dom.newTplSaveRow.hidden = !template;
     dom.newTplSaveCancel.hidden = !!template;
     dom.newTplName.value = template ? template.name : '';
-    dom.newTplSaveGo.textContent = template ? 'Save changes' : 'Save template';
+    // Editing one saves from the footer, where Start would be: the row's own
+    // button is for saving a new one from plain Start.
+    dom.newTplSaveGo.hidden = !!template;
+    dom.newTplGo.hidden = !template;
     if (template) {
         // Edit mode is about the template alone, so the buttons that would start,
         // draft or schedule what is on screen go.
@@ -126,7 +130,7 @@ export function prepareTemplates({ plain, template }) {
  * The value is the directory itself, so what is saved is what the label says.
  */
 function paintScope(current = null) {
-    const here = projectOf(dom.newCwd.value);
+    const here = projectOf(newCwd());
     const dirs = [...new Set([current, here].filter(Boolean))];
     dom.newTplScope.replaceChildren(
         el('option', { value: '' }, 'Everywhere'),
@@ -153,7 +157,7 @@ function onPick() {
     // A directory already in the box was put there on purpose, so a template
     // without one of its own keeps it. One with its own directory, or a project,
     // wins: that is what it was saved for.
-    const dir = t.cwd || (t.project && projectOf(dom.newCwd.value) !== t.project ? t.project : null);
+    const dir = t.cwd || (t.project && projectOf(newCwd()) !== t.project ? t.project : null);
     if (dir) setNewCwd(dir);
     dom.newModel.value = t.model || '';
     dom.newEffort.value = t.effort || '';
@@ -188,7 +192,7 @@ async function fill() {
     for (const input of dom.newTplFill.querySelectorAll('input[data-name]')) {
         values[input.dataset.name] = input.value;
     }
-    const cwd = dom.newCwd.value.trim();
+    const cwd = newCwd();
     let r;
     try {
         r = await post(`/api/templates/${id}/resolve`, { ...(cwd ? { cwd } : {}), values });
@@ -235,11 +239,17 @@ function templateBody() {
         dom.newTplName.focus();
         return null;
     }
+    const cwd = newCwd();
+    // newDialogValues()'s rule: never a literal `~` before home is known.
+    if (cwd.startsWith('~') && !homeKnown()) {
+        toast('Still connecting — give the full path, or try again in a moment.', 'warn');
+        return null;
+    }
     const { worktree, orchestrator } = newDialogStartOptions();
     const body = {
         name,
         project: dom.newTplScope.value || null,
-        cwd: dom.newCwd.value.trim() || null,
+        cwd: cwd || null,
         prompt: dom.newPrompt.value.trim(),
         model: dom.newModel.value || null,
         effort: dom.newEffort.value || null,
@@ -256,6 +266,7 @@ async function saveTemplate() {
     if (!body) return;
     const editing = state.templates.editing;
     dom.newTplSaveGo.disabled = true;
+    dom.newTplGo.disabled = true;
     try {
         if (editing) {
             await patch(`/api/templates/${editing}`, body);
@@ -278,6 +289,7 @@ async function saveTemplate() {
         toast(`Could not save the template: ${err.message}`, 'error');
     } finally {
         dom.newTplSaveGo.disabled = false;
+        dom.newTplGo.disabled = false;
     }
 }
 
@@ -322,6 +334,8 @@ export function wireTemplates() {
     dom.newTplDel.addEventListener('click', deletePicked);
     dom.newTplSave.addEventListener('click', openSaveRow);
     dom.newTplSaveGo.addEventListener('click', saveTemplate);
+    // The footer's Save changes, while a template is edited.
+    dom.newTplGo.addEventListener('click', saveTemplate);
     dom.newTplSaveCancel.addEventListener('click', () => { dom.newTplSaveRow.hidden = true; });
     dom.newTplName.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); saveTemplate(); }

@@ -89,27 +89,6 @@
     padding: var(--sp-7) var(--sp-9) var(--sp-8);
 }
 .modal-foot .spacer { flex: 1; }
-/* Model and permission mode ride along with the actions. They wrap rather than
-   squeezing the buttons when the window is narrow. */
-.modal-foot .opts { flex-wrap: wrap; margin: 0; }
-
-/* Two rows: settings, then what to do with them. For a footer carrying more than
-   a pair of buttons — see the comment on #new-scrim's. The gap is wider than the
-   one between buttons because it is separating two kinds of thing rather than
-   spacing a row of one kind. */
-.modal-foot.stacked {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--sp-7);
-}
-/* Given the whole row, the settings no longer have to squeeze past the buttons.
-   Still allowed to wrap — the modal is `min(640px, 100%)` and goes narrow on a
-   phone-width window — but now it can only break between the pairs, because each
-   is an `.opt` of its own. The gap is the wide one for the same reason. */
-.modal-foot.stacked .opts { flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); padding-left: 0; }
-/* The composer's rule spaces label/select pairs apart; here each pair is an .opt
-   and the row's gap already does it. */
-.modal-foot.stacked .opts select + label { margin-left: 0; }
 .opt {
     display: flex;
     align-items: center;
@@ -119,22 +98,15 @@
 /* The select gives up width before the label does: `inherit` truncated is still
    readable, whereas a clipped "Permissions" stops naming anything. */
 .opt label { flex: none; }
+/* `display: flex` beats the browser's `[hidden]`; the Start dialog hides its
+   Agent pair while a template is edited. */
+.opt[hidden] { display: none; }
 .opt select { min-width: 0; }
-/* The composer's selects rest on --s2, which is this dialog's own ground, so
+/* The composer's selects rest on --s2, which is a dialog's own ground, so
    here they vanished into plain text. A control is one step above what it sits
    on. */
 .modal .opts select { background: var(--s3); }
 .modal .opts select:hover { background: var(--s4); }
-
-.foot-acts {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--sp-4);
-}
-/* The way out goes to the far edge, away from the things you might commit, so
-   the eye that lands on the primary at the right does not land on Cancel next. */
-.foot-acts > [data-close] { margin-right: auto; }
 
 .field { margin-bottom: var(--sp-7); }
 .field > label {
@@ -832,3 +804,243 @@
 #gc-input-note[data-kind="bad"], #gc-dest-note[data-kind="bad"] { color: var(--yellow); }
 #gc-input-note[data-kind="ok"], #gc-dest-note[data-kind="ok"] { color: var(--green); }
 .field label.check[hidden] { display: none; }
+
+/* ── Start a session (#new-scrim) ───────────────────────────────────────────
+   Two panes between the head and the footer. Where (.ns-where) is the
+   directory, a card on the recessed --s1 ground. What (.ns-right) is the form,
+   which scrolls (.ns-form, the .modal-body), over the message, which does not
+   (.ns-message): pinned at the foot, right above the buttons that send it.
+
+   The dialog is as tall as the right pane's content, up to a cap, so a short
+   form puts the message right under its last control rather than under a blank
+   band. It hangs from a fixed top instead of being centred, so whatever changes
+   its height (the worktree rows, Run N ways, schedule mode, the message
+   growing) moves only its bottom edge and the footer, never the head. The
+   message box grows (62 to 300px, dialog.js) by lengthening the dialog; at the
+   cap the form gives up its height and scrolls, and at 300px the box scrolls
+   inside itself. All of that is flex shrink, with no script. The message takes
+   the focus on open and is never inside a scroller, so the dialog opens at its
+   top at any size. A height transition was left out: nothing animates to
+   `auto`, and one driven from script would fight the box's growth on every
+   keystroke. */
+#new-scrim {
+    --ns-top: max(var(--sp-9), 6vh);
+    align-items: flex-start;
+    padding-top: var(--ns-top);
+}
+.modal.ns {
+    --ns-where: 300px;
+    width: min(1040px, 100%);
+    max-height: min(800px, calc(100vh - 2 * var(--ns-top)));
+}
+.ns-panes {
+    position: relative;
+    flex: 0 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: var(--ns-where) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+}
+
+/* Where. Sized to its content: two recent directories make a short card
+   rather than a tall empty slab, and a long list or a deep Browse tree grows
+   to the pane's height and scrolls inside it. One box deep: the list sits on
+   the card's own ground rather than in a well of its own.
+
+   Placed absolutely in its grid cell, so it takes no part in the dialog's
+   height: that is the right pane's alone, and switching Recent and Browse,
+   or browsing into a long directory, never moves the bottom edge. */
+.ns-where {
+    position: absolute;
+    /* Both lines: an absolute grid item with an `auto` end takes the
+       container's edge, not the cell's. */
+    grid-column: 1 / 2;
+    grid-row: 1 / 2;
+    inset: 0 0 auto 0;
+    max-height: calc(100% - 2 * var(--sp-2));
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: var(--sp-2) 0 var(--sp-2) var(--sp-7);
+    padding: var(--sp-7) var(--sp-6) var(--sp-5);
+    background: var(--s1);
+    /* One step under the modal's --r-xl. */
+    border-radius: var(--r-lg);
+}
+.ns-where .field { margin-bottom: var(--sp-5); }
+.ns-where .picker-tabs { flex: none; }
+.ns-list { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; margin: 0; }
+.ns-list[hidden] { display: none; }
+.ns-list > input.picker-filter { flex: none; }
+.ns-where .picker {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
+}
+.ns-where .picker-row { padding: var(--sp-4) var(--sp-5); }
+/* A recent row is a name over its path in a column this narrow. The path is
+   shortened from the middle by script (tildeTail), never cut at the end,
+   because the end is what tells two checkouts apart. */
+#new-picker .picker-row { flex-wrap: wrap; row-gap: 0; }
+#new-picker .picker-row > .path { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#new-picker .picker-row[data-tinted] > .path { padding-left: calc(8px + var(--sp-5)); }
+.ns-where .browse-foot { flex: none; flex-wrap: wrap; }
+/* The folder name gets the card's width; the GitHub box and Create follow. */
+.ns-where .mkdir-name { flex-basis: 100%; }
+.ns-where #new-browse-note:empty { display: none; }
+.ns-where-foot {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-7);
+    padding-top: var(--sp-5);
+    font-size: var(--fs-sm);
+}
+.ns-where-foot .link-btn { margin: 0; }
+
+/* What. */
+.ns-right { grid-column: 2; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.ns-form { flex: 0 1 auto; min-height: 0; padding: var(--sp-2) var(--sp-9) var(--sp-6) var(--sp-8); }
+/* Set off by the same hairline as the start options: a section edge under a
+   short form, and the line the form scrolls under once the dialog is at its
+   cap. */
+/* The box's 300px (dialog.js) assumes the room for it. On a short window it
+   would push the message past the footer, since the message never scrolls, so
+   the cap also follows the window; past it the box scrolls inside itself. */
+#new-scrim #new-prompt { max-height: min(300px, 40vh); }
+.ns-message {
+    flex: none;
+    margin: 0 var(--sp-9) 0 var(--sp-8);
+    padding-top: var(--sp-6);
+    box-shadow: inset 0 1px 0 var(--outline-soft);
+}
+
+/* Template and Name: short fields, so the label goes beside the box and the
+   pair costs one line each rather than two. What hangs under one (the
+   template's placeholder boxes) starts under the box, not under the label. */
+.ns-row {
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--sp-5);
+    margin-bottom: var(--sp-5);
+}
+.ns-row[hidden] { display: none; }
+.ns-row > label { margin: 0; }
+.ns-row > :not(label) { grid-column: 2; }
+
+.ns-label-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--sp-5);
+    margin-bottom: var(--sp-4);
+}
+.ns-label-line > label { font: 500 var(--fs-md)/var(--lh-none) var(--sans); color: var(--text-3); }
+.ns-label-line .link-btn { margin: 0; font-size: var(--fs-sm); }
+.ns-message .issue-panel { margin: 0 0 var(--sp-4); }
+.ns-message .issue-panel .picker { max-height: 160px; }
+/* The live composer's settings row, under the box; each pair is an `.opt`, so a
+   narrow pane wraps between them. */
+.ns-message .opts { flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); }
+.ns-message .opts select + label { margin-left: 0; }
+
+/* How to start it, set apart from the name by a hairline: these are about the
+   session's surroundings rather than what it is called or told. Two columns
+   that every option lines up on — the worktree and how many ways to run it,
+   which go together, then the two that change what kind of session it is. */
+.ns-start { padding-top: var(--sp-6); margin-top: var(--sp-6); box-shadow: inset 0 1px 0 var(--outline-soft); }
+.field.ns-start .check-line {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: var(--sp-4) var(--sp-8);
+}
+.ns-start .check-line > [hidden] { display: none; }
+.ns-start .ways-list { margin-left: 26px; }
+.ns-start #new-wt-note, .ns-start #new-orch-note { margin-left: 26px; }
+.ns-start #new-wt-setup-row { margin: var(--sp-4) 0 0 26px; }
+
+/* One row: the way out at the far left, the hint, then the buttons in
+   rising weight to the filled one. */
+.ns-foot { flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-4); padding-top: var(--sp-6); }
+.ns-foot > [data-close] { margin-right: auto; }
+.ns-key-hint { font-size: var(--fs-sm); color: var(--text-4); white-space: nowrap; margin-right: var(--sp-4); }
+.ns-key-hint:empty { display: none; }
+
+/* Controls. One size for each kind, everywhere in this dialog, so nothing
+   sits cramped beside something roomier: --ctl for a field's own box or
+   picker, --ctl-sm for one riding in a row. Selects keep the native chevron,
+   so the right padding is the room past it. Under the scrim's id so it
+   outranks each control's home rule (boards.css, templates.css, attempts.css)
+   inside this dialog only. */
+#new-scrim select {
+    height: var(--ctl-sm);
+    padding: 0 var(--sp-7) 0 var(--sp-5);
+    border-radius: var(--pill);
+    background: var(--s3);
+    font: 400 var(--fs-sm)/var(--lh-tight) var(--sans);
+    color: var(--text-2);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+#new-scrim select:hover { background: var(--s4); color: var(--text); }
+#new-scrim #new-tpl,
+#new-scrim #new-trig-kind,
+#new-scrim #new-gate-kind,
+#new-scrim #new-tpl-scope,
+#new-scrim #new-trig-draft {
+    height: var(--ctl);
+    padding: 0 var(--sp-8) 0 var(--sp-6);
+    font-size: var(--fs-md);
+    color: var(--text);
+}
+#new-scrim .field > select { display: block; }
+#new-scrim .btn.small { height: var(--ctl-sm); padding: 0 var(--sp-7); }
+#new-scrim .tpl-fill .btn.small { height: var(--ctl); }
+#new-scrim .field input[type="text"],
+#new-scrim .mkdir-name,
+#new-scrim .when-in {
+    height: var(--ctl);
+    padding: 0 var(--sp-6);
+}
+#new-scrim .ns-where .field > input { height: calc(var(--ctl) + var(--sp-2)); }
+#new-scrim .when-in { border-radius: var(--r-sm); }
+#new-scrim .when-in.num { width: 64px; }
+
+/* A narrow window — a desktop window dragged thin, not a phone: one column,
+   where above what. The directory card keeps a short list so the form and the
+   pinned message keep the height; nothing scrolls but the form, so it still
+   opens at its top. */
+@media (max-width: 860px) {
+    .ns-panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .ns-right { grid-column: 1; grid-row: 2; }
+    /* Back in flow, so the column has its height; the list is capped short
+       in both tabs, so switching them barely moves anything. */
+    .ns-where { position: static; max-height: none; margin: 0 var(--sp-7) var(--sp-3); padding: var(--sp-5) var(--sp-6) var(--sp-4); }
+    .ns-where .picker { flex: none; max-height: 96px; }
+    .ns-where .field { margin-bottom: var(--sp-4); }
+    .ns-key-hint { display: none; }
+    /* The directory card is above the message here, so the two share the
+       height: the box gets less, and on a short window the card stops at what
+       is left once the head, the footer and the message at its tallest
+       (the box plus ~100px of label and settings; 260px with the head and
+       footer) are counted, and scrolls inside itself past that. */
+    #new-scrim #new-prompt { max-height: min(300px, 24vh); }
+    .ns-where {
+        max-height: calc(min(800px, 100vh - 2 * var(--ns-top)) - 260px - min(300px, 24vh));
+        overflow-y: auto;
+    }
+    /* Only the list gives way, down to a row; past that the card scrolls,
+       rather than its parts sliding under one another. */
+    .ns-where > *, .ns-list > * { flex-shrink: 0; }
+    .ns-where .ns-list { flex-shrink: 1; min-height: auto; }
+    .ns-where .picker { flex: 0 1 auto; min-height: 44px; }
+    /* The form starts under the card here, not under the head, so the edge
+       that says it has scrolled goes on the form itself. */
+    .modal.ns[data-scrolled] > .modal-head { box-shadow: none; }
+    .modal.ns[data-scrolled] .ns-form { box-shadow: inset 0 1px 0 var(--outline-soft); }
+}

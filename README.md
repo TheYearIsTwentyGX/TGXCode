@@ -289,6 +289,13 @@ full size.
 <sub><b>Subagents.</b> <code>.claude/agents</code> as a form: description, tools, model and prompt.</sub>
 </td>
 </tr>
+<tr>
+<td valign="top">
+<a href="docs/screenshots/new-session.png"><img src="docs/screenshots/new-session.png" alt="The Start a session dialog: directories on the left, the first message and its settings on the right"></a><br>
+<sub><b>Starting one.</b> Where on the left; on the right the message, in the composer's own box, and how to start it: a worktree, several attempts, an orchestrator.</sub>
+</td>
+<td></td>
+</tr>
 </table>
 
 ## How it fits together
@@ -900,7 +907,7 @@ Two rules worth knowing before you send a patch:
 | `web/composer/later.js` | Send later: the popover, the held messages' chips (wake-ups' too), and delivering one now or cancelling it |
 | `web/composer/attachments.js` | Files pasted, dropped or picked into either composer, as chips, uploaded or held until the session exists |
 | `web/composer/wispr.js` | The Wispr Flow transform buttons, their Settings group, and `wisprAvailable` |
-| `web/new-session/` | The Start-a-session dialog. Same top-level rule as `composer/` |
+| `web/new-session/` | The Start-a-session dialog. Same top-level rule as `composer/`. Its message box is the composer's own `.input-row`, held to the same tools by `test/composer-parity.test.js` |
 | `web/new-session/dialog.js` | Opening and closing it, the working-directory box, the values Start and Save send, and its first-message box (`newC`) |
 | `web/new-session/issues.js` | "From an issue…": the issue list and what picking one fills in |
 | `web/new-session/ways.js` | "Run N ways" in Start a session: one runtime and model per attempt |

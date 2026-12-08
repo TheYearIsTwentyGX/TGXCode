@@ -126,12 +126,23 @@
 .try-out-name { color: var(--text); flex: none; }
 
 /* Start a session: "Run N ways", and one picker row per attempt. While it is on,
-   the footer's single Agent / Model / Effort pickers stand aside. */
+   the single Agent / Model / Effort pickers under the message stand aside. */
 .ways-pick { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--text-2); }
-.ways-list { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
+.ways-list { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-4); }
 .ways-row { display: flex; align-items: center; gap: var(--sp-4); }
 .ways-row .ways-num { width: 2.2em; font: 500 var(--fs-sm)/var(--lh-tight) var(--mono); color: var(--text-3); }
-.ways-row select { min-width: 0; }
+/* The settings row's controls (.opts select), so an attempt's agent and model
+   read as the same choice the single pickers make. */
+.ways-row select {
+    min-width: 0;
+    height: var(--ctl-sm);
+    padding: 0 var(--sp-5);
+    border-radius: var(--pill);
+    background: var(--s3);
+    font: 400 var(--fs-sm)/var(--lh-tight) var(--sans);
+    color: var(--text-2);
+}
+.ways-row select:hover { background: var(--s4); color: var(--text); }
 .modal.ways-on .opt:has(#new-runtime),
 .modal.ways-on .opt:has(#new-model),
 .modal.ways-on .opt:has(#new-effort) { display: none; }

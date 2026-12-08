@@ -20,7 +20,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'snip-edit-scrim',
     'set-g-snippets', 'snip-new', 'snip-group-new', 'snip-settings-body',
     'slash-menu', 'mention-menu', 'new-slash-menu', 'new-mention-menu',
-    'new-attach', 'new-attach-input', 'new-attach-btn', 'new-attach-row',
+    'new-attach', 'new-attach-input', 'new-attach-btn', 'new-key-hint', 'new-tpl-go',
     'queue', 'queue-list', 'queue-count', 'queue-clear',
     'later', 'btn-later', 'later-menu',
     'btn-wispr', 'wispr-menu', 'new-btn-wispr', 'new-wispr-menu',

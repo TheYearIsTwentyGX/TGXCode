@@ -5,6 +5,7 @@
 //
 //   npm run screenshots                  every shot, written to docs/screenshots/
 //   npm run screenshots -- --only hero,orchestrator
+//                                         (a shot marked `extra` is taken only when named here)
 //   npm run screenshots -- --out /tmp/shots      write elsewhere (nothing in the repo changes)
 //   npm run screenshots -- --keep        leave the demo bridge running and the temp
 //                                        directory in place, and print the URL
@@ -192,7 +193,7 @@ async function main() {
 
     const only = (option('only') || '').split(',').map(s => s.trim()).filter(Boolean);
     const outDir = path.resolve(option('out') || path.join(REPO, 'docs', 'screenshots'));
-    const wanted = shots.filter(s => !only.length || only.includes(s.name));
+    const wanted = shots.filter(s => (only.length ? only.includes(s.name) : !s.extra));
     if (!wanted.length) {
         console.error(`No shot named ${only.join(', ')}. Known: ${shots.map(s => s.name).join(', ')}`);
         process.exit(2);

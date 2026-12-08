@@ -5,7 +5,7 @@
 // Offered exactly where Create a worktree is, because every attempt needs one:
 // two agents editing one checkout would be comparing a mess. Choosing more than
 // one way ticks the worktree box and holds it ticked, takes Start as an
-// orchestrator away, and stands the footer's single Agent / Model / Effort
+// orchestrator away, and stands the single Agent / Model / Effort
 // pickers aside (attempts.css), since each attempt row has its own.
 //
 // Start only, like the worktree box: a draft and a schedule record one create

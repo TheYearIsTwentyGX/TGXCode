@@ -398,7 +398,7 @@
     transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
 .btn-format:hover { background: var(--s4); color: var(--text); }
-.btn-format[aria-pressed="true"], .btn-format-small[aria-pressed="true"] { background: var(--blue-cont); color: var(--on-blue-cont); }
+.btn-format[aria-pressed="true"] { background: var(--blue-cont); color: var(--on-blue-cont); }
 
 /* The row itself (web/composer/formatting.js), the find bar's shape: a rounded
    strip directly above the box it acts on. It wraps in a narrow column. */
@@ -857,22 +857,28 @@
 .composer-field { position: relative; }
 /* The strip sits above the box, so its gap belongs underneath it. */
 .composer-field .attach { margin-bottom: var(--sp-4); }
-/* The paperclip row under the box. Wraps rather than squeezing the note, which is
-   the half that can be truncated without losing the affordance. */
-.compose-foot {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--sp-5);
-    margin-top: var(--sp-4);
+/* The dialog's box (#new-scrim) is this file's .input-row, with these
+   overrides and no others — test/composer-parity.test.js keeps the two
+   composers' tools the same. One ground step up, because the modal is the --s2
+   the live box rests on; on focus the ground stays and the edge comes, since
+   the tool buttons' hover is the step above. `.field textarea` (dialogs.css,
+   later in the cascade) styles the dialog's other boxes, so what the live box
+   gets from `.input-row textarea` is said again here, one class stronger. */
+.modal .input-row { background: var(--s3); }
+.modal .input-row:focus-within { background: var(--s3); }
+.modal .input-row textarea {
+    min-height: 0;
+    max-height: 300px;
+    padding: var(--sp-4) 0;
+    background: transparent;
+    border-radius: 0;
+    resize: none;
+    line-height: 22px;
 }
-.compose-foot .note { margin-top: 0; flex: 1 1 12ch; }
-/* `display: flex` above beats the browser's own `[hidden] { display: none }`, so
-   without this the row that openNew() hides for a draft or a schedule stayed on
-   screen — offering an Attach files button in the two modes whose stores do not
-   carry attachments, where the files would have been dropped on save with
-   nothing said. The same `.x[hidden]` pattern the rest of this file uses. */
-.compose-foot[hidden] { display: none; }
+.modal .input-row textarea:focus { box-shadow: none; }
+/* `display: grid` beats the browser's `[hidden]`; the dialog hides its
+   paperclip for a draft or a schedule, whose stores carry no files. */
+.btn-attach[hidden] { display: none; }
 /* Same treatment the live composer gets, so a drop reads as a drop in both. */
 .composer-field.drop-target { outline: 2px dashed var(--blue); outline-offset: var(--sp-2); }
 
@@ -1073,10 +1079,6 @@
 .snip-wrap { position: relative; flex: none; }
 
 /* .btn-snippets is the input row's icon button — see .btn-attach. */
-
-/* The row the dialog's button sits in. Its own row rather than a place in the
-   attach row, which is hidden in draft and schedule mode. */
-.snip-foot { margin-top: var(--sp-4); }
 
 .snip-menu {
     /* Fixed for both composers, positioned from script — see positionSnips. The

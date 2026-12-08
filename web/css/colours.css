@@ -107,11 +107,15 @@
 #new-scrim[data-tinted] .when-opt:has(input:checked) {
     background: color-mix(in srgb, var(--proj-accent) 14%, var(--s2));
 }
-#new-scrim[data-tinted] .field textarea:focus,
 #new-scrim[data-tinted] .field input[type="text"]:focus,
 #new-scrim[data-tinted] .when-in:focus,
 #new-scrim[data-tinted] .mkdir-name:focus {
     box-shadow: inset 0 0 0 2px var(--proj-accent);
+}
+/* The message box keeps the composer's quiet edge rather than a ring — it has
+   the focus whenever the dialog is up — in the project's colour. */
+#new-scrim[data-tinted] .input-row:focus-within {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--proj-accent) 60%, var(--outline));
 }
 #new-scrim[data-tinted] .when-day:focus-within {
     box-shadow: inset 0 0 0 2px var(--proj-accent);
@@ -309,9 +313,9 @@
 /* The button beside each message box. The live composer's is the input row's
    icon button (composer.css, .btn-attach) — repeated here rather than listed
    there because this file loads later and owns Wispr; keep the two in step. The
-   dialog's is a small labelled-row button with only the mark
-   in it. Both wraps are hidden until the bridge says a chord can land, and an
-   author `display` would override the attribute. */
+   dialog's is the same button in the same box. Both wraps are hidden until
+   the bridge says a chord can land, and an author `display` would override
+   the attribute. */
 .wispr-wrap { position: relative; flex: none; }
 .wispr-wrap[hidden] { display: none; }
 .btn-wispr {
@@ -326,7 +330,6 @@
 }
 .btn-wispr:hover,
 .btn-wispr[aria-expanded="true"] { background: var(--s4); color: var(--text); }
-.btn-wispr-small { display: inline-grid; place-items: center; }
 
 /* A row's chord, in the slot send-later puts its time. */
 .wispr-menu kbd.at { font: 400 var(--fs-xs)/var(--lh-snug) var(--mono); }
