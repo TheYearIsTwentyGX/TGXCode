@@ -10,7 +10,8 @@
 
 import { html, useState } from '../vendor/preact.js';
 import { toast } from '../dom.js';
-import { announce, chime, notify, notifyPermission, wakeAudio } from '../notifications.js';
+import { announce, announceRequested, chime, notify, notifyPermission, setRequestedMode, wakeAudio,
+} from '../notifications.js';
 import { settingDesc, settingTip } from './general.js';
 import { saveSettings } from './index.js';
 import { state } from '../state.js';
@@ -44,6 +45,8 @@ const DESKTOP_NOTE = 'Turning this on asks the browser for permission.';
 const SOUND_NOTE = 'A short chime.';
 const WORKERS_NOTE = 'Sessions an orchestrator started stay quiet. Their notifications '
     + 'still show; only the chime is dropped.';
+const REQUESTED_NOTE = 'When you ask an agent to tell you about something, it sends one of these. '
+    + 'They ignore the two switches above and every category below: only this turns them off.';
 
 /** The group, as a vnode for renderSettings. */
 export function notifyCard() {
@@ -91,6 +94,25 @@ function NotifyGroup() {
         notify.muteWorkers = e.target.checked;
         localStorage.setItem('notifyMuteWorkers', notify.muteWorkers ? '1' : '0');
         again();
+    };
+    const onRequested = async (e) => {
+        setRequestedMode(e.target.value);
+        if (notify.requested !== 'off' && notifyPermission() === 'default') {
+            try { await Notification.requestPermission(); } catch { /* renders as denied */ }
+            // The answer changes what this window can show.
+            setRequestedMode(notify.requested);
+        }
+        if (notify.requested === 'sound') wakeAudio();
+        again();
+    };
+    const onTryRequested = () => {
+        wakeAudio();
+        announceRequested({ id: `try-${Date.now()}`, sessionId: null, title: 'Requested notification',
+            summary: 'This is what one you asked an agent for will look like.' });
+        if (notify.requested === 'off') toast('Requested notifications are off here.', 'warn');
+        else if (notify.requested === 'toast' && notifyPermission() !== 'granted') {
+            toast('The browser is not allowing notifications, so nothing would show.', 'warn');
+        }
     };
     // Worth having: Focus Assist and Do Not Disturb drop notifications without a
     // word, so "did that work" is otherwise unanswerable until a turn ends.
@@ -146,6 +168,22 @@ function NotifyGroup() {
                         disabled=${!notify.sound} onChange=${onMuteWorkers} />
                     <span class="settings-box"></span>
                 </label>
+            </div>
+        </div>
+
+        <div class="settings-row">
+            <div class="settings-row-text">
+                <div class="settings-row-label">Notifications you asked an agent for${settingTip(REQUESTED_NOTE)}</div>
+                ${settingDesc(REQUESTED_NOTE)}
+            </div>
+            <div class="settings-row-ctl">
+                <select id="opt-requested" class="settings-select" aria-label="Notifications you asked an agent for"
+                    value=${notify.requested} onChange=${onRequested}>
+                    <option value="sound">Show, with the attention sound</option>
+                    <option value="toast">Show, silently</option>
+                    <option value="off">Off</option>
+                </select>
+                <button id="notify-try-requested" class="btn" type="button" onClick=${onTryRequested}>Try it</button>
             </div>
         </div>
 

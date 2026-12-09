@@ -93,6 +93,9 @@ Its \`tgxcode\` MCP tools give you:
 - schedule_session: start a session later, once or on a cron.
 - wake_me_up: resume this same session later with a prompt you write now — to check on something slow instead of polling.
 {{/if}}
+{{#if notify}}
+- notify_user: notify the user loudly, only when they asked.
+{{/if}}
 {{#if phone}}
 - install_on_phone: put an APK you built on the user's phone, without adb.
 {{/if}}
@@ -176,6 +179,20 @@ A scheduled run is unattended: nobody can answer a question, and a permission pr
 wake_me_up resumes *this* session, in this conversation, later (\`in\` "45m" or \`at\` local time) with a prompt you write now. Use it to check on CI, a deploy or a long build instead of polling, then end your turn. It waits for a running turn to end. Up to 3; \`action\` "list"/"cancel" manage them. After a usage-limit stop TGXCode wakes you by itself once the window resets.
 
 The user can also hold a message for an existing session until a set time (Send later, in the composer). That one is theirs; there is no tool for it.`,
+    },
+    {
+        id: 'notify',
+        title: 'Notifying the user',
+        summary: 'telling the user something they asked to hear',
+        requires: [],
+        text: `## Notifying the user
+
+notify_user sends a loud notification to the user's phone and desktop. It ignores their other notification settings, so use it only when they asked to be told ("tell me when training finishes"), never for progress or ordinary completion, and use it rather than any other notification tool. One per request; repeats are refused and calls are rate-limited.
+
+- A job in the foreground of this turn: call it with \`when\` "turn_end" before starting (it fires however the turn ends, errors included), or "now" after it returns. Not both.
+- A background job (a training run, a deploy): leave a log or exit marker, check back with wake_me_up, end your turn, and call it "now" once the job is done. Do not poll in a loop for hours.
+
+Its result says where it went (phone endpoints, open windows). Tell the user that truthfully, including when it reached nothing.`,
     },
     {
         id: 'phone',

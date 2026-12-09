@@ -94,7 +94,7 @@ const TASK = {
         const list = await mcp.rpc('tools/list', {});
         assert.deepStrictEqual(list.result.tools.map(t => t.name), [
             'tgxcode_guide', 'suggest_session', 'list_sessions', 'message_session',
-            'find_tasks', 'start_task', 'set_task_status', 'schedule_session', 'wake_me_up',
+            'find_tasks', 'start_task', 'set_task_status', 'schedule_session', 'wake_me_up', 'notify_user',
             'install_on_phone', 'phone_install_status', 'request_secret', 'list_secrets', 'create_project',
         ]);
         for (const t of list.result.tools) {

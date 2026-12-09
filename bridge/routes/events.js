@@ -82,6 +82,10 @@ async function handle(req, res, url, pathname, seg, who) {
             if (sid !== sessionId) { stopWatch(sub); client.subs.delete(sid); }
         }
         if (sessionId) startWatch(clientId, sessionId, Number(offset) || 0);
+        // Whether this client will show a requested notification (a toast or the
+        // attention chime) — counted by bridge/requested.js so notify_user can
+        // say where it went. Left alone when a client does not say.
+        if (typeof body.requested === 'boolean') client.showsRequested = body.requested;
 
         // The session keeps streaming while a subagent is on screen — switching
         // back should not have to re-read the parent from the top.

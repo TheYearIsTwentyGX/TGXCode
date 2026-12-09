@@ -19,6 +19,8 @@
 //   schedule_session  — start a session later, once or on a cron.
 //   wake_me_up        — resume *this* session later, with a prompt of its own;
 //                       also lists and cancels. See bridge/wakes.js.
+//   notify_user       — a loud notification the user asked for, now or when
+//                       this turn ends. See bridge/requested.js.
 //
 // And two that reach past the machine:
 //
@@ -632,6 +634,57 @@ const WAKE_ME_UP = {
     },
 };
 
+const NOTIFY_USER = {
+    name: 'notify_user',
+    title: 'Notify the user',
+    description: [
+        'Send the user a loud notification on their phone and desktop. Use it ONLY when the',
+        'user explicitly asked to be notified, told, pinged or alerted about something ("tell',
+        'me when the training run finishes"). Never for progress, for ordinary completion of',
+        'the work you were given, or to ask a question (ask in the conversation, or with',
+        'report_to_orchestrator if you are a worker). It bypasses the user\'s other notification',
+        'settings, so an unrequested one is an interruption they did not want. Send one per',
+        'request: duplicates are refused and calls are rate-limited, so do not retry in a loop.',
+        '',
+        'Write `title` (up to 80 characters) and `message` (up to 200) for the user to read on a',
+        'lock screen: what happened and the one number or fact they wanted, e.g. title "Training',
+        'finished", message "run-42 done after 3h10m, val loss 0.231. Checkpoint in out/run-42.".',
+        '',
+        'Waiting for the thing to happen:',
+        '  - A job that runs in the foreground of THIS turn (a blocking command): either call',
+        '    with when "turn_end" before you start it, which fires when this turn ends however',
+        '    it ends (even on an error), or call with when "now" after it returns. Not both: a',
+        '    "now" call cancels a pending "turn_end" one.',
+        '  - A long or background job (a training run, nohup, run_in_background, a deploy): start',
+        '    it so that it leaves a log or exit marker, then call wake_me_up (e.g. in "30m") with',
+        '    a prompt saying what to check, and end your turn. When woken, check: if it is done,',
+        '    call notify_user with when "now"; if not, set another wake_me_up. Do not sleep or',
+        '    poll in a loop for hours, and do not use "turn_end" for a background job, because',
+        '    the turn ends long before the job does. schedule_session is the wrong tool here: it',
+        '    starts a new session without your context.',
+        '',
+        'The result says where it was delivered (phone endpoints, open windows). Tell the user',
+        'truthfully; if it says it reached nothing, say so.',
+    ].join('\n'),
+    inputSchema: {
+        type: 'object',
+        properties: {
+            title: { type: 'string', description: 'Up to 80 characters.' },
+            message: { type: 'string', description: 'Up to 200 characters.' },
+            when: {
+                type: 'string', enum: ['now', 'turn_end'],
+                description: 'now (default), or turn_end: when this session\'s current turn ends.',
+            },
+            session_id: {
+                type: 'string',
+                description: 'The session it is about, which a tap opens. Defaults to this session; '
+                    + 'an orchestrator may name one of its workers.',
+            },
+        },
+        required: ['title', 'message'],
+    },
+};
+
 const INSTALL_ON_PHONE = {
     name: 'install_on_phone',
     title: 'Install an APK on the user\'s phone',
@@ -1218,7 +1271,7 @@ const ORCHESTRATOR_TOOLS = [SPAWN_WORKER, LIST_WORKERS, NEXT_MESSAGE, SEND_TO_WO
     READ_WORKER, STOP_WORKER, CLOSE_WORKER, GET_USAGE, SET_AUTO_RESUME, SET_SUMMARY, MOVE_SESSION];
 
 const TOOLS = [GUIDE, SUGGEST, LIST, MESSAGE, FIND_TASKS, START_TASK, SET_TASK_STATUS, SCHEDULE,
-    WAKE_ME_UP, INSTALL_ON_PHONE, PHONE_INSTALL_STATUS, REQUEST_SECRET, LIST_SECRETS, CREATE_PROJECT,
+    WAKE_ME_UP, NOTIFY_USER, INSTALL_ON_PHONE, PHONE_INSTALL_STATUS, REQUEST_SECRET, LIST_SECRETS, CREATE_PROJECT,
     ...(ROLE === 'orchestrator' ? ORCHESTRATOR_TOOLS : []),
     ...(ROLE === 'worker' ? [REPORT] : []),
     ...(PREVIEW ? [OPEN_IN_PREVIEW] : [])];
@@ -1709,6 +1762,66 @@ async function callWakeMeUp(id, args) {
         'The user can see and cancel it above the composer. End your turn now; you will be '
             + 'resumed with your prompt then.',
     ].join('\n'));
+}
+
+/**
+ * Where a requested notification went, in words the agent can repeat to the
+ * user. `push` is endpoints it was sent to (not confirmed received), `windows`
+ * open TGXCode windows that show requested notifications.
+ */
+function deliveredText(d) {
+    const push = (d && d.push) || 0;
+    const windows = (d && d.windows) || 0;
+    const parts = [];
+    if (push) parts.push(`${push} phone push endpoint${push === 1 ? '' : 's'}`);
+    if (windows) parts.push(`${windows} open TGXCode window${windows === 1 ? '' : 's'}`);
+    return parts.join(' and ');
+}
+
+async function callNotifyUser(id, args) {
+    const sessionId = typeof args.session_id === 'string' && args.session_id.trim()
+        ? args.session_id.trim() : SESSION_ID;
+    if (!sessionId) return toolError(id, 'this session does not know its own id; pass session_id');
+    const when = args.when == null || args.when === 'now' ? 'now'
+        : args.when === 'turn_end' || args.when === 'turn-end' ? 'turn-end' : null;
+    if (!when) return toolError(id, 'when must be "now" or "turn_end"');
+    const r = await api('POST', '/api/notify/requested', {
+        sessionId, title: args.title, message: args.message, when,
+    });
+    if (r.error) return toolError(id, r.error);
+    if (!r.ok) {
+        const b = r.body || {};
+        if (r.status === 409) return toolError(id, `${msgOf(r)}. It was not sent again; do not retry.`);
+        if (r.status === 429) {
+            const mins = Math.ceil((Number(b.retryAfterMs) || 60_000) / 60_000);
+            return toolError(id, `${msgOf(r)}. Not sent. The next one is allowed in about ${mins} min; `
+                + 'send it then only if the user still needs it.');
+        }
+        return toolError(id, msgOf(r));
+    }
+    const b = r.body || {};
+    if (b.armed) {
+        const windows = (b.delivered && b.delivered.windows) || 0;
+        return say(id, [
+            `Armed: "${b.armed.title}" will be sent when this session's current turn ends, however it ends.`,
+            b.replaced ? 'It replaces the one that was armed before.' : null,
+            'Do not also call notify_user with when "now" at the end, unless you mean to send it early '
+                + '(that cancels this one).',
+            windows ? null : 'No TGXCode window currently shows requested notifications; it will still '
+                + 'go to any phone push endpoint and to History.',
+        ].filter(Boolean).join('\n'));
+    }
+    const where = deliveredText(b.delivered);
+    if (!where) {
+        return say(id, [
+            'Filed in TGXCode\'s History, but it reached nothing else: no phone push endpoint took it '
+                + '(none is registered, or requested pushes are off) and no open TGXCode window shows '
+                + 'requested notifications.',
+            'Tell the user plainly that the notification could not be delivered, in your reply.',
+        ].join(' '));
+    }
+    return say(id, `Sent to ${where}${b.disarmed ? ' (and the turn-end one that was armed is cancelled)' : ''}. `
+        + 'Also filed in History.');
 }
 
 // How long install_on_phone waits for the phone, and how often it looks. The
@@ -2262,6 +2375,7 @@ async function handle(msg) {
         if (name === 'set_task_status') return callSetTaskStatus(id, args);
         if (name === 'schedule_session') return callSchedule(id, args);
         if (name === 'wake_me_up') return callWakeMeUp(id, args);
+        if (name === 'notify_user') return callNotifyUser(id, args);
         if (name === 'install_on_phone') return callInstallOnPhone(id, args);
         if (name === 'phone_install_status') return callPhoneInstallStatus(id, args);
         if (name === 'request_secret') return callRequestSecret(id, args);

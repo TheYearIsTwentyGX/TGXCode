@@ -328,6 +328,9 @@ const AGENT_TOOLS = [
     // Speaks only to this session, later; see bridge/wakes.js. A card for it would
     // be asked exactly when a session is about to stop for the night.
     'mcp__tgxcode__wake_me_up',
+    // Speaks only to the user, rationed by the bridge (bridge/requested.js). A card
+    // in front of it would block the unattended turn it is most often armed in.
+    'mcp__tgxcode__notify_user',
     // A read. install_on_phone is not here: it makes bytes downloadable off this
     // machine, which is a call worth a card.
     'mcp__tgxcode__phone_install_status',

@@ -678,6 +678,16 @@ can do is buzz a phone, so it is rate-limited, **30 a minute for the whole bridg
 not per caller, because a flood is a flood whoever sends it. A setting of the user's
 (Settings › Push, *Other*) can still silence it.
 
+**`POST`, `GET` and `DELETE /api/notify/requested` are allowed remotely too**, for the
+same reasons: a requested notification (`notify_user`) is data, clipped to 80 and 200
+characters, about a session that must exist. The phone needs them to arm "tell me when
+this turn ends" and to cancel it. What one can do is buzz the phone louder than
+anything else, so the rationing is tighter than `/api/notify`'s: the same text for the
+same session is refused for 15 minutes, and there are at most 3 per session and 12 for
+the whole bridge in any 10 minutes. The user's own switches (Settings › Push,
+*An agent sends a notification you asked for*, and the per-browser one beside the
+desktop switch) silence it.
+
 **A ticket for a dev server, `POST /api/preview/proxy/ticket`, is allowed too**, the
 one exception under `/api/preview/`. The rest of that prefix drives the preview in a
 window on this desktop; a ticket drives nothing. It is good once, for a minute, for

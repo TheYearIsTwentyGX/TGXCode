@@ -63,6 +63,7 @@ import { pullAndRestart, closeRestart, startFixSession } from './restart.js';
 import {
     noteRunner, announceTurn, announceSendFailure, announceAsk,
     askBody, clearAsk, announceStall, clearStall, registerWorker, openFromHash,
+    announceRequested, showsRequested,
 } from './notifications.js';
 import {
     renderQuota, showQuota, loadQuota, applyQuotaSnapshot,
@@ -3096,11 +3097,12 @@ function connect() {
         // reset to false so the sync below is a change and actually sends.
         state.live.watching = false;
         state.taskboard.watching = false;
-        if (state.current || state.live.open || state.taskboard.open) {
-            state.live.watching = state.live.open;
-            state.taskboard.watching = state.taskboard.open;
-            subscribe();
-        }
+        // Always, now: it also says whether this window shows requested
+        // notifications, which the bridge counts for notify_user even when
+        // nothing is open. With nothing open it follows nothing.
+        state.live.watching = state.live.open;
+        state.taskboard.watching = state.taskboard.open;
+        subscribe();
         // Every `sessions-changed` while the stream was down was missed, and
         // nothing replays them, so the rail is however it was when the stream
         // dropped — a bridge restart used to leave rows sitting there with the
@@ -3696,6 +3698,9 @@ function connect() {
     es.addEventListener('notification', (e) => {
         const row = JSON.parse(e.data);
         if (typeof row.unread === 'number') state.notes.unread = row.unread;
+        // One you asked an agent for (notify_user): said whatever else is set,
+        // and even for the session in front of you. web/notifications.js.
+        if (row.type === 'requested') announceRequested(row);
         // A row filed against the conversation in front of you, in a window you
         // are looking at, is not news — you watched it happen. The same judgement
         // turnWorthSaying already makes about not raising a toast for it; without
@@ -3809,6 +3814,10 @@ function connect() {
     };
 }
 
+// The requested-notification mode changed in Settings: the bridge's count of
+// windows that show one is now wrong.
+window.addEventListener('tgx-requested-mode', () => { subscribe(); });
+
 export async function subscribe() {
     if (!state.clientId) return;
     try {
@@ -3826,6 +3835,9 @@ export async function subscribe() {
             // board is on screen.
             overview: state.live.open,
             taskboard: state.taskboard.open,
+            // Whether this window shows requested notifications, so notify_user
+            // can tell the agent where one went.
+            requested: showsRequested(),
         });
     } catch { /* the SSE reconnect will re-subscribe */ }
 }

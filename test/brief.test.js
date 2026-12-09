@@ -104,7 +104,8 @@ const yes = (names) => (n) => (names.includes(n) ? true : n.startsWith('no') ? f
 {
     const c = brief.compose({ brief: {}, features: feats() });
     const words = c.text.split(/\s+/).length;
-    assert.ok(words >= 120 && words <= 260, `the default stays short (${words} words)`);
+    // 280, up from 260 for notify_user and its section in the topic list.
+    assert.ok(words >= 120 && words <= 280, `the default stays short (${words} words)`);
     assert.deepStrictEqual(c.problems, [], 'the shipped texts have no template problems');
     assert.match(c.text, /^# TGXCode/);
     assert.match(c.text, /may be reading on a phone/);
@@ -133,7 +134,7 @@ const yes = (names) => (n) => (names.includes(n) ? true : n.startsWith('no') ? f
     const plain = brief.compose({ brief: {}, features: feats() });
     const cm = brief.compose({ brief: {}, features: feats({ codeMode: true }) });
     const words = cm.text.split(/\s+/).length;
-    assert.ok(words <= 260, `the Code Mode brief stays within the cap (${words} words)`);
+    assert.ok(words <= 280, `the Code Mode brief stays within the cap (${words} words)`);
     assert.deepStrictEqual(cm.problems, []);
     assert.doesNotMatch(cm.text, /\{\{/);
     for (const want of [/`\$` for the shell/, /`file\(\)`, `edit\(\)` and `write\(\)`/, /`tools\.X\(\{\.\.\.\}\)`/,

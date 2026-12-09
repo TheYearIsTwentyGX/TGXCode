@@ -17,6 +17,22 @@ without switching windows. The three sounds mean three things:
 - one low note: a turn failed;
 - a knock: something is waiting on you.
 
+## Notifications you asked for
+
+Tell an agent "let me know when the training run finishes" and it sends a **requested
+notification**. These are loud: a toast that stays up, an attention chime (three rising
+notes, twice), and the phone's highest priority. They ignore the categories, muted projects
+and worker routing, because you asked for this one.
+
+- **Their own switch:** *Settings → Notifications → Notifications you asked an agent for*
+  (with sound, silently, or off), separate from the desktop and sound switches. So you can
+  turn desktop notifications off and still get the ones you asked for.
+- **On the phone**, *Settings → Push → An agent sends a notification you asked for*. The
+  Android app gets the full text. An ntfy topic gets it only at *With a summary*.
+- **An agent can't spam you.** Repeats are refused, and there are at most three per session
+  in ten minutes.
+- **"When this turn ends"** works across a bridge restart, and fires even if the turn fails.
+
 **Settings → Notifications** turns desktop notifications and the chime on or off for this
 browser. **Settings → What notifies** changes the rules: every turn, never, or per category.
 You can also mute a whole project from its ⋮ in the rail.

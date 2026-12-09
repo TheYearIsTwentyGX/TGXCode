@@ -919,6 +919,11 @@ const HOME = os.homedir();
     // its own 400, so nothing is filed in the shared notification log.
     check('raise a notification (reaches its own validation)',
         (await call('POST', '/api/notify', { headers: PHONE, body: {} })).status, 400);
+    // And notify_user's, so the phone can arm "tell me when this turn ends".
+    check('raise a requested notification (reaches its own validation)',
+        (await call('POST', '/api/notify/requested', { headers: PHONE, body: {} })).status, 400);
+    check('disarm a turn-end notification (reaches its own validation)',
+        (await call('DELETE', '/api/notify/requested', { headers: PHONE })).status, 400);
     check('set a session\'s budget (404 = no such session, not refused)',
         (await call('PUT', '/api/sessions/abc/budget', { headers: PHONE, body: { budget: null } })).status, 404);
     check('start an ordinary session (reaches its own validation)',
