@@ -447,10 +447,11 @@ mode, the schedule's trigger, budget and gate come after those. At the bottom,
 just above the buttons, is the first message. It is written in the same box as
 the composer's, with the same `/` and `@` menus, snippets, formatting (*Aa*) and
 paperclip, and Agent, Model, Effort and Permissions sit under it as they do under
-the composer. The dialog is only as tall as what it holds, and hangs from a fixed
-top, so its head never moves. As you write, the box grows and the dialog
-lengthens downward. Once the dialog is at its full height, the form above the
-message gives up room and scrolls, and past 300px the box scrolls inside itself.
+the composer. The dialog is centred and has a fixed size that follows the window
+(up to 1280×860), so nothing in it moves as you type or switch modes. The message
+box takes whatever height the form leaves, so a short form gives a tall box. A
+long form, such as schedule mode, presses the box down to about three lines and
+then scrolls, and text longer than the box scrolls inside it.
 
 **Enter is a newline in the first message, and `Ctrl+Enter` starts the session**,
 from anywhere in the dialog. In schedule mode, or while editing a template, it

@@ -16,8 +16,7 @@
 // One exception: `newC` is built at load, by calling makeComposer from slash.js.
 // That is safe because makeComposer is a function declaration, which exists
 // before any module evaluates, and its body touches only its arguments and two
-// other function declarations. growPrompt is defined here, above it, for the
-// same reason: a `const` read at load has to be this file's own.
+// other function declarations.
 
 import { get } from '../api.js';
 import { dom, closeModal, closeOnClickOutside, el, openModal, toast } from '../dom.js';
@@ -28,7 +27,6 @@ import { homely } from '../term-pane.js';
 import { projectColor } from '../app.js';
 import { closeSnips } from '../snippets/popover.js';
 import { clearAttach } from '../composer/attachments.js';
-import { grow } from '../composer/send.js';
 import { fillSelectFor } from '../models.js';
 import {
     closeMenus, live, makeComposer, menuOpen, repositionFloatingMenus, updateSlashMenu,
@@ -191,7 +189,7 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
 
     openModal(dom.newScrim);
     dom.newPrompt.value = src ? src.prompt : prompt;
-    growPrompt();
+    dom.newPrompt.scrollTop = 0;
     // Written on every open in both directions, the rule this docstring states:
     // a name left behind from the last draft you looked at would be attached to
     // the next thing you saved.
@@ -828,10 +826,9 @@ export function newDialogName() {
 
 // ── the first-message box ─────────────────────────────────────────────────
 
-// The dialog's own limits: two lines to start, and a ceiling past which the box
-// scrolls inside itself, as the composer does. Growing, it lengthens the dialog
-// downward to the dialog's cap, then takes the form's height (dialogs.css).
-const growPrompt = () => grow(dom.newPrompt, 62, 300);
+// Not sized from script, unlike the live composer's: the dialog has a fixed
+// size and the box fills what the form leaves of it (dialogs.css), so it never
+// grows with its text and scrolls inside itself instead.
 
 /**
  * The first-message box, as a composer.
@@ -876,10 +873,6 @@ export const newC = makeComposer({
     dropZone: dom.newScrim.querySelector('.composer-field'),
     uploadMode: 'deferred',
     afterRender: () => paintNewAttach(),
-    // Sizing the box is what this listener used to be for on its own. It stays
-    // first: a popover placed against the box has to be placed against the height
-    // it has now, not the height it had a keystroke ago.
-    onInput: growPrompt,
     perm: dom.newPerm,
     model: dom.newModel,
 });
