@@ -429,6 +429,17 @@ const shots = [
             return shootDialog(page, ctx);
         },
     },
+    // The same on a big screen, where the dialog stops growing at its cap.
+    {
+        name: 'new-session-large',
+        extra: true,
+        viewport: { width: 2560, height: 1440 },
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openNewSession(page);
+            return shootDialog(page, ctx);
+        },
+    },
     {
         name: 'new-session-narrow',
         extra: true,

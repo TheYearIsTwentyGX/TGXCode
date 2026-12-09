@@ -2108,9 +2108,9 @@
                  aria-label="Files attached to this message"></div>
             <div id="new-fmt-bar" class="fmt-bar" role="toolbar" aria-label="Formatting" hidden></div>
             <div class="input-row">
-              <!-- rows="2": the box is sized by its contents from the first
-                   keystroke (grow()), so a one-line prompt does not sit in a tall
-                   empty well. Enter is a newline here; Ctrl+Enter starts. -->
+              <!-- Sized by the dialog, not by its text: it fills what the form
+                   leaves (dialogs.css) and scrolls inside itself. Enter is a
+                   newline here; Ctrl+Enter starts. -->
               <textarea id="new-prompt" rows="2"
                         placeholder="What should this session do?"
                         role="combobox" aria-expanded="false" aria-autocomplete="list"
