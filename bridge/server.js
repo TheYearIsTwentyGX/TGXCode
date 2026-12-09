@@ -53,6 +53,7 @@ const { Push } = require('./push');
 const { Usage } = require('./usage');
 const { PaceRing } = require('./quota-pace');
 const { createRules } = require('./notify-rules');
+const { createRequested } = require('./requested');
 const attention = require('./attention');
 const { Beacon } = require('./beacon');
 const { KeepAwake } = require('./keepawake');
@@ -966,6 +967,16 @@ const ROUTES = [
 const searchWarmer = new Warmer(index.searchIndex,
     () => index.searchCandidates({ includeTest: true }));
 
+// Notifications an agent was asked to send (notify_user) — bridge/requested.js.
+// `windows` is how many open windows said they will show one (`requested` on
+// POST /api/subscribe), so the tool can tell the agent where it went.
+const requested = createRequested({
+    notifications,
+    filed,
+    windows: () => [...clients.values()].filter(c => c.showsRequested).length,
+    exists: (id) => !!index.summary(id),
+});
+
 const ROUTE_DEPS = {
     index, spend, searchWarmer, pool, registry, flags, prefs, claudeConfig, claudeDocs, codexConfig,
     hookScripts, hookSources,
@@ -976,6 +987,7 @@ const ROUTE_DEPS = {
     pushTail: (id, rows) => events.pushTail(id, rows),
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
     phoneInstalls, briefFor, sudoAsks, secretAsks, projectAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
+    requested,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
 previewProxy.init({ prefs, runs, index });
@@ -1670,6 +1682,8 @@ pool.on('turn-complete', (r) => {
     broadcast('turn-complete', { ...r, notify: v.level, routed: v.routed });
     standing.noteTurn(r);
     filed(notifications.turn(r, v));
+    // A notify_user armed for this turn's end (bridge/requested.js).
+    requested.onTurnComplete(r);
     attentionChanged();
     noteScheduledOutcome(r);
     prReviews.noteTurn(r);
@@ -1820,23 +1834,27 @@ function budgetTripped(sessionId, entry, { first }) {
  * looking at.
  */
 function filed(row) {
-    if (!row) return;
+    if (!row) return 0;
     // Whatever was filed loud may be pushed; push.fromRow decides. An ask's
     // deadline rides along so the phone can say when it will be denied.
     const r = row.requestId && row.sessionId ? pool.get(row.sessionId) : null;
     const pending = r && r.pendingPermission;
     const mine = pending && pending.id === row.requestId;
-    push.fromRow(row, {
+    // How many push endpoints it went to, for a caller that reports it
+    // (bridge/requested.js); everyone else ignores the number.
+    const pushed = push.fromRow(row, {
         holdUntil: mine ? pending.holdUntil || null : null,
         // An MCP server's form is the person's to fill in even on a worker, so
         // it is pushed although an orchestrator takes the worker's other asks.
         personal: !!(mine && pending.kind === 'elicitation'),
+        count: true,
     });
     broadcast('notification', {
         ...row,
         read: reads.isRead(row),
         unread: notifications.countUnread(r => reads.isRead(r), { includeTest: cfg.IS_DEV }),
     });
+    return pushed;
 }
 pool.on('forked', ({ from, to }) => {
     // A copy of a test session is one too. Otherwise branching a probe — which is

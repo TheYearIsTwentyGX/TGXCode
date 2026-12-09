@@ -40,11 +40,18 @@ const NOTIFY = {
     perSessionMs: 10_000,
 };
 
+export const REQUESTED_MODES = ['sound', 'toast', 'off'];
+
 export const notify = {
     desktop: localStorage.getItem('notifyDesktop') !== '0',
     sound: localStorage.getItem('notifySound') !== '0',
     // Off unless asked for: an orchestrator's workers chime like any session.
     muteWorkers: localStorage.getItem('notifyMuteWorkers') === '1',
+    // Notifications an agent was asked to send (notify_user): 'sound' (a toast
+    // and the attention chime), 'toast', or 'off'. Independent of the two
+    // switches above, so "desktop off except what I asked for" can be said.
+    requested: REQUESTED_MODES.includes(localStorage.getItem('notifyRequested'))
+        ? localStorage.getItem('notifyRequested') : 'sound',
     sw: null,           // the worker registration, once it is ready — see sw.js
     fired: new Map(),   // sessionId -> when something last fired for it
     busy: new Map(),    // sessionId -> when its running turn started
@@ -320,6 +327,62 @@ export function clearStall(sessionId) {
         .catch(() => {});
 }
 
+// ── requested notifications ──────────────────────────────────────────────
+//
+// What an agent sends with notify_user, because you asked it to: "tell me when
+// the training run finishes". bridge/requested.js has the rules. Here it differs
+// from everything above in what it ignores: the desktop and sound switches (it
+// has its own, `notify.requested`), the worker mute, and whether you are looking
+// at that session. You asked for it, so it says it. The toast stays up until
+// dismissed, and the chime is the attention one.
+
+/**
+ * Whether this window will say something for a requested notification. Sent to
+ * the bridge on every subscribe, so notify_user can tell the agent where it went.
+ */
+export function showsRequested() {
+    if (notify.requested === 'off') return false;
+    return notify.requested === 'sound' || notifyPermission() === 'granted';
+}
+
+/** Change the per-browser mode, and tell the bridge (app.js re-subscribes). */
+export function setRequestedMode(mode) {
+    if (!REQUESTED_MODES.includes(mode)) return;
+    notify.requested = mode;
+    localStorage.setItem('notifyRequested', mode);
+    window.dispatchEvent(new Event('tgx-requested-mode'));
+}
+
+/** A `notification` row of type `requested`, from the bridge. */
+export function announceRequested(row) {
+    if (!row || notify.requested === 'off') return;
+    if (notify.requested === 'sound') chime('attention', row.sessionId, { force: true });
+    if (notifyPermission() !== 'granted') return;
+    const where = row.sessionId ? sessionTitle(row.sessionId) : null;
+    const body = [clip(row.summary || '', 200), where && clip(where, 60)].filter(Boolean).join('\n');
+    const title = clip(row.title || 'Requested notification', 80);
+    const opts = {
+        body,
+        // Its own tag per row: two windows of one browser show it once, and a
+        // second one does not replace the first you have not read yet.
+        tag: `requested:${row.id}`,
+        silent: true,
+        requireInteraction: true,
+    };
+    if (notify.sw) {
+        notify.sw.showNotification(title, { ...opts, data: { sessionId: row.sessionId } }).catch(() => {});
+        return;
+    }
+    let n;
+    try { n = new Notification(title, opts); } catch { return; }
+    n.onclick = () => {
+        if (window.claudeShell) window.claudeShell.revealWindow();
+        else window.focus();
+        if (row.sessionId) openSession(row.sessionId);
+        n.close();
+    };
+}
+
 /**
  * Said out loud, and clickable back to where it came from.
  *
@@ -410,11 +473,19 @@ const CHIME = {
     done: [[587.33, 0, 0.16, 0.11], [880, 0.11, 0.34, 0.1]],   // D5 → A5
     fail: [[311.13, 0, 0.44, 0.09]],                            // E♭4, alone
     ask: [[698.46, 0, 0.11, 0.1], [698.46, 0.17, 0.22, 0.1]],   // F5, twice
+    // A requested notification: C5 E5 G5 rising, twice, and louder than the
+    // rest. The one sound here meant to reach you across a room.
+    attention: [[523.25, 0, 0.14, 0.18], [659.25, 0.13, 0.14, 0.18], [783.99, 0.26, 0.3, 0.18],
+        [523.25, 0.7, 0.14, 0.18], [659.25, 0.83, 0.14, 0.18], [783.99, 0.96, 0.4, 0.18]],
 };
 
-export function chime(tone, sessionId) {
-    if (!notify.sound) return;
-    if (notify.muteWorkers && isWorker(sessionId)) return;
+/**
+ * `force` is for a requested notification, which has its own switch and so
+ * ignores the sound switch and the worker mute.
+ */
+export function chime(tone, sessionId, { force = false } = {}) {
+    if (!force && !notify.sound) return;
+    if (!force && notify.muteWorkers && isWorker(sessionId)) return;
     const notes = CHIME[tone];
     if (!notes) return;
     const ctx = audioContext();

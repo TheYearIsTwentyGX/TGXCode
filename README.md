@@ -96,7 +96,9 @@ on you, what is working, what has been suggested, and what has gone quiet. The
 title bar counts what is waiting on a human, and `Alt+N` walks to the next one —
 an ask first, then a turn you have not read. **Live** shows every running session,
 with its asks answerable in place. Notifications are set per kind: never, in the
-background, or always.
+background, or always. Ask an agent to tell you when something finishes and it
+sends a **requested notification** (`notify_user`), loud on the desktop and the
+phone even with everything else switched off.
 
 **Finished work tidies itself.** A session whose pull requests all merge or close
 is *settled*: archived, with a note saying why, until a new message brings it
@@ -707,6 +709,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/wispr.js` | Presses a Wispr Flow transform's chord on the Windows desktop through PowerShell's SendInput, and the chord grammar `wispr.transforms` is written in |
 | `bridge/platform.js` | Whether there is a Windows on the other side of this bridge, and the env var that lets a test pretend otherwise |
 | `bridge/notifications.js` | The notification log, what is worth raising, and what you have already read, unread turns and Mark unread included |
+| `bridge/requested.js` | Requested notifications (`notify_user`): the rate limit and dedupe, and the one armed for a turn's end, kept on disk |
 | `bridge/notify-rules.js` | The notification categories (`notifications` in settings): one level per event — never, background or always — for the toast, the log's `loud` and push alike |
 | `bridge/attention.js` | Who is waiting on you: pending asks, then unread turns, each oldest first (`GET /api/attention`) |
 | `bridge/quota-pace.js` | Pace and time to limit for each usage window, from the official percentages smoothed over a small in-memory ring (an estimate) |

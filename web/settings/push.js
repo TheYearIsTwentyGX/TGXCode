@@ -36,6 +36,9 @@ const ROWS = [
             + 'line of its command. Transcript text is never sent. An ntfy topic can be read by anyone '
             + 'who knows its name.' },
     { type: 'heading', label: 'Push when' },
+    { key: 'requested', type: 'bool', label: 'An agent sends a notification you asked for',
+        note: 'Always loud, whatever the switches below say. The phone app’s encrypted endpoint gets its '
+            + 'whole text; an ntfy topic gets it at the level above, so set With a summary to read it there.' },
     { key: 'asks', type: 'bool', label: 'Something is waiting for you',
         note: 'A permission, a plan or a question.' },
     { key: 'failed', type: 'bool', label: 'A turn fails or looks stuck' },

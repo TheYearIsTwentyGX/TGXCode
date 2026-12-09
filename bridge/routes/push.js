@@ -31,7 +31,8 @@ function payload(who) {
     return {
         endpoints: push.list({ remote: !!who.remote }),
         settings: { content: s.content, holdMinutes: s.holdMinutes, holdWhen: s.holdWhen,
-            kinds: { asks: s.asks, failed: s.failed, finished: s.finished, decisions: s.decisions, other: s.other } },
+            kinds: { asks: s.asks, failed: s.failed, finished: s.finished, decisions: s.decisions, other: s.other,
+                requested: s.requested } },
         // Whether this bridge pushes at all: false on a dev bridge without
         // TGXCODE_PUSH_ON_DEV. Session-independent, so it is the everyday answer.
         active: push.isDev ? push.onDev : true,

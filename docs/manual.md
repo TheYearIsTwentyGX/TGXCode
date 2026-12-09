@@ -2634,6 +2634,38 @@ In a browser, the first tick of *Show a desktop notification* is what asks
 permission — the click is the gesture browsers require, and a prompt nobody
 invited is the one people press Block on. The packaged app grants it already.
 
+#### Requested notifications
+
+Ask an agent to tell you about something — "let me know when the training run
+finishes" — and it sends a **requested notification** with the `notify_user` tool.
+These are the loud ones, and nothing above applies to them:
+
+- **They ignore the categories, a muted project and worker routing.** You asked
+  for this one, in that session, so none of the settings for ambient noise get a
+  say. They are filed in History like any other row.
+- **They have their own switch, per browser**: *Notifications you asked an agent
+  for*, under *Settings* → Notifications, set to *Show, with the attention sound*
+  (the default), *Show, silently* or *Off*. It is independent of *Show a desktop
+  notification* and *Play a sound*, so "desktop notifications off, except the ones
+  I asked for" is those two unticked and this one left alone. The toast stays up
+  until you dismiss it and shows even for the session in front of you. The
+  attention sound is three rising notes, twice, and louder than the others.
+- **On the phone** they go out at ntfy's highest priority with a 🔔, gated only by
+  *Settings* → Push › *An agent sends a notification you asked for*. The Android
+  app's encrypted endpoint always gets the title and message; an ntfy topic gets
+  them at the content level you chose there (see *Push to a phone*).
+- **An agent cannot spam you with them.** The same title and message twice in 15
+  minutes is refused, and there are at most three per session, twelve in all, in
+  any ten minutes. The tool's own text tells the agent to use it only when you
+  asked.
+
+For a job that runs in the turn itself, the agent can arm one for **when the turn
+ends**, which fires however the turn ends, error included; it survives a bridge
+restart. For a job in the background, the agent checks back with `wake_me_up` and
+sends it once the job is done. The tool tells the agent where it went (how many
+phone endpoints, how many open windows), and if it reached nothing the agent is
+told to say so.
+
 ### Push to a phone
 
 *Settings* → **Push** sends one HTTP POST to your phone when something wants you,
@@ -2654,8 +2686,9 @@ worse than none.
 **What gets pushed** is what the Notifications rules already count as worth
 interrupting you for: an ask, a failed or stuck turn, a turn that ran past 30
 seconds, a decision an orchestrator's brief puts to you, and a pull request PR
-autopilot wakes a session for (checks failed, a review, a conflict) or gives up on.
-Each can be switched off. A worker's asks are not pushed: its orchestrator answers them. Test sessions
+autopilot wakes a session for (checks failed, a review, a conflict) or gives up on —
+plus a requested notification, whatever the other switches say. Each can be
+switched off. A worker's asks are not pushed: its orchestrator answers them. Test sessions
 are not pushed either.
 
 **What a push says** defaults to **Minimal**: "Approval waiting" and which session,
@@ -2663,7 +2696,9 @@ by id. Nothing else leaves the machine. **With titles** adds the session's title
 and project, and **With a summary** adds one line, such as the tool and the first
 line of its command. Transcript text is never sent. Keep in mind that anyone who
 knows an ntfy.sh topic's name can read it. A UnifiedPush push to the Android app is
-encrypted to the phone's own keys.
+encrypted to the phone's own keys, which is why a requested notification always
+carries its text there and only at *With a summary* on ntfy: who wrote the text
+does not change who can read the topic.
 
 **There are no Allow or Deny buttons in a push.** A button would have to carry a
 credential through the push service, which keeps it and hands it to every

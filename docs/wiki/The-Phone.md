@@ -61,6 +61,9 @@ Gotchas:
   own server. UnifiedPush messages to the Android app are encrypted to the phone.
 - **There are no Allow or Deny buttons in a push**, because a button would have to carry a
   credential through the push service. Tap the push and answer in the app.
+- **A notification you asked an agent for is the loud one.** It arrives at the highest
+  priority, even with the other kinds switched off, and the Android app shows it in its own
+  *Requested notifications* channel, which you can tune in Android's settings.
 
 ## Reaching the bridge from outside
 

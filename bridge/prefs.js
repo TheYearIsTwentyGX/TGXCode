@@ -647,6 +647,9 @@ const DEFAULTS = {
         finished: true,
         decisions: true,
         other: true,
+        // A notification an agent was asked to send (notify_user,
+        // bridge/requested.js). Its own switch: the others do not gate it.
+        requested: true,
     },
     autoSettle: {
         // Archive a session once every pull request it raised is merged or
@@ -944,6 +947,7 @@ const SHAPE = {
         finished: (v) => typeof v === 'boolean',
         decisions: (v) => typeof v === 'boolean',
         other: (v) => typeof v === 'boolean',
+        requested: (v) => typeof v === 'boolean',
     },
     autoSettle: {
         onPr: (v) => typeof v === 'boolean',

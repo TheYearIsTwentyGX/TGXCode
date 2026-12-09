@@ -73,6 +73,14 @@
 // worth a push calls `notify` with a kind of its own; any kind this file does
 // not gate by name — `pr` included — is gated by `push.other`. `key`
 // de-duplicates.
+//
+// **`requested`** is the one kind that ignores the categories: a notification
+// an agent was asked to send (bridge/requested.js). Gated only by `push.requested`,
+// sent at priority 5, and built at `full` for an endpoint whose pushes are
+// encrypted (a UnifiedPush endpoint with keys), because there the content level
+// protects nothing and the text is the whole point. Every other endpoint gets it
+// at the configured level: who wrote the text does not change who can read an
+// ntfy topic.
 
 const crypto = require('crypto');
 const dns = require('dns');
@@ -103,14 +111,15 @@ const CONTENT = ['minimal', 'titles', 'full'];
 const HOLD_WHEN = ['endpoint', 'always', 'never'];
 
 // The setting that gates each kind of push. Anything else is `other`.
-const KIND_GATE = { ask: 'asks', failed: 'failed', finished: 'finished', decision: 'decisions' };
+const KIND_GATE = { ask: 'asks', failed: 'failed', finished: 'finished', decision: 'decisions',
+    requested: 'requested' };
 
 // What a notification row (bridge/notifications.js) becomes. Rows of types not
 // here — a peer message, a handoff, a subagent finishing — are not pushed.
 const ROW_KIND = { permission: 'ask', plan: 'ask', question: 'ask',
     failed: 'failed', stalled: 'failed', finished: 'finished', 'autopilot-stopped': 'pr',
     // Stopped work, so the failures setting gates it. See bridge/budget.js.
-    budget: 'failed', external: 'other' };
+    budget: 'failed', external: 'other', requested: 'requested' };
 
 // Fixed, ASCII, and all minimal content says. ASCII because ntfy reads the
 // title from a header and Node refuses a header it cannot write as latin1.
@@ -126,13 +135,20 @@ const HEADLINE = {
     'autopilot-stopped': 'Auto-fix stopped on a PR',
     budget: 'A budget was spent',
     external: 'TGXCode notification',
+    requested: 'Requested notification',
     test: 'TGXCode test notification',
 };
 
 const DEFAULT_SETTINGS = Object.freeze({
     content: 'minimal', holdMinutes: 10, holdWhen: 'endpoint',
-    asks: true, failed: true, finished: true, decisions: true, other: true,
+    asks: true, failed: true, finished: true, decisions: true, other: true, requested: true,
 });
+
+/** Pushes to it are encrypted end to end (RFC 8291), so content levels protect nothing there. */
+const encrypted = (ep) => ep.type === 'unifiedpush' && !!ep.keys;
+
+const priorityOf = (kind) => (kind === 'requested' ? '5' : kind === 'ask' || kind === 'decision' ? '4' : '3');
+const urgent = (kind) => kind === 'ask' || kind === 'decision' || kind === 'requested';
 
 const clip = (s, n) => {
     const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -440,16 +456,23 @@ class Push {
      * which is the existing rule for what interrupts somebody: every ask and
      * failure, and a finished turn only past half a minute.
      */
-    fromRow(row, { holdUntil = null, personal = false } = {}) {
-        if (!row || !row.loud) return false;
+    fromRow(row, { holdUntil = null, personal = false, count = false } = {}) {
+        const none = count ? 0 : false;
+        if (!row || !row.loud) return none;
         const kind = ROW_KIND[row.type];
-        if (!kind) return false;
-        return this.notify({
+        if (!kind) return none;
+        const requested = kind === 'requested';
+        const sent = this._send({
             kind, event: row.type, sessionId: row.sessionId, requestId: row.requestId || null,
-            title: row.title, project: row.project, summary: row.summary,
+            notificationId: row.id || null,
+            // A requested row's title is the agent's, not the session's, so the
+            // session is described afresh and the agent's words ride separately.
+            title: requested ? null : row.title, project: row.project, summary: row.summary,
+            ...(requested && { requested: { title: row.title, message: row.summary } }),
             key: row.requestId ? `ask:${row.requestId}` : `row:${row.id}`, holdUntil,
             ...(personal && { personal: true }),
         });
+        return count ? sent : sent > 0;
     }
 
     /**
@@ -460,22 +483,29 @@ class Push {
      * @returns {boolean} whether anything was sent
      */
     notify(n) {
-        if (!n || !n.kind) return false;
+        return this._send(n) > 0;
+    }
+
+    /** notify(), counting the endpoints it went to. */
+    _send(n) {
+        if (!n || !n.kind) return 0;
         const s = this.settings();
-        if (!s[KIND_GATE[n.kind] || 'other']) return false;
-        if (!this.pushesFor(n.sessionId || null)) return false;
+        if (!s[KIND_GATE[n.kind] || 'other']) return 0;
+        if (!this.pushesFor(n.sessionId || null)) return 0;
         // An orchestrator answers its workers' asks; buzzing you for each is noise.
         // Not an MCP form (`personal`), which only the person can fill in.
-        if (n.kind === 'ask' && !n.personal && n.sessionId && this.delegated(n.sessionId)) return false;
+        if (n.kind === 'ask' && !n.personal && n.sessionId && this.delegated(n.sessionId)) return 0;
         if (n.key) {
-            if (this._seen.has(n.key)) return false;
+            if (this._seen.has(n.key)) return 0;
             this._seen.add(n.key);
             if (this._seen.size > SEEN_KEYS) this._seen.delete(this._seen.values().next().value);
         }
         const targets = this.endpoints();
-        if (!targets.length) return false;
+        if (!targets.length) return 0;
         const msg = this.message(n, s.content);
-        let any = false;
+        // A requested push is built at `full` for an encrypted endpoint; see the header.
+        const sealed = n.kind === 'requested' && s.content !== 'full' ? this.message(n, 'full') : msg;
+        let sent = 0;
         for (const ep of targets) {
             const h = this._health(ep.id);
             if (h.gone) continue;
@@ -484,10 +514,10 @@ class Push {
             h.sent = h.sent.filter(t => t > now - 60_000);
             if (h.sent.length >= PER_MINUTE) continue;
             h.sent.push(now);
-            any = true;
-            this.deliver(ep, msg).catch(() => { /* recorded in health */ });
+            sent++;
+            this.deliver(ep, encrypted(ep) ? sealed : msg).catch(() => { /* recorded in health */ });
         }
-        return any;
+        return sent;
     }
 
     /**
@@ -506,7 +536,18 @@ class Push {
             if (title || project) session = { title, project };
         }
         if (content === 'full' && n.summary) line = clip(n.summary, 200);
-        const bodyText = [session && [session.title, session.project].filter(Boolean).join(' · '), line]
+        // A requested one: the agent's title from `titles` up, its message at `full`.
+        let requested = null;
+        if (n.kind === 'requested' && n.requested) {
+            const rt = content === 'titles' || content === 'full' ? clip(n.requested.title, 80) || null : null;
+            const rm = content === 'full' ? clip(n.requested.message, 200) || null : null;
+            requested = { title: rt, message: rm };
+            line = null;
+        }
+        const bodyText = (requested
+            ? [requested.title, requested.message,
+                session && [session.title, session.project].filter(Boolean).join(' · ')]
+            : [session && [session.title, session.project].filter(Boolean).join(' · '), line])
             .filter(Boolean).join('\n') || null;
         return {
             v: 1,
@@ -514,9 +555,11 @@ class Push {
             event,
             sessionId: n.sessionId || null,
             requestId: n.requestId || null,
+            notificationId: n.notificationId || null,
             title: headline,
             body: bodyText,
             ...(session && { session }),
+            ...(requested && { requested }),
             at: this.now(),
             holdUntil: n.holdUntil || null,
         };
@@ -529,7 +572,7 @@ class Push {
         if (ep.type === 'unifiedpush') {
             const plain = Buffer.from(JSON.stringify(msg));
             headers.TTL = '3600';
-            headers.Urgency = msg.kind === 'ask' || msg.kind === 'decision' ? 'high' : 'normal';
+            headers.Urgency = urgent(msg.kind) ? 'high' : 'normal';
             if (ep.keys) {
                 body = encrypt(plain, ep.keys);
                 headers['Content-Encoding'] = 'aes128gcm';
@@ -547,8 +590,9 @@ class Push {
             body = Buffer.from(text);
             headers['Content-Type'] = 'text/plain; charset=utf-8';
             headers.Title = msg.title;
-            headers.Tags = ['tgxcode', msg.kind].join(',');
-            headers.Priority = msg.kind === 'ask' || msg.kind === 'decision' ? '4' : '3';
+            // `bell` is an ntfy emoji shortcode: the notification shows 🔔.
+            headers.Tags = ['tgxcode', msg.kind, ...(msg.kind === 'requested' ? ['bell'] : [])].join(',');
+            headers.Priority = priorityOf(msg.kind);
         }
         if (ep.token) headers.Authorization = `Bearer ${ep.token}`;
         headers['Content-Length'] = String(body.length);

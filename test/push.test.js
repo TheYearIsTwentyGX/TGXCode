@@ -130,7 +130,8 @@ function make(name = 'p.json') {
         const said = JSON.stringify(min);
         for (const word of ['secret login', 'Payroll', 'rm -rf']) assert.ok(!said.includes(word), `minimal leaks ${word}`);
         assert.deepStrictEqual(Object.keys(min).sort(),
-            ['at', 'body', 'event', 'holdUntil', 'kind', 'requestId', 'sessionId', 'title', 'v']);
+            // notificationId is the History row's id, an opaque stamp: no content.
+            ['at', 'body', 'event', 'holdUntil', 'kind', 'notificationId', 'requestId', 'sessionId', 'title', 'v']);
         const titles = p.message(n, 'titles');
         assert.deepStrictEqual(titles.session, { title: 'Fix the secret login bug', project: 'Payroll' });
         assert.ok(!JSON.stringify(titles).includes('rm -rf'), 'titles stops at the title');

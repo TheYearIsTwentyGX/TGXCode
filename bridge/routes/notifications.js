@@ -21,11 +21,13 @@ let attentionPayload = null;
 let index = null;
 let attentionChanged = () => {};
 let filed = null;
+let requested = null;
 
 function init(deps) {
     ({ notifications, reads, attentionPayload, index } = deps);
     attentionChanged = deps.attentionChanged || (() => {});
     filed = deps.filed || null;
+    requested = deps.requested || null;
 }
 
 // `POST /api/notify`: a notification from outside, for `tgx notify` and scripts.
@@ -45,6 +47,35 @@ function notifyLimited(now = Date.now()) {
 }
 
 async function handle(req, res, url, pathname, seg, who) {
+    // --- a notification somebody asked an agent for ---------------------------
+    // notify_user (bridge/mcp.js), and the phone's "tell me when this turn
+    // ends". bridge/requested.js has the rules; allowed remotely, as
+    // /api/notify is — see docs/remote.md.
+    if (pathname === '/api/notify/requested' && requested) {
+        if (req.method === 'POST') {
+            const body = await readJson(req);
+            let out;
+            try {
+                out = requested.request(body);
+            } catch (err) {
+                if (err.status) return send(res, err.status, err.body);
+                throw err;
+            }
+            return send(res, 200, { ok: true, ...out });
+        }
+        if (req.method === 'DELETE') {
+            const sessionId = url.searchParams.get('sessionId') || '';
+            if (!sessionId) return send(res, 400, { error: 'sessionId is required' });
+            return send(res, 200, { ok: true, cancelled: requested.disarm(sessionId) });
+        }
+        if (req.method === 'GET') {
+            const sessionId = url.searchParams.get('sessionId') || '';
+            if (!sessionId) return send(res, 400, { error: 'sessionId is required' });
+            return send(res, 200, { armed: requested.armed(sessionId) });
+        }
+        return send(res, 405, { error: 'method not allowed' });
+    }
+
     // --- a notification from outside ------------------------------------------
     // Filed as a loud `external` row, so it is in History, reaches every window
     // and pushes like any other. Allowed remotely — see docs/remote.md.

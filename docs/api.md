@@ -4180,7 +4180,10 @@ leave it out.
 `peer-message`, `handoff`, `schedule-findings`, `schedule-failed`, `schedule-missed`,
 `later-failed`, `later-missed`, `budget` (a session passed its budget and was stopped,
 §*Budgets*; in the `failures` category, so loud unless that or its project is muted), `external` (posted with `POST /api/notify`; always loud,
-`sessionId` often null). Treat an unknown `type` as a plain row.
+`sessionId` often null), `requested` (a notification the user asked an agent to send,
+§*Requested notifications*; always loud at `notify: "always"`, never routed, and
+`title` is the **agent's** title, not the session's, with `summary` its message).
+Treat an unknown `type` as a plain row.
 `summary` is clipped to 200 characters and `detail` to 400.
 
 **`sessionId` may be `null`, and it is on two of the three schedule types.** Every row
@@ -4350,6 +4353,10 @@ routed worker turn. The client does the half only it can do:
   always; an ask, stall or failed send unless that session is on screen in a focused
   window.
 - **`always`**: even when watching, and even a short turn.
+
+**A `requested` row is the exception to all of this**: it is filed at `always`
+whatever the categories, `mutedProjects` or `workerTurns` say, because the user asked
+for it. Its only off switches are its own (§*Requested notifications*).
 
 An event without `notify` comes from an older bridge: treat it as `background`. The log
 row's `loud` follows the same level (`never` is never loud; a `background` turn is loud
@@ -5283,8 +5290,13 @@ window only: it marks the stream as one `POST /api/sessions/:id/open` may raise,
 ignored from a remote caller. A phone leaves it out. Then tell it what to follow:
 
 ```
-POST /api/subscribe  { clientId, sessionId, offset, agent, overview, taskboard }
+POST /api/subscribe  { clientId, sessionId, offset, agent, overview, taskboard, requested? }
 ```
+
+`requested` (bool, optional) says whether this client shows requested notifications
+(§*Requested notifications*); the bridge counts the clients that said `true` to tell an
+agent where one went (`delivered.windows`). Left as it was when absent, so send it on
+every subscribe once you send it at all, and subscribe again when the user changes it.
 
 `clientId` comes from the `hello` event. One session followed at a time; `overview` and
 `taskboard` are separate, orthogonal follows that stay on while a session is open, and
@@ -5329,7 +5341,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `claude-config` | `{at: number, scope: 'user'\|'project'\|'project-local'\|'managed'\|'script', file: string}` — the *fact* that one of Claude Code's settings files changed, and deliberately **not** its content. Unlike `prefs` there is no `<meta>` copy for a page to keep in sync and nothing in this app behaves differently because of those files, so the event is a nudge to re-read; pushing the contents of a file whose route is local-only down every open channel would be a poor trade for saving a fetch. Fired on every successful `PUT /api/claude-config`, including your own, and on every successful `PUT /api/claude-config/hook-script` — with `scope: 'script'` and `file` the script's absolute path, a fifth value no settings write produces — **and on a change this bridge did not make**: `claude` writes these files itself, so `theme` or `editorMode` from `/config`, `enabledPlugins` from a plugin toggle, and a rule appended to `settings.local.json` when somebody approves a permission mid-turn all arrive here too. `scope` may then be `managed`, which no `PUT` can produce. **Two caveats a client has to hold.** It is best-effort: the bridge watches directories with `fs.watch`, which throws on some filesystems and silently does nothing on others, so a change can go unannounced — keep treating `409 {code:'stale'}` from `PUT /api/claude-config` as the guarantee, and this only as the convenience that usually saves you from meeting it. And a project's two files are watched only once `GET /api/claude-config?cwd=<dir>` has been called for that directory, only for a small number of directories at a time (least-recently-read dropped first), and not after ten minutes without another read of it; the user file and the managed file are watched throughout. So poll or re-`GET` if you need certainty about a directory you have not asked about |
 | `codex-config` | `{at: number, key: string, file: string}` — a key of Codex's `config.toml` was set or removed through `PUT /api/codex-config`, including by you; `key` is the key path. The fact only, never the value; re-read `GET /api/codex-config`. A change made any other way (an editor, `codex` itself) is **not** announced |
 | `claude-docs` | `{at, kind, scope, file}` — the same trade for a memory file: the fact one was written, never its contents. `kind` is `"claude-md"` or `"agents-md"`, `scope` is `"user"` or `"project"`. Fired on every successful `PUT /api/claude-docs`, including your own. **A client holding an unsaved draft must not reload on this** — show a conflict and keep what the person typed; the whole draft here is somebody's prose rather than one key |
-| `notification` | a whole notification row, just filed — the same shape `GET /api/notifications` returns, `read` included — plus `unread`, the badge count after this row. So an open history view need not refetch, and need not guess whether the new row counts |
+| `notification` | a whole notification row, just filed — the same shape `GET /api/notifications` returns, `read` included — plus `unread`, the badge count after this row. So an open history view need not refetch, and need not guess whether the new row counts. **A row with `type: "requested"` is one the user asked an agent for: show it as a notification of its own** (§*Requested notifications*) |
 | `notification-resolved` | `{id, outcome, outcomeAt}` — patch the row with that `id`; fired alongside `permission-resolved` |
 | `notification-read` | `{sessionId: string\|null, at: number, unread: number}` — a watermark moved, here or in another window. `sessionId` is `null` when the whole log was marked. Fold `at` into your copy of `read` and repaint |
 | `notifications-cleared` | `{at}` — the log was emptied, by this window or another |
@@ -5857,6 +5869,83 @@ for `tgx notify` and for scripts.
 - `404` when `sessionId` names no session.
 - **`429` past 30 a minute**, counted for the whole bridge.
 - **Allowed remotely** (see docs/remote.md for why).
+
+### Requested notifications
+
+A notification **the user asked an agent to send** ("tell me when the training run
+finishes"). Agents send one with the `notify_user` MCP tool, which calls the route
+below; a client may call it too, for "tell me when this turn ends". It is a kind of
+its own, not an `external` row, and differs from every other notification in four ways:
+
+- **It bypasses the What-notifies categories**, `notifications.mutedProjects` and
+  `notifications.workerTurns`. The row is `type: "requested"`, `loud: true`,
+  `notify: "always"`, `routed: null`, whatever they say.
+- **Its own switches are the only off switches**: `push.requested` (bool, default
+  true) for push, and a per-browser setting on the desktop. The other push kinds
+  (`asks`, `failed`, `finished`, `decisions`, `other`) do not gate it.
+- **It is loud**: ntfy `Priority: 5`, UnifiedPush `Urgency: high`; the desktop shows a
+  toast that stays up and plays a chime of its own, even for the session on screen.
+- **It is rationed per call** (below), so a looping agent cannot spam.
+
+#### `POST /api/notify/requested`
+
+```
+{ sessionId: string,                 // required: the session it is about; a tap opens it
+  title: string,                     // required, 1–80 characters after whitespace is collapsed
+  message: string,                   // required, 1–200 characters after whitespace is collapsed
+  when?: "now" | "turn-end" }        // default "now"
+```
+
+- **`when: "now"`** files the row, broadcasts it as `notification`, pushes it, and
+  answers `200 {ok: true, id: string, delivered: {push: number, windows: number},
+  disarmed: boolean}`. `id` is the History row's id. `delivered.push` is how many push
+  endpoints it was **sent** to (not confirmed received; 0 when none is registered, all
+  are backing off, `push.requested` is off, or the session is a test session);
+  `delivered.windows` is how many open `/api/events` clients said they show requested
+  notifications (`requested: true` on `POST /api/subscribe`). Both 0 means only History
+  has it. `disarmed` is true when this cancelled the session's pending `turn-end` one.
+- **`when: "turn-end"`** arms one notification for the session's **next turn end**,
+  however it ends; on a failed turn the message gets ` (the turn ended with an error)`
+  appended (clipped to fit 200). One per session: arming again replaces it. Answers
+  `200 {ok: true, armed: {title, message, armedAt: number}, replaced: boolean,
+  delivered: {windows: number}}`. Nothing is sent until the turn ends; then it is filed
+  and pushed exactly as a `now` one. **Kept on disk**, so it survives a bridge restart
+  (a turn adopted after a restart still ends), and fires once even with several
+  bridges on the machine. Dropped unfired after 7 days. Arming an idle session waits
+  for the next turn it runs.
+- `400 {error}`: a missing or over-long `title` or `message`, a bad `when`, no `sessionId`.
+- `404`: no such session.
+- **`409 {error, duplicate: true}`**: the same `title` and `message` for the same
+  session in the last 15 minutes. Not counted against the limit below.
+- **`429 {error, retryAfterMs: number}`**: past **3 per session** or **12 across the
+  bridge** in any 10 minutes. An arm counts; its firing does not.
+- **Allowed remotely**, like `POST /api/notify` (docs/remote.md).
+
+#### `GET /api/notify/requested?sessionId=` and `DELETE /api/notify/requested?sessionId=`
+
+`GET` → `200 {armed: {title, message, armedAt} | null}`, the session's pending
+`turn-end` notification. `DELETE` cancels it → `200 {ok: true, cancelled: boolean}`.
+Both `400` without `sessionId`; both allowed remotely.
+
+#### Showing one, on any client
+
+A requested notification arrives two ways: the `notification` event on
+`/api/events` (a row with `type: "requested"`) and, when a push endpoint is
+registered, a push with `kind: "requested"` (§*What a push carries*). The push's
+`notificationId` is the row's `id`, so **a client that gets both shows it once**.
+
+- **Give it its own notification channel.** On Android: channel id `requested`, name
+  **"Requested notifications"**, description "Notifications you asked an agent to
+  send", `IMPORTANCE_HIGH`, sound and vibration on, so it shows heads-up and the user
+  can tune or silence exactly this kind in the system's notification settings without
+  touching the others. Post it there and nowhere else.
+- **Show it even while the app is in the foreground, and even for the session on
+  screen**: the user asked for it.
+- **Title** is the agent's `title` (`requested.title` on a push); **text** is the
+  message (`requested.message`). When the push carries no `requested` object or nulls
+  in it (an unencrypted endpoint at a low content level), use the push's `title` and
+  `body`, or fetch the row with `GET /api/notifications?type=requested`.
+- **Tapping it opens `sessionId`.** It wants no answer: there is nothing to approve.
 
 ### `POST /api/sessions/:id/open`
 
@@ -9499,10 +9588,11 @@ until an endpoint is registered. No Firebase. Two kinds of endpoint:
 every ask (`permission`, `plan`, `question`), a `failed` or `stalled` turn, a
 `finished` turn only past 30 seconds, and PR autopilot giving up (`autopilot-stopped`)
 — plus a decision an orchestrator's brief newly puts to you, and each wake PR
-autopilot queues (`autopilot-wake`). Not: peer messages, handoffs, subagents finishing, an ask from a worker
+autopilot queues (`autopilot-wake`) — and every `requested` row (§*Requested
+notifications*), which ignores the categories and the other kind switches. Not: peer messages, handoffs, subagents finishing, an ask from a worker
 its orchestrator answers, or anything about a test session. Each kind can be switched
-off (`push.asks`, `push.failed`, `push.finished`, `push.decisions`, `push.other` in
-`GET /api/prefs`). One push per ask; at most 20 a minute per endpoint.
+off (`push.asks`, `push.failed`, `push.finished`, `push.decisions`, `push.other`,
+`push.requested` in `GET /api/prefs`). One push per ask; at most 20 a minute per endpoint.
 
 **The settings** are the `push` section of `GET /api/prefs` (user-only, written with
 `PUT /api/prefs`, which is refused to a remote caller):
@@ -9513,13 +9603,14 @@ off (`push.asks`, `push.failed`, `push.finished`, `push.decisions`, `push.other`
 | `holdWhen` | `"endpoint"` \| `"always"` \| `"never"`, default `"endpoint"` | when an ask with nobody attached is held rather than denied at once: while an endpoint is registered (and asks are pushed), always, or never (the behaviour before push) |
 | `holdMinutes` | integer 1–120, default 10 | how long it is held; the ask's `holdUntil` |
 | `asks`, `failed`, `finished`, `decisions`, `other` | bool, default true | which kinds are pushed. `other` covers `pr` (PR autopilot) and any kind added later |
+| `requested` | bool, default true | requested notifications (§*Requested notifications*). Independent of the five above: with all of them off, a requested one is still pushed |
 
 ### `GET /api/push`
 
 ```
 { endpoints: [Endpoint],
   settings: { content, holdMinutes, holdWhen,
-              kinds: { asks, failed, finished, decisions, other } },
+              kinds: { asks, failed, finished, decisions, other, requested } },
   active: boolean }
 ```
 
@@ -9579,21 +9670,24 @@ successful test clears `gone`.
 
 ### What a push carries
 
-**UnifiedPush** — a `POST` with `TTL: 3600` and `Urgency: high` for asks and decisions
-(`normal` otherwise). The body is this JSON, **encrypted** with RFC 8291 (`aes128gcm`,
+**UnifiedPush** — a `POST` with `TTL: 3600` and `Urgency: high` for asks, decisions and
+requested notifications (`normal` otherwise). The body is this JSON, **encrypted** with RFC 8291 (`aes128gcm`,
 `Content-Encoding: aes128gcm`, one record of `rs` 4096) when the app registered `keys`,
 and plain `application/json` when it did not:
 
 ```
 { v: 1,
-  kind: "ask" | "failed" | "finished" | "decision" | "pr" | "test" | string,
+  kind: "ask" | "failed" | "finished" | "decision" | "pr" | "requested" | "test" | string,
   event: "permission" | "plan" | "question" | "failed" | "stalled" | "finished"
-         | "decision" | "pr-wake" | "autopilot-stopped" | "budget" | "external" | "test" | string,
+         | "decision" | "pr-wake" | "autopilot-stopped" | "budget" | "external"
+         | "requested" | "test" | string,
   sessionId: string | null,           // null only for a test
   requestId: string | null,           // an ask's, for POST /api/sessions/:id/permission
+  notificationId: string | null,      // the History row's id, for a push filed from a row
   title: string,                      // a fixed headline, below
   body: string | null,                // null at "minimal"
   session?: { title: string|null, project: string|null },   // "titles" and "full" only
+  requested?: { title: string|null, message: string|null }, // kind "requested" only; see below
   at: number,                         // epoch ms, when it was sent
   holdUntil: number | null }          // an ask's deadline; see the ask shape
 ```
@@ -9608,6 +9702,7 @@ The headline is fixed per `event`, ASCII, and says nothing about the session:
 `A PR needs attention` (`pr-wake`), `Auto-fix stopped on a PR` (`autopilot-stopped`),
 `A budget was spent` (`budget`, sent as `kind: "failed"` and gated by the `failed`
 setting), `TGXCode notification` (`external`, from `POST /api/notify`, gated by `other`),
+`Requested notification` (`requested`, gated by `requested` alone),
 `TGXCode test notification`. A `pr` push's `sessionId` is the session autopilot woke;
 at `full` its summary is the PR key and the reasons (`owner/repo#12: checks failed`).
 
@@ -9617,9 +9712,19 @@ at `full` its summary is the PR key and the reasons (`owner/repo#12: checks fail
 | `titles` | `session: {title, project}`, and `body` = "title · project" |
 | `full` | and a second line in `body`: the notification row's one-line `summary` (≤ 200 characters — for an ask, the tool and the first line of its command; for a failure, the error). Never transcript text |
 
-**ntfy** — a `POST` to the topic URL with `Title:` (the headline), `Tags: tgxcode,<kind>`,
-`Priority: 4` for asks and decisions and `3` otherwise, and `Authorization: Bearer`
-when a token was given. The body is plain text: `body` above, or at `minimal`
+**A `requested` push** carries `requested: {title, message}`, the agent's own words:
+`title` from `titles` up, `message` at `full`, null below. Its `body` is those lines,
+then "session title · project". **An encrypted UnifiedPush endpoint (one registered
+with `keys`) always gets a requested push at `full`**, whatever `content` says: the
+content level exists because an ntfy topic can be read by anyone who knows its name,
+and an encrypted push cannot be read by anyone but the phone. Every other endpoint gets
+it at the configured level, because who wrote the text does not change who can read
+the topic. So the Android app, registered with keys, always has the title and message.
+
+**ntfy** — a `POST` to the topic URL with `Title:` (the headline), `Tags: tgxcode,<kind>`
+(`tgxcode,requested,bell` for a requested one, which ntfy shows as 🔔),
+`Priority: 5` for a requested one, `4` for asks and decisions and `3` otherwise, and
+`Authorization: Bearer` when a token was given. The body is plain text: `body` above, or at `minimal`
 `Session <first 8 of sessionId>`.
 
 **There are no action buttons**, and a client should not expect any. An ntfy `http`
@@ -9660,7 +9765,9 @@ library; a distributor such as the ntfy app does the delivery). The steps:
 4. **On `onMessage(message)`** the connector hands you the decrypted bytes: the JSON
    above. For `kind: "ask"`, fetch `GET /api/sessions/<sessionId>` and draw
    `runner.pendingPermission` (it may already be answered — then there is none, and
-   the notification should be dropped). Show `holdUntil` if it is set. Anything else
+   the notification should be dropped). Show `holdUntil` if it is set. For
+   `kind: "requested"`, post to the **Requested notifications** channel
+   (§*Requested notifications* › *Showing one, on any client*). Anything else
    is a notification to tap through to the session (`sessionId` null for a test).
 5. **Optionally confirm** with `POST /api/push/endpoints/<id>/test`, which comes back
    through the same path within seconds.
