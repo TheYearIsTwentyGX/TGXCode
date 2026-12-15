@@ -225,7 +225,9 @@ export const SETTINGS = [
         status: () => html`<${KeepAwakeStatus} />`,
     },
     {
-        title: 'New projects', section: 'projects', category: 'workspace', userOnly: true,
+        // `section` is the key in the settings file, shared with Projects below; `anchor`
+        // is what the page and its contents list tell the two apart by.
+        title: 'New projects', section: 'projects', anchor: 'new-projects', category: 'workspace', userOnly: true,
         note: 'When you ask an agent for a new project, it calls create_project and a card shows the '
             + 'folder, git, any GitHub repository, the seed files and the session it will start. '
             + 'Nothing is made until you approve it.',
@@ -944,8 +946,8 @@ export function settingsCard(group) {
         (row.type === 'heading' ? settingHeading(row)
             : row.type === 'all' ? settingAllRow(group, row, locked)
                 : settingRow(group, row, locked)));
-    return html`<section key=${group.section} class="settings-group"
-        id=${`set-g-${group.section}`} data-locked=${locked ? '' : undefined}>
+    return html`<section key=${group.anchor || group.section} class="settings-group"
+        id=${`set-g-${group.anchor || group.section}`} data-locked=${locked ? '' : undefined}>
         <h2 class="settings-group-title">${group.title}</h2>
         ${group.note ? html`<p class="settings-group-note">${group.note}</p>` : null}
         ${locked ? html`<p class="settings-locked">${'Set for you alone, in '}<code>~/.tgxcode/settings.json</code>${

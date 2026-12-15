@@ -486,7 +486,7 @@ function renderSettingsToc() {
 function paintSettingsToc() {
     const active = state.settings.toc;
     const groups = visibleSettings();
-    const activeCat = (groups.find(g => g.section === active) || {}).category;
+    const activeCat = (groups.find(g => (g.anchor || g.section) === active) || {}).category;
     const jump = (id) => {
         const node = document.getElementById(id);
         if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -499,12 +499,24 @@ function paintSettingsToc() {
             class=${cat.key === activeCat ? 'settings-toc-cat on' : 'settings-toc-cat'}
             onClick=${() => jump(`set-c-${cat.key}`)}>${cat.title}</button>`);
         for (const group of mine) {
-            items.push(html`<button key=${group.section} type="button" data-for=${group.section}
-                class=${group.section === active ? 'settings-toc-link on' : 'settings-toc-link'}
-                onClick=${() => jump(`set-g-${group.section}`)}>${group.tocTitle || group.title}</button>`);
+            const id = group.anchor || group.section;
+            items.push(html`<button key=${id} type="button" data-for=${id}
+                class=${id === active ? 'settings-toc-link on' : 'settings-toc-link'}
+                onClick=${() => jump(`set-g-${id}`)}>${group.tocTitle || group.title}</button>`);
         }
     }
     paint(dom.setToc, items);
+    // The list scrolls on its own now, so the lit entry has to be kept in it.
+    // By hand rather than scrollIntoView: that also moves the page's scroller,
+    // and mid-way through a smooth jump it cancels the jump.
+    const on = dom.setToc.querySelector('.settings-toc-link.on');
+    if (on) {
+        const list = dom.setToc, at = on.offsetTop;
+        if (at < list.scrollTop) list.scrollTop = at;
+        else if (at + on.offsetHeight > list.scrollTop + list.clientHeight) {
+            list.scrollTop = at + on.offsetHeight - list.clientHeight;
+        }
+    }
 }
 
 /**
@@ -519,10 +531,19 @@ function activeSettingsGroup() {
     // The foot of the pinned head, not the top of the pane: a card scrolled
     // under the head is out of sight, so it is not the one being read.
     const top = dom.setTop.getBoundingClientRect().bottom;
-    let active = SETTINGS[0] && SETTINGS[0].section;
+    let active = SETTINGS[0] && (SETTINGS[0].anchor || SETTINGS[0].section);
     for (const group of SETTINGS) {
-        const card = document.getElementById(`set-g-${group.section}`);
-        if (card && card.getBoundingClientRect().top - top <= 24) active = group.section;
+        const id = group.anchor || group.section;
+        const card = document.getElementById(`set-g-${id}`);
+        if (card && card.getBoundingClientRect().top - top <= 24) active = id;
+    }
+    // A last group shorter than the pane can never reach the top, so it would
+    // never be lit: at the very end of the page, the last one on it is.
+    const shell = dom.setShell;
+    if (shell.scrollTop > 0 && shell.scrollTop + shell.clientHeight >= shell.scrollHeight - 2) {
+        const shown = visibleSettings();
+        const last = shown[shown.length - 1];
+        if (last) active = last.anchor || last.section;
     }
     return active;
 }

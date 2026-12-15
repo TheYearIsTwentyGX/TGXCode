@@ -83,6 +83,8 @@
         flex-direction: row;
         gap: 4px;
         overflow-x: auto;
+        overflow-y: visible;
+        max-height: none;
         padding-bottom: 4px;
     }
     .settings-toc-link { flex: none; background: var(--s2); }

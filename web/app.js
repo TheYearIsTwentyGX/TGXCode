@@ -2925,7 +2925,7 @@ export function renderProjectColors() {
  * bridge/prefs.js, and a control that saved would only earn a problem line.
  */
 export function renderProjectOrder() {
-    const group = SETTINGS.find(g => g.section === 'projects');
+    const group = SETTINGS.find(g => g.section === 'projects' && g.node === 'setGProjects');
     const locked = state.settings.scope !== 'user';
     const data = state.settings.data;
     if (!data) { paint(dom.pcolorOrder, null); return; }
@@ -2952,7 +2952,7 @@ export function renderProjectOrder() {
 
 /** The two backdrop rows above the colour list — settingRow() for the same reason. */
 export function renderProjectBackdrop() {
-    const group = SETTINGS.find(g => g.section === 'projects');
+    const group = SETTINGS.find(g => g.section === 'projects' && g.node === 'setGProjects');
     const locked = state.settings.scope !== 'user';
     if (!state.settings.data) { paint(dom.pcolorBackdrop, null); return; }
     paint(dom.pcolorBackdrop, group.rows.map(row => settingRow(group, row, locked)));
@@ -5030,6 +5030,10 @@ if (typeof ResizeObserver === 'function') {
     new ResizeObserver(() => {
         dom.setShell.style.setProperty('--set-top-h', `${dom.setTop.offsetHeight}px`);
     }).observe(dom.setTop);
+    // The pane's visible height, which bounds the contents list beside it.
+    new ResizeObserver(() => {
+        dom.setShell.style.setProperty('--set-shell-h', `${dom.setShell.clientHeight}px`);
+    }).observe(dom.setShell);
 }
 // Changing scope redraws off the answer already in hand — the chain came back
 // whole, so there is nothing to fetch. Changing project does need a fetch,
