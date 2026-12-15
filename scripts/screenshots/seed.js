@@ -21,7 +21,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { createHash } = require('crypto');
 
-const { Conversation } = require('./transcript');
+const { Conversation, numbered } = require('./transcript');
 
 const DEMO = path.join(__dirname, 'demo');
 
@@ -114,6 +114,7 @@ async function seed(ctx) {
         dueDates: uid('due-dates'), orch: uid('orchestrator'), flaky: uid('flaky'),
         offline: uid('offline'), shortcuts: uid('shortcuts'), darkMode: uid('dark-mode'),
         notes: uid('release-notes'), hourly: uid('hourly'), cache: uid('cache'),
+        audit: uid('forecast-audit'),
     };
 
     const saved = [];
@@ -537,6 +538,47 @@ async function get(path, params = {}) {
         git(weather, 'commit', '-q', '-m', 'Cache API responses for five minutes');
         git(weather, 'checkout', '-q', 'main');
         save(k, 2 * 24 * HOUR + 3 * HOUR);
+    }
+    {
+        // A Code Mode session: the agent writes scripts that call the tools,
+        // and each script's calls are drawn under it.
+        const s = new Conversation({ sessionId: id.audit, cwd: weather, title: 'Audit the forecast API calls',
+            startedAt: 0, mode: 'auto' });
+        s.codeMode();
+        s.user('Before anyone touches the cache: which API calls does the board make on a page load, and how long does each one take?');
+        s.script('Check repo state and find the API call sites',
+            `const status = await $\`git status --short && git log --oneline -3\`;
+const sites = await tools.Grep({ pattern: 'get\\\\(', path: 'src', output_mode: 'content', '-n': true });
+const api = await tools.Read({ file_path: 'src/api.js' });
+({ status: status.stdout, sites, lines: api.split('\\n').length })`,
+            [
+                { name: 'Bash', input: { command: 'git status --short && git log --oneline -3' }, ms: 412,
+                    output: '4e1c2a7 Show the daily summary\n9b03f5d Fetch the forecast\n1d2e8c0 First page' },
+                { name: 'Grep', input: { pattern: 'get\\(', path: s.abs('src'), output_mode: 'content', '-n': true }, ms: 96,
+                    output: 'src/forecast.js:4:    const raw = await get(\'/forecast\', { lat, lon });\nsrc/api.js:5:async function get(path, params = {}) {' },
+                { name: 'Read', input: { file_path: s.abs('src/api.js') }, ms: 38,
+                    output: numbered(fs.readFileSync(path.join(weather, 'src', 'api.js'), 'utf8')) },
+            ],
+            { ms: 1384, result: "{ status: '4e1c2a7 Show the daily summary …', sites: 2, lines: 13 }" });
+        s.script('Time each forecast endpoint three times',
+            `const out = {};
+for (const p of ['/forecast', '/forecast/hourly']) {
+  out[p] = (await $\`for i in 1 2 3; do curl -s -o /dev/null -w '%{time_total}\\n' \${BASE}\${p}; done\`).stdout;
+}
+await tools.mcp__tgxcode__get_usage({});
+out`,
+            [
+                { name: 'Bash', input: { command: "for i in 1 2 3; do curl -s -o /dev/null -w '%{time_total}\\n' https://api.example.test/v1/forecast; done" }, ms: 932,
+                    output: '0.284\n0.311\n0.297' },
+                { name: 'Bash', input: { command: "for i in 1 2 3; do curl -s -o /dev/null -w '%{time_total}\\n' https://api.example.test/v1/forecast/hourly; done" }, ms: 1177,
+                    output: '0.402\n0.371\n0.389' },
+                { name: 'mcp__tgxcode__get_usage', input: {}, ms: 64, output: 'Session 18% · week 41%' },
+            ],
+            { ms: 2216, result: "{ '/forecast': '0.284 0.311 0.297', '/forecast/hourly': '0.402 0.371 0.389' }" });
+        s.say(`A page load makes **one** call, \`GET /forecast\`, from \`src/forecast.js\`. It takes about 0.3s.
+
+The hourly chart will add \`GET /forecast/hourly\`, at about 0.4s, so a cold page would wait on both. Worth caching both under the same five-minute lifetime.`, { last: true });
+        save(s, 40 * MIN);
     }
 
     // Leave one real uncommitted edit in the flaky-test worktree: it is still working.

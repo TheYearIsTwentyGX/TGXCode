@@ -347,6 +347,17 @@ const shots = [
         },
     },
 
+    // A Code Mode turn: scripts with the calls they made under them.
+    {
+        name: 'code-mode',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openSession(page, 'Audit the forecast API calls');
+            await openRun(page);
+            return page.screenshot();
+        },
+    },
+
     // Ctrl+K.
     {
         name: 'palette',
