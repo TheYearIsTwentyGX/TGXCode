@@ -87,7 +87,19 @@
     width: calc(var(--set-aside) - var(--sp-8));
     margin-right: var(--sp-8);
 }
-.settings-toc-list { position: sticky; top: calc(var(--set-top-h, 0px) + var(--sp-6)); display: flex; flex-direction: column; gap: 1px; }
+.settings-toc-list {
+    position: sticky;
+    top: calc(var(--set-top-h, 0px) + var(--sp-6));
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    /* Bounded to what is visible under the pinned head, and scrolling on its own:
+       the list has grown past a laptop screen, and a sticky list taller than the
+       pane cannot be scrolled to its end because the page is what scrolls. */
+    max-height: calc(var(--set-shell-h, 100vh) - var(--set-top-h, 0px) - 2 * var(--sp-6));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
 /* Wide enough for the longest entry on one line, indent included: "While you
    were away" and "Conversation toolbar" wrapped at 172px, hence 196px. */
 .settings-toc-link {
