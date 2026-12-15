@@ -1062,8 +1062,10 @@ marked so that sending again resumes it.
 
 **In the transcript**, each program is a **Script** row: its description, the
 JavaScript when opened, and what it printed and returned. The calls it made sit under
-it, each with its own output. In auto mode a script runs on its own, and its output
-fills in when it finishes.
+it in the same box, indented on a rail that drops from the script's dot, each with its
+own output; times line up on the right at both levels. In auto mode a script runs on
+its own, and its output and run time fill in when it finishes. The `Poll` calls that
+wait for that output are not shown: what they bring back is on the script.
 
 **While it runs**, the status line and the Live card say *Running script…* whenever the
 script has no call of its own in flight, and the call's name while one is. Claude Code's
