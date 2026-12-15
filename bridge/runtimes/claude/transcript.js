@@ -658,6 +658,9 @@ function buildEvents(entries, ctx = {}) {
     // output of a script dispatched in one usually lands in a later one.
     const memory = ctx.scripts || { evals: new Map(), last: null };
     const evals = memory.evals;
+    // `Poll` calls, which wait for a dispatched script's output: never drawn.
+    // Their result is that output, and it goes on the script.
+    const polls = memory.polls || (memory.polls = new Set());
     const failed = new Map();
     // The script a virtual row with no `ranByToolUseId` belongs to: the last one.
     // A script's failure and its `searchTools` lookups are filed that way.
@@ -676,6 +679,11 @@ function buildEvents(entries, ctx = {}) {
         if (target) {
             if (fields.result && target.result) fields = { ...fields, result: { ...target.result, ...fields.result } };
             Object.assign(target, fields);
+            // As the client does with a patch: a call that finished in the
+            // chunk that drew it has its span on it, or the row shows none.
+            if (fields.durationMs == null && fields.resultTs && target.ts) {
+                target.durationMs = Date.parse(fields.resultTs) - Date.parse(target.ts);
+            }
         } else {
             events.push({ id: `${toolId}:result`, kind: 'tool-result', toolId, ts, ...fields });
         }
@@ -827,6 +835,12 @@ function buildEvents(entries, ctx = {}) {
                         events.push(suggestion);
                         continue;
                     }
+                    // Machinery, not a call: see `polls`.
+                    if (b.name === POLL_TOOL) {
+                        polls.add(b.id);
+                        if (polls.size > 50) polls.delete(polls.values().next().value);
+                        continue;
+                    }
                     const ev = {
                         id: b.id, kind: 'tool', ts: e.timestamp,
                         name: b.name, input: b.input || {},
@@ -869,6 +883,19 @@ function buildEvents(entries, ctx = {}) {
             if (resultBlocks.length) {
                 for (const b of resultBlocks) {
                     if (cardToolIds.has(b.tool_use_id)) continue;
+                    // A `Poll`'s result: the outputs of the scripts it waited
+                    // for, each put on its script. Known by its call, or, when
+                    // the call is in a chunk this read did not see, by the
+                    // delivery header only a Poll result opens with.
+                    if (polls.has(b.tool_use_id)
+                        || (!toolsById.has(b.tool_use_id) && isEventDelivery(resultText(b, e)))) {
+                        polls.delete(b.tool_use_id);
+                        for (const out of polledScriptEvents(resultText(b, e))) {
+                            const id = evals.get(out.evalId);
+                            if (id) patch(id, e.timestamp, scriptOutcome(out, e.timestamp));
+                        }
+                        continue;
+                    }
                     // A script that failed: its error, on the script.
                     if (String(b.tool_use_id).startsWith(SCRIPT_ERROR_PREFIX) || failed.has(b.tool_use_id)) {
                         const ofScript = failed.get(b.tool_use_id) || e.ranByToolUseId || lastScript;
@@ -1122,12 +1149,61 @@ function parseScriptOutput(text) {
     };
 }
 
-/** A `repl-eval` envelope from `poll_events`: its output and eval number, or null. */
+/** The `name="value"` attributes of an opening tag's inside. */
+function tagAttrs(inside) {
+    const out = {};
+    for (const m of inside.matchAll(/([\w-]+)="([^"]*)"/g)) out[m[1]] = m[2];
+    return out;
+}
+
+/**
+ * A `repl-eval` envelope: its output, eval number and run time (`ms`, or null),
+ * or null. The attributes are read off the opening tag alone, so an `eval="…"`
+ * in the script's own output cannot pass for its number.
+ */
 function parseScriptEvent(env) {
-    if (typeof env !== 'string' || !/\bkind="repl-eval"/.test(env)) return null;
-    const m = /\beval="(\d+)"/.exec(env);
-    const out = m && parseScriptOutput(env);
-    return out ? { ...out, evalId: m[1] } : null;
+    if (typeof env !== 'string') return null;
+    const open = /^\s*<event\b([^>]*)>/.exec(env);
+    const attrs = open ? tagAttrs(open[1]) : {};
+    if (attrs.kind !== 'repl-eval' || !/^\d+$/.test(attrs.eval || '')) return null;
+    const out = parseScriptOutput(env);
+    const ms = Number(attrs.ms);
+    return out ? { ...out, evalId: attrs.eval, ms: attrs.ms && Number.isFinite(ms) && ms >= 0 ? ms : null } : null;
+}
+
+/**
+ * The script outputs a `Poll` result delivered, as parseScriptEvent gives them.
+ *
+ * In auto mode the CLI usually hands a dispatched script's output to the model
+ * as the result of the `Poll` call waiting for it, not in the `poll_events`
+ * attachment, which it then writes empty (`deliveredVia: "poll_tool"`). The
+ * result opens by naming the nonces of the events it delivers; an `<event>`
+ * with any other nonce, or none, is text quoted inside an event's body, and
+ * the CLI says to treat it so. Each authentic event runs to the next one.
+ */
+const NONCE_LIST = /^\s*<system>authentic event nonces for this delivery:([^<\u2014]*)/;
+function polledScriptEvents(text) {
+    const m = typeof text === 'string' && NONCE_LIST.exec(text);
+    if (!m) return [];
+    const nonces = new Set(m[1].split(/[\s,]+/).filter(n => /^[\w-]+$/.test(n)));
+    const starts = [];
+    for (const t of text.matchAll(/<event\b([^>]*)>/g)) {
+        if (nonces.has(tagAttrs(t[1]).nonce)) starts.push(t.index);
+    }
+    const out = [];
+    starts.forEach((at, i) => {
+        let env = text.slice(at, i + 1 < starts.length ? starts[i + 1] : text.length);
+        const end = env.lastIndexOf('</event>');
+        if (end >= 0) env = env.slice(0, end + '</event>'.length);
+        const ev = parseScriptEvent(env);
+        if (ev) out.push(ev);
+    });
+    return out;
+}
+
+/** Whether a tool result's text is a delivery of events: what only `Poll` returns. */
+function isEventDelivery(text) {
+    return typeof text === 'string' && NONCE_LIST.test(text);
 }
 
 /**
@@ -1148,6 +1224,9 @@ function scriptOutcome(out, ts) {
     const text = [out.log, out.error || out.value].filter(Boolean).join('\n\n');
     return {
         status: out.error ? 'error' : 'ok', resultTs: ts,
+        // How long the script ran, where its event says: an auto-mode script's
+        // result came back at dispatch, so the call's own span is not it.
+        ...(out.ms != null ? { durationMs: out.ms } : {}),
         result: { text, log: out.log, value: out.value, error: out.error, dispatched: false,
             refusal: isScriptHookRefusal(text) ? 'hook' : null },
     };
@@ -1939,4 +2018,5 @@ module.exports = {
     describeTool, stripEnvelope, firstLine, stripCommandTags, parseCommand, commandText,
     parsePeerMessage, trailCheckout,
     SCRIPT_TOOL, POLL_TOOL, SCRIPT_ERROR_PREFIX, isScriptHookRefusal,
+    parseScriptEvent, polledScriptEvents, isEventDelivery,
 };

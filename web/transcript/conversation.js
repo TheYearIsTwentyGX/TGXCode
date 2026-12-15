@@ -905,7 +905,10 @@ export function patchTool(patch, view = SESSION_VIEW) {
     // The searchable text is memoised off this object, and a result is often the
     // half worth searching.
     state.find.text.delete(findKey(view.isAgent ? state.agent : null, entry.ev.id));
-    if (entry.ev.ts && patch.resultTs) {
+    // A patch that says how long the call took is believed over the clock: an
+    // auto-mode script's output arrives well after it ended, and its event says
+    // how long it ran.
+    if (patch.durationMs == null && entry.ev.ts && patch.resultTs) {
         entry.ev.durationMs = Date.parse(patch.resultTs) - Date.parse(entry.ev.ts);
     }
     const wasOpen = entry.node.querySelector('details') ?

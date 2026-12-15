@@ -32,13 +32,15 @@
 // The ends of a script, by mode:
 //
 //   ask modes   its `REPL` tool_result, once it finishes
-//   auto mode   the tool_result is `(dispatched #N)` at once, and the end is a
-//               `poll_events` attachment carrying `<event kind="repl-eval"
-//               eval="N" …>`; until then it is still running
+//   auto mode   the tool_result is `(dispatched #N)` at once, and the end is
+//               an `<event kind="repl-eval" eval="N" …>`, in a `poll_events`
+//               attachment or, more often, in the result of the `Poll` call
+//               waiting for it; until then it is still running
 
 const fs = require('fs');
 
-const { SCRIPT_TOOL, isScriptHookRefusal } = require('./runtimes/claude/transcript');
+const { SCRIPT_TOOL, isScriptHookRefusal, parseScriptEvent, polledScriptEvents, isEventDelivery } =
+    require('./runtimes/claude/transcript');
 
 // The most read in one look. A turn writes a few kilobytes a second; a jump past
 // this is a file replaced or a burst of bookkeeping, and the look skips to near
@@ -64,6 +66,13 @@ const SCRIPT_FIELD = `"name":"${SCRIPT_TOOL}"`;
  */
 function fold(entries, st, since = 0) {
     const refused = [];
+    const ended = (ev) => {
+        const id = ev && st.evals.get(ev.evalId);
+        if (!id) return;
+        st.evals.delete(ev.evalId);
+        st.open.delete(id);
+        if (isScriptHookRefusal([ev.log, ev.error, ev.value].filter(Boolean).join('\n'))) refused.push(id);
+    };
     for (const e of entries) {
         if (!e || e.isSidechain) continue;
         const content = e.message && Array.isArray(e.message.content) ? e.message.content : [];
@@ -76,7 +85,13 @@ function fold(entries, st, since = 0) {
             }
         } else if (e.type === 'user' && !e.isVirtual) {
             for (const b of content) {
-                if (!b || b.type !== 'tool_result' || !st.open.has(b.tool_use_id)) continue;
+                if (!b || b.type !== 'tool_result') continue;
+                // A `Poll` result: the outputs of the scripts it waited for.
+                if (st.evals.size && isEventDelivery(textOf(b.content))) {
+                    for (const ev of polledScriptEvents(textOf(b.content))) ended(ev);
+                    continue;
+                }
+                if (!st.open.has(b.tool_use_id)) continue;
                 const r = e.toolUseResult && typeof e.toolUseResult === 'object' ? e.toolUseResult : {};
                 if (r.asyncDispatched && r.evalId != null) {
                     st.evals.set(String(r.evalId), b.tool_use_id);
@@ -86,15 +101,7 @@ function fold(entries, st, since = 0) {
                 if (isScriptHookRefusal(textOf(b.content))) refused.push(b.tool_use_id);
             }
         } else if (e.type === 'attachment' && e.attachment && e.attachment.type === 'poll_events') {
-            for (const env of e.attachment.envelopes || []) {
-                if (typeof env !== 'string' || !/\bkind="repl-eval"/.test(env)) continue;
-                const m = /\beval="(\d+)"/.exec(env);
-                const id = m && st.evals.get(m[1]);
-                if (!id) continue;
-                st.evals.delete(m[1]);
-                st.open.delete(id);
-                if (isScriptHookRefusal(env)) refused.push(id);
-            }
+            for (const env of e.attachment.envelopes || []) ended(parseScriptEvent(env));
         }
     }
     return refused;
@@ -110,6 +117,7 @@ function textOf(content) {
 function mayMatter(line, st) {
     if (line.includes(SCRIPT_FIELD)) return true;
     if (line.includes('"poll_events"')) return st.evals.size > 0;
+    if (st.evals.size && line.includes('authentic event nonces')) return true;
     if (!st.open.size || !line.includes('"tool_result"')) return false;
     for (const id of st.open.keys()) if (line.includes(id)) return true;
     return false;
