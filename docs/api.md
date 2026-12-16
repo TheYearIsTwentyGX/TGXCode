@@ -1118,7 +1118,9 @@ JavaScript program, and the program calls the real tools (`Bash`, `Read`, MCP to
 A session is in it or not for its whole life — Claude Code pins the mode when the
 session is made and refuses to resume a Code Mode session without it — so the bridge
 keeps it per session (`codeMode` on the summary) and passes it on every start, resume
-and fork. Start one with `codeMode: true` on `POST /api/sessions`.
+and fork. Start one with `codeMode: true` on `POST /api/sessions`. An orchestrator's
+workers are started in it, or not, under the user's `prefs.codeMode.workers`
+(§*The tool routes*, *Code Mode for workers*).
 
 In the events of a Code Mode transcript:
 
@@ -2663,13 +2665,16 @@ file only**, and **applied by the bridge when it spawns `claude`**, not by a cli
 |---|---|---|
 | `mode` | **`"visible"` or `"headless"`**, default `"visible"` | `"headless"` sets `PLAYWRIGHT_MCP_HEADLESS=true` in the environment of each session the bridge starts, so the Playwright MCP server launches its browser without a window. `"visible"` sets nothing and leaves the bridge's own environment in charge. Read at spawn: a session already running keeps the browser it has until its `claude` is restarted. Sessions started outside this bridge (a terminal, VS Code) are unaffected. |
 
-`codeMode` is whether **Start a session** offers Code Mode already ticked. **User file
-only**, and read by the client alone: the bridge never starts a session in Code Mode
-because of it, only because a create call said `codeMode: true`.
+`codeMode` is whether **Start a session** offers Code Mode already ticked, and what an
+orchestrator's workers do about it. **User file only.** `newSessions` is read by the
+client alone: the bridge never starts a session in Code Mode because of it, only because
+a create call said `codeMode: true`. `workers` is applied by the bridge, at each
+`spawn`.
 
 | Key | Type | |
 |---|---|---|
 | `newSessions` | **boolean**, default `false` | The first state of the dialog's *Code Mode (experimental)* box. A session's mode is fixed when it starts; changing this changes no session. |
+| `workers` | **`"default-off"` \| `"default-on"` \| `"agent"` \| `"always-on"` \| `"always-off"`**, default `"default-off"` | Whether the Claude workers an orchestrator starts are in Code Mode (§*Code Mode*), against the `codeMode` its `spawn` passed. `default-off`: only when it passed `true`. `default-on`: unless it passed `false`. `agent`: it must pass `true` or `false` on every Claude worker; one that does not is refused (`400`, below). `always-on` / `always-off`: what it passed is ignored. Any other string is refused on save (`400`) and read as `"default-off"` from a hand-edited file. Read at each spawn, so it reaches workers started after the change and none already running; a queued spawn keeps what it was queued with. A Codex worker is never in Code Mode, whatever this says. |
 
 `autoSettle` is when the bridge archives a session on its own (§*Settling and
 snoozing*). **User file only**, and **applied by the bridge**, by the everyday
@@ -9026,8 +9031,10 @@ All `POST`, all refused remotely, all with the orchestrator's id in the path:
 effort?, task?, runtime?: "claude"|"codex", budget?: {usd?, tokens?}, codeMode?: boolean}` (`budget` is
 capped by `settings.workerBudget`, the lower applying; one with no key for the worker's
 runtime is `400`; §*Budgets*. `codeMode: true` starts a Claude worker in Code Mode,
-§*Code Mode*; anything else, and any Codex worker, starts without it — a worker never
-inherits its orchestrator's mode) → `{queued: false, sessionId, title, cwd, worktree}` (`worktree` is
+§*Code Mode*; a worker never inherits its orchestrator's mode. **What `codeMode` does is
+the user's `prefs.codeMode.workers`** — see *Code Mode for workers* below; only a
+boolean counts as saying anything, and a Codex worker never starts in Code Mode)
+→ `{queued: false, sessionId, title, cwd, worktree, …}` (`worktree` is
 `{path, branch, prep: {ports: {base, count}|null, copied: number, setup: string|null}}` or null — `setup` the
 step's `state`, run only if approved, the worker's first message waiting for it) or `{queued: true, id,
 position, running, maxRunning}`, either with **`runtime`** when the worker runs on Codex
@@ -9055,6 +9062,41 @@ reason?: string}`** is `PUT /api/sessions/:id/orchestrator` with
 `{settings: {usageStop: {autoResume: on}}, by: "agent", reason}`, on the calling
 orchestrator's own id. It changes that orchestrator only, never the default for new
 ones, and its `get_usage` says who last set it.
+
+**Code Mode for workers.** `spawn`'s `codeMode` is *what the orchestrator asked*, and
+the user's `prefs.codeMode.workers` (§*Settings*) decides what that is worth. Only a
+boolean counts: any other value, and a missing one, is "did not say". The decision is
+made once, at `spawn` (also for a spawn that names a `task`, and for one that is
+queued, which keeps it), on the model the worker will run with, and every `spawn`
+reply carries it as **`codeMode {on: boolean, setting: string, asked: boolean|null,
+overridden: boolean, support: "older"|"unknown"|null, text: string|null}`**: `on` is
+whether the worker was started in Code Mode; `setting` the `workers` value applied;
+`asked` what the orchestrator passed; `overridden` true when `always-on` /
+`always-off` went against a boolean it passed; `text` a sentence for the orchestrator
+(`"Code Mode on (the user's setting: default on)"`, `"NOTE: Code Mode off (the user's
+setting: always off; you asked for on) — the setting overrode your codeMode."`), or
+null for a Codex worker that was not asked. By setting, on a Claude worker:
+
+| `workers` | passed `true` | passed `false` | passed nothing |
+|---|---|---|---|
+| `default-off` | on | off | off |
+| `default-on` | on | off | on |
+| `agent` | on | off | **`400`** |
+| `always-on` | on | on | on |
+| `always-off` | off | off | off |
+
+`agent` without a choice is **`400 {error}`** whose text tells the orchestrator to pass
+`codeMode: true` or `codeMode: false`; nothing is started or queued and a `task` is left
+open. A **Codex** worker is never in Code Mode: `on` is false, there is no refusal, and
+`text` says the `codeMode` it passed was ignored. **A model older than 5.5** (Code Mode
+needs 5.5 or later) is not a failure: when the *setting* turned Code Mode on —
+`always-on`, or `default-on` with nothing passed — and the worker's model is known to be
+older (a full model id such as `claude-opus-4-8`, which only a task's model can be),
+the worker starts as an ordinary session, `on` is false, `support` is `"older"` and
+`text` says why. When the model cannot be told (the CLI's own default, `fable`, anything
+unrecognised) Code Mode stays on, `support` is `"unknown"` and `text` says so. An
+orchestrator's own explicit `true` is never second-guessed. The aliases `opus`, `sonnet`
+and `haiku` count as 5.5 or later.
 
 `summary`'s structured fields are each optional: **left out, a field keeps what the
 brief had; `null` or empty clears it.** Empty `text` clears the whole summary,

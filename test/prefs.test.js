@@ -628,7 +628,7 @@ assert.deepStrictEqual(prefs.forCwd().agentBrowser, DEFAULTS.agentBrowser);
 ok('agentBrowser saves, refuses a mode it does not know, and clears');
 
 // Code Mode's default for new sessions: off, a boolean, and yours alone.
-assert.deepStrictEqual(DEFAULTS.codeMode, { newSessions: false }, 'Code Mode starts off');
+assert.deepStrictEqual(DEFAULTS.codeMode, { newSessions: false, workers: 'default-off' }, 'Code Mode starts off');
 prefs.save({ scope: 'user', patch: { codeMode: { newSessions: true } } });
 assert.strictEqual(prefs.forCwd().codeMode.newSessions, true);
 assert.throws(() => prefs.save({ scope: 'user', patch: { codeMode: { newSessions: 'yes' } } }),

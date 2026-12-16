@@ -968,8 +968,13 @@ const SPAWN_WORKER = {
             codeMode: {
                 type: 'boolean',
                 description: 'Start a Claude worker in Claude Code\'s experimental Code Mode, where it '
-                    + 'writes JavaScript that calls its tools. Off unless you pass true; kept for the '
-                    + 'life of the worker. Needs a 5.5 model or later.',
+                    + 'writes JavaScript that calls its tools. Kept for the life of the worker; needs a '
+                    + '5.5 model or later. The user\'s setting decides how much of this is yours: by '
+                    + 'default Code Mode is off unless you pass true, but it may be on unless you pass '
+                    + 'false, always on or off whatever you pass, or yours to choose — in which case you '
+                    + 'MUST pass true or false on every Claude worker and a spawn without it is '
+                    + 'refused. Your brief says which; the result says what happened. A Codex worker '
+                    + 'ignores it.',
             },
             budget: {
                 type: 'object',
@@ -1996,14 +2001,15 @@ async function callSpawnWorker(id, args) {
         prompt: args.prompt, title: args.title, cwd: args.cwd, worktree: args.worktree,
         permissionMode: args.permissionMode, model: args.model, effort: args.effort,
         runtime: args.runtime, budget: args.budget,
-        ...(args.codeMode === true ? { codeMode: true } : {}),
+        ...(typeof args.codeMode === 'boolean' ? { codeMode: args.codeMode } : {}),
     });
     if (failed) return failed;
     const runsAt = `${body.runtime && body.runtime !== 'claude' ? `on ${body.runtime === 'codex' ? 'Codex' : body.runtime}, ` : ''}${modelLine(body)}`;
+    const cm = body.codeMode && body.codeMode.text ? [`    ${body.codeMode.text}`] : [];
     if (body.queued) {
         return say(id, [`Queued: ${body.running} of ${body.maxRunning} workers are already running, so `
             + `this one (position ${body.position}) starts when one finishes its turn. Nothing to do now.`,
-        `    ${runsAt}`, ...overrideLines(body)].join('\n'));
+        `    ${runsAt}`, ...overrideLines(body), ...cm].join('\n'));
     }
     return say(id, [
         `Started worker "${body.title}".`,
@@ -2011,6 +2017,7 @@ async function callSpawnWorker(id, args) {
         `    runs in: ${body.cwd}${body.worktree ? ` (worktree, branch ${body.worktree.branch})` : ''}`,
         `    ${runsAt}`,
         ...overrideLines(body),
+        ...cm,
         'Its reports will arrive in your inbox. End your turn when you have nothing else to do.',
     ].join('\n'));
 }

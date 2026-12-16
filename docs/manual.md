@@ -1028,8 +1028,24 @@ a turn costs.
 Claude Code has an experimental **Code Mode**: instead of calling tools one at a time,
 the agent writes a short JavaScript program that calls them, and runs it. Tick **Code
 Mode (experimental)** in Start a session to use it. **Settings › Code Mode** decides
-whether the box starts ticked; it is off by default. An orchestrator's workers get it
-only when `spawn_worker` asks for it with `codeMode: true`.
+whether the box starts ticked; it is off by default.
+
+**Orchestrators starting workers** (also in Settings › Code Mode) says what happens when
+an orchestrator starts a Claude worker with `spawn_worker`. It never reaches a Codex
+worker, and applies to workers started after you change it:
+
+- *Off unless the orchestrator asks* (the default): Code Mode only when it passes
+  `codeMode: true`.
+- *On unless the orchestrator says no*: Code Mode unless it passes `codeMode: false`.
+- *The orchestrator must choose each time*: a Claude spawn that passes neither is
+  refused with an error telling it to choose, and the orchestrator's brief says so.
+- *Always on* / *Always off*: what the orchestrator passes is ignored, and the
+  `spawn_worker` result says the setting overrode it.
+
+Code Mode needs a 5.5 model or later. If the setting turns it on for a worker whose
+model is known to be older, the worker starts as an ordinary session and the result says
+so; where TGXCode cannot tell the model (the CLI's default), the worker starts in Code Mode
+and the result says it could not tell.
 
 **A session is in Code Mode for life.** Claude Code fixes the mode when the session is
 made and refuses to resume a Code Mode session without it. TGXCode therefore keeps the
