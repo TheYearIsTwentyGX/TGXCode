@@ -59,6 +59,7 @@ const {
     spawnOptsFromTask, isOpenTask, resolveWorkerModel, CHOOSE,
 } = require('./orchestrators');
 const models = require('./models');
+const codeMode = require('./code-mode');
 const runtimes = require('./runtimes');
 const codexModels = require('./codex/models');
 const { CODEX_WINDOW_PREFIX } = require('./orchestrators');
@@ -191,6 +192,14 @@ function userPrefs() {
     try { return prefs.forCwd().orchestrator || {}; } catch { return {}; }
 }
 
+/** The user's Code Mode policy for workers (bridge/code-mode.js); the default if it cannot be read. */
+function codeModePolicy() {
+    try {
+        const v = prefs.forCwd().codeMode;
+        return codeMode.isPolicy(v && v.workers) ? v.workers : codeMode.DEFAULT_POLICY;
+    } catch { return codeMode.DEFAULT_POLICY; }
+}
+
 /** The settings a new orchestrator starts with: the user's defaults from Settings. */
 function defaultSettings() {
     const p = userPrefs();
@@ -314,6 +323,7 @@ function orchestratorBrief(id) {
         '  full only when you need detail, and ask to have the worker summarise itself.',
         '- At most a few workers run at once; extra spawns are queued, not refused.',
         ...modelBrief(o && o.settings, rt),
+        ...codeMode.briefLines(codeModePolicy()),
         '- get_usage shows the account\'s quota. If it passes the configured cutoff,',
         '  TGXCode stops everything: you and your workers mid-turn. Depending on the',
         '  settings it waits for the user, or wakes you once the window resets with a',
@@ -779,6 +789,8 @@ async function spawn(orchId, opts) {
     // Which agent the worker runs on. A task's is the user's pick and wins, as its
     // model does; otherwise what spawn_worker said, otherwise the orchestrator's own.
     const taskItem = opts.task ? store.item(orchId, String(opts.task)) : null;
+    // What spawn_worker said about Code Mode, read before a task's settings replace `opts`.
+    const askedCodeMode = typeof opts.codeMode === 'boolean' ? opts.codeMode : null;
     const taskRuntime = taskItem && taskItem.task ? taskItem.task.runtime || runtimes.DEFAULT : null;
     const runtime = taskRuntime || (opts.runtime ? String(opts.runtime) : runtimeOfSession(orchId));
     if (!runtimes.known(runtime)) {
@@ -830,6 +842,15 @@ async function spawn(orchId, opts) {
     const said = { model: chosen.model, effort: chosen.effort, modelSource: chosen.source,
         overridden: chosen.overridden, ...(codex ? { runtime } : {}) };
     if (!opts.prompt || !String(opts.prompt).trim()) throw refuse(400, 'prompt is required');
+    // Code Mode: the user's policy against what the orchestrator asked. Decided
+    // here, on the model it will run with, so a task and a plain spawn agree and
+    // a queued spawn's reply can say it. Refused before the task is settled.
+    const cm = codeMode.resolveWorkerCodeMode({ policy: codeModePolicy(), asked: askedCodeMode,
+        runtime, model: chosen.model });
+    if (cm.refusal) throw refuse(400, cm.refusal);
+    opts = { ...opts, codeMode: cm.on };
+    said.codeMode = { on: cm.on, setting: cm.setting, asked: cm.asked, overridden: cm.overridden,
+        support: cm.support, text: codeMode.describeCodeMode(cm, { model: chosen.model }) };
     // The orchestrator may tighten its workers' budget, never loosen the user's.
     const capped = budget.tighter(opts.budget || null, o.settings.workerBudget || null);
     const unfit = budget.fitsRuntime(opts.budget || null, runtime);

@@ -164,6 +164,7 @@ const brief = require('./brief');
 const { projectRootOf } = require('./transcript');
 const wispr = require('./wispr');
 const models = require('./models');
+const codeMode = require('./code-mode');
 const handoffMode = require('./handoff-mode');
 
 const VERSION = 1;
@@ -583,6 +584,12 @@ const DEFAULTS = {
         // it was started that way (bridge/flags.js `codeMode`), never because of
         // this, so turning it off later changes no session that exists.
         newSessions: false,
+        // What an orchestrator's Claude workers do about Code Mode, one of
+        // bridge/code-mode.js POLICIES: `default-off` (today: only when
+        // spawn_worker passes codeMode: true), `default-on`, `agent` (it must say,
+        // or the spawn is refused), `always-on`, `always-off`. Read at each spawn
+        // by bridge/orchestration.js; a worker already running keeps its mode.
+        workers: codeMode.DEFAULT_POLICY,
     },
     digest: {
         // Whether coming back to the window shows what happened while you were
@@ -730,7 +737,8 @@ for (const id of brief.SECTION_IDS) {
 // `autoSettle` is how your rail tidies itself, which is about your rail.
 //
 // `codeMode` is whether a new session starts in Claude Code's experimental Code
-// Mode, which is a choice about how your agents run, made per session.
+// Mode, and whether an orchestrator's workers do, which is a choice about how
+// your agents run, made per session.
 //
 // `handoff` is whether one of your agents may change another's permission mode,
 // which is a grant of privilege, and privilege on this machine is yours.
@@ -916,6 +924,7 @@ const SHAPE = {
     },
     codeMode: {
         newSessions: (v) => typeof v === 'boolean',
+        workers: (v) => codeMode.isPolicy(v),
     },
     digest: {
         enabled: (v) => typeof v === 'boolean',

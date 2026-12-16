@@ -304,9 +304,11 @@ async function handle(req, res, url, pathname, seg, who) {
             effort: strOr(body.effort),
             // claude or codex; left out, the orchestrator's own. Checked there.
             runtime: strOr(body.runtime),
-            // Code Mode (experimental) for a Claude worker. Off unless asked:
-            // a worker inherits nothing of its orchestrator's own mode.
-            codeMode: body.codeMode === true,
+            // Code Mode (experimental) for a Claude worker: true, false, or null
+            // for "did not say". What it means is the user's setting
+            // (prefs codeMode.workers), resolved in orchestration.spawn; a worker
+            // inherits nothing of its orchestrator's own mode.
+            codeMode: typeof body.codeMode === 'boolean' ? body.codeMode : null,
             // {usd} or {tokens}; capped by the workerBudget setting. Checked here
             // for shape, in orchestration.spawn for the runtime.
             budget: (() => {

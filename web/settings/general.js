@@ -626,6 +626,19 @@ export const SETTINGS = [
                 note: 'Only whether the box in Start a session starts ticked. A session is in '
                     + 'Code Mode for life once started that way, and stays as it is when this '
                     + 'changes. Needs a Claude 5.5 model or later on a first-party login.' },
+            { key: 'workers', type: 'choice',
+                label: 'Orchestrators starting workers',
+                options: [
+                    ['default-off', 'Off unless the orchestrator asks'],
+                    ['default-on', 'On unless the orchestrator says no'],
+                    ['agent', 'The orchestrator must choose each time'],
+                    ['always-on', 'Always on, whatever it asks'],
+                    ['always-off', 'Always off, whatever it asks'],
+                ],
+                note: 'For the Claude workers an orchestrator starts; a Codex worker never uses Code '
+                    + 'Mode. \u201cMust choose\u201d refuses a spawn that does not say. \u201cAlways on\u201d '
+                    + 'starts a worker on a model older than 5.5 as an ordinary session and says so '
+                    + 'in the spawn result. Applies to workers started from now on.' },
         ],
     },
     // Claude Code's own settings — a different owner's files, and a group
