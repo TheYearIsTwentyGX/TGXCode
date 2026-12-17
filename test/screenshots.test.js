@@ -240,7 +240,7 @@ function rgbaOf(w, h, fn) {
     const projects = path.join(home, '.claude', 'projects');
     const files = fs.readdirSync(projects).flatMap(d => fs.readdirSync(path.join(projects, d))
         .filter(f => f.endsWith('.jsonl')).map(f => path.join(projects, d, f)));
-    assert.strictEqual(files.length, 9, 'nine conversations');
+    assert.strictEqual(files.length, 10, 'ten conversations');
     for (const f of files) {
         const entries = fs.readFileSync(f, 'utf8').trim().split('\n').map(l => JSON.parse(l));
         assert.ok(entries.some(e => e.type === 'ai-title'), `${path.basename(f)} has a title`);
@@ -249,7 +249,7 @@ function rgbaOf(w, h, fn) {
         for (const e of entries) assert.strictEqual(e.sessionId, sid);
         for (const e of entries.filter(x => x.cwd)) assert.ok(fs.existsSync(e.cwd), `${e.cwd} exists`);
     }
-    ok('nine conversations, each parsing, titled, and in a directory that exists');
+    ok('ten conversations, each parsing, titled, and in a directory that exists');
 
     // 3. The orchestrator names workers that have transcripts and worktrees.
     const orch = JSON.parse(fs.readFileSync(path.join(stateDir, 'tgxcode', 'orchestrators.json'), 'utf8'));

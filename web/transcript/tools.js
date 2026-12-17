@@ -338,7 +338,7 @@ function toolBody(ev) {
     if (ev.name === 'REPL') {
         // What it logged, then what it came to. The calls it made are drawn
         // under the row, each with its own output.
-        if (r.dispatched) out.push(note('Running on its own; its output comes when it finishes.'));
+        if (r.dispatched) out.push(note('Ran on its own. Its output has not reached the transcript.'));
         // Auto mode turning the whole script down because a hook changed one of
         // its calls — in practice TGXCode's own secrets hook. Said in our words
         // above Claude Code's, because theirs never names the hook.

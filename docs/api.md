@@ -1137,8 +1137,21 @@ In the events of a Code Mode transcript:
   agent should call the `secret-exec` wrapper itself or the session should leave auto
   mode. A `notice` of kind `code_mode_hook` says the same live.
 - **`dispatched: true`** means the script was handed off (auto mode) and its output has
-  not been written yet. It arrives later as a `tool-result` patch on the script, with
-  `dispatched: false` and the four fields filled. On a full read it is already merged.
+  not been written yet. It arrives later as a **`tool-result` patch on the script**
+  (`toolId` is the script's `id`), with `status`, `resultTs`, `dispatched: false`, the
+  four fields filled, and **`durationMs`: how long the script ran**, from Claude Code's
+  own count. Take `durationMs` from the patch when it carries one; the span from the
+  call to `resultTs` is when the output was delivered, not how long the script took. On
+  a full read it is already merged. Claude Code delivers the output either in a
+  `poll_events` attachment or, in most real runs, as the result of the `Poll` call
+  waiting for it; both reach you as this patch. A script whose output never came (the
+  turn was stopped while it ran) keeps `dispatched: true` and the `status` it was
+  dispatched with, `"ok"`; it is never `"pending"`.
+- **`Poll` calls are not events.** `Poll` is auto mode's wait for a dispatched script's
+  output; it has no input and its result is that output, which goes on the script. A
+  client that drew Poll rows stops getting them: no `tool` event named `Poll` and no
+  `tool-result` for one. A client that kept them out of its counts already has nothing
+  to change.
 - **Each call the script made is an ordinary `tool` event carrying `ranBy`**, the
   script's `id`, with its own `result` filled as for any call. Draw it under its script.
   On a full read the calls follow their script; **on a live tail a call can arrive one

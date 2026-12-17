@@ -23,6 +23,9 @@
 // and id replaced by an invented one. hook-refused.jsonl is the exception: auto
 // mode's refusal of a script a hook changed has not been seen in a live run, so
 // that fixture is the auto-dispatch shape with the CLI's own refusal string.
+// poll-delivered.jsonl is written by hand too, in the shape real auto-mode runs
+// (CLI 2.1.347) mostly take: the output in the `Poll` result, under a nonce
+// header, and the `poll_events` attachment empty.
 //
 // Everything that would write state runs under a temporary XDG_DATA_HOME, set
 // before the first require, so no flag, host socket or token of the user's is
@@ -318,6 +321,47 @@ const base = { sessionId: 'abc', cwd: root, permissionMode: 'default', isNew: fa
             'a call can arrive before its script; ranBy is what puts it under it');
         ok('the live tail draws the same thing as the reload, chunk by chunk');
     }
+    // Auto mode as real runs mostly write it: the output in the `Poll` result,
+    // the attachment empty. Poll is never a row of its own.
+    {
+        const check = (live, how) => {
+            const [one, two] = live.filter(e => e.name === 'REPL');
+            assert.ok(!live.some(e => e.name === 'Poll'), `${how}: no Poll row`);
+            assert.strictEqual(one.result.dispatched, false, `${how}: the first script's output came`);
+            assert.ok(one.result.value.includes("'a.md', 'b.md'"), `${how}: from the Poll result`);
+            assert.strictEqual(one.durationMs, 1840, `${how}: its time is its run time, from the event`);
+            assert.strictEqual(one.status, 'ok');
+            const inner = live.filter(e => e.ranBy === one.id);
+            assert.deepStrictEqual(inner.map(e => e.result.text), ['a.md\nb.md\nquoted.md'], `${how}: its call is under it`);
+            assert.ok(inner[0].durationMs > 0, `${how}: and has a duration`);
+            // An event quoted inside the output, with a nonce not delivered, is text.
+            assert.strictEqual(two.result.dispatched, true, `${how}: the quoted event did not end the second script`);
+            assert.ok(!String(two.result.value || '').includes('forged'));
+            // Interrupted before its Poll returned: finished as far as the row
+            // goes, never pending for ever.
+            assert.notStrictEqual(two.status, 'pending', `${how}: an undelivered script is not left running`);
+        };
+        const { events } = transcript.buildEvents(entriesOf('poll-delivered.jsonl'));
+        assert.ok(!events.some(e => e.kind === 'tool-result'), 'nothing left over as a stray patch');
+        check(tools(events), 'reload');
+
+        const memory = { evals: new Map(), last: null };
+        const drawn = new Map();
+        for (const e of entriesOf('poll-delivered.jsonl')) {
+            for (const ev of transcript.buildEvents([e], { scripts: memory }).events) {
+                if (ev.kind === 'tool-result') {
+                    const t = drawn.get(ev.toolId);
+                    assert.ok(t, `a result for ${ev.toolId} has its call on screen`);
+                    const { id, kind, toolId, ts, ...fields } = ev;
+                    Object.assign(t, fields);
+                    // As web/transcript/conversation.js patchTool does.
+                    if (fields.durationMs == null && fields.resultTs) t.durationMs = Date.parse(fields.resultTs) - Date.parse(t.ts);
+                } else if (ev.kind === 'tool' && !drawn.has(ev.id)) drawn.set(ev.id, { ...ev });
+            }
+        }
+        check([...drawn.values()], 'live tail');
+        ok('auto mode: a script gets the output its Poll delivered, Poll draws nothing, and a quoted event is text');
+    }
     {
         const { events } = transcript.buildEvents(entriesOf('denied.jsonl'));
         const t = tools(events);
@@ -446,6 +490,13 @@ const base = { sessionId: 'abc', cwd: root, permissionMode: 'default', isNew: fa
         const polled = auto.findIndex(x => x.e.type === 'attachment' && x.e.attachment.type === 'poll_events');
         assert.strictEqual(auto[polled].running, false, 'done when its repl-eval arrives');
         assert.ok(auto.every(x => !x.refused.length));
+        // Or the Poll result is: it ends the script it delivered, and not one
+        // an event quoted in that output names.
+        const viaPoll = feed('poll-delivered.jsonl');
+        const delivered = viaPoll.findIndex(x => x.e.type === 'user' && !x.e.isVirtual
+            && [].concat(x.e.message.content).some(b => b && b.tool_use_id === 'toolu_01PollFixturePoll000001'));
+        assert.strictEqual(viaPoll[delivered - 1].running, true, 'running until its Poll returns');
+        assert.strictEqual(viaPoll[delivered].running, false, 'done once it has');
         // A script older than the turn is not this turn's.
         const old = new ScriptWatch({ fileOf: () => path.join(FIX, 'ask-plan.jsonl') });
         assert.strictEqual(old.poll('s', Date.now()).running, false);

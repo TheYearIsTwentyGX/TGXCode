@@ -494,17 +494,66 @@
 body.term-resizing { user-select: none; cursor: row-resize; }
 
 
-/* A Code Mode script and the calls it made. The calls are whole .ev rows, so
-   they keep the seams and dots every call has; under the script they lose the
-   time gutter and step in behind a rule, which is what says whose they are. */
+/* A Code Mode script and the calls it made: one block. The calls are whole .ev
+   rows, held under the script's <details> rather than inside it so they read
+   without opening it, and drawn as the rest of the script's box: the same
+   ground, no corners or margin of their own, no seams between them. Seams are
+   for the boundary between one call and the next in a run (above); belonging
+   is said by indent and by a rail dropped from the script's status dot.
+
+   Geometry, from the summary above: the dot is 6px at --sp-7 from the edge
+   and the name starts --sp-4 after it. The rail runs down the dot's centre and
+   a call's dot sits where the script's name starts. Every summary keeps the
+   same right padding, so durations end on one line at both levels. */
 .script-calls:empty { display: none; }
 .script-calls {
-    margin: 0 0 var(--sp-2) var(--sp-7);
-    padding-left: var(--sp-4);
-    border-left: 2px solid var(--s3);
+    --script-indent: calc(var(--sp-7) + 6px + var(--sp-4));
+    position: relative;
+    margin: 0 0 var(--sp-2);
+    padding-bottom: var(--sp-2);
+    background: var(--s2);
+    border-bottom-left-radius: var(--r);
+    border-bottom-right-radius: var(--r);
+    overflow: hidden;
+}
+.script-calls::before {
+    content: "";
+    position: absolute;
+    left: calc(var(--sp-7) + 2.5px);
+    top: calc(-1 * var(--sp-6));
+    bottom: var(--sp-4);
+    width: 1px;
+    background: var(--s5);
+    pointer-events: none;
+}
+/* The script's own box gives its lower corners and margin to its calls. */
+.ev-body:has(> .script-calls:not(:empty)) > .tool {
+    margin-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+/* In a run the block meets the next call on a seam, as any call does. */
+.ev-tool:has(+ .ev-tool) > .ev-body > .script-calls {
+    margin-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
 }
 .script-calls > .ev { display: block; padding-top: 0; padding-bottom: 0; }
 .script-calls > .ev > .ev-time { display: none; }
-.script-calls > .ev > .ev-body > .tool { margin: 0; }
-.script-calls > .ev + .ev > .ev-body > .tool { border-top: 1px solid var(--s1); }
+/* Five classes, to win over the run's seam rules, which match these rows too. */
+.script-calls > .ev.ev-tool > .ev-body > .tool {
+    margin: 0;
+    background: transparent;
+    border-top: 0;
+    border-radius: 0;
+}
+.script-calls .tool > summary {
+    padding: var(--sp-3) var(--sp-7) var(--sp-3) var(--script-indent);
+}
+.script-calls .tool > summary::before { width: 5px; height: 5px; }
+.script-calls .tool .tname { font-size: var(--fs-sm); }
+.script-calls .tool:not([data-status="error"]) .tname { color: var(--text-3); }
+.script-calls .tool-body { padding-left: var(--script-indent); }
+/* The box clips what overhangs it, a focus ring included: drawn inside. */
+.script-calls .tool > summary:focus-visible { outline-offset: calc(-1 * var(--focus-w)); }
 .tool.script .tname { color: var(--blue); }
