@@ -25,7 +25,10 @@
 // that fixture is the auto-dispatch shape with the CLI's own refusal string.
 // poll-delivered.jsonl is written by hand too, in the shape real auto-mode runs
 // (CLI 2.1.347) mostly take: the output in the `Poll` result, under a nonce
-// header, and the `poll_events` attachment empty.
+// header, and the `poll_events` attachment empty. question-beside-call.jsonl is
+// hand-written from a real ask-mode run (CLI 2.1.337): a script that asked a
+// question beside a subagent, its `host-row`s, and the virtual rows written when
+// it ended.
 //
 // Everything that would write state runs under a temporary XDG_DATA_HOME, set
 // before the first require, so no flag, host socket or token of the user's is
@@ -518,6 +521,118 @@ const base = { sessionId: 'abc', cwd: root, permissionMode: 'default', isNew: fa
             }
         }
         ok('a script auto mode refused over a hook carries result.refusal "hook"');
+    }
+
+    // --- a question answered while its script runs on ----------------------------
+    //
+    // The run this was found in: a script asked a question beside a subagent,
+    // the answer went in at once, and Claude Code wrote the answers only when
+    // the subagent was done, a minute later. On a live tail the question was
+    // drawn from its `host-row`, so the row with the answers came as a second
+    // `tool` event for an id already on screen, which every client drops. It
+    // read as answered with nothing picked, and a refresh in that minute showed
+    // the same.
+    {
+        const QUESTION = 'toolu_cc_000000000000000000000000question';
+        const TEXT = 'Which server should I install?';
+        const lines = entriesOf('question-beside-call.jsonl');
+        // A client: the first event for an id is drawn, a repeat is dropped,
+        // and a patch is merged into what is drawn.
+        const replay = (chunks, merge = (evs) => evs) => {
+            const memory = { evals: new Map(), last: null };
+            const drawn = new Map();
+            for (const chunk of chunks) {
+                for (const ev of merge(transcript.buildEvents(chunk, { scripts: memory }).events)) {
+                    if (ev.kind === 'tool-result') {
+                        const t = drawn.get(ev.toolId);
+                        if (!t) continue;
+                        const { id, kind, toolId, ts, ...fields } = ev;
+                        Object.assign(t, fields);
+                    } else if (ev.kind === 'tool' && !drawn.has(ev.id)) drawn.set(ev.id, { ...ev });
+                }
+            }
+            return drawn;
+        };
+        // Claude Code writes the script's end in one go, so a tail reads it as
+        // one chunk; the reader is held to a line at a time as well.
+        const end = lines.findIndex(e => e.type === 'user' && !e.isVirtual && e.toolUseResult);
+        const chunkings = {
+            'the script\'s end in one chunk': [...lines.slice(0, end).map(e => [e]), lines.slice(end)],
+            'a line at a time': lines.map(e => [e]),
+        };
+        for (const [how, chunks] of Object.entries(chunkings)) {
+            const live = replay(chunks).get(QUESTION);
+            assert.strictEqual(live.status, 'ok', how);
+            assert.deepStrictEqual(live.result && live.result.answers, { [TEXT]: 'Official' },
+                `${how}: the answers written when the script ended reach a client that drew the call from its host-row`);
+            assert.strictEqual(live.resultTs, '2026-01-01T10:01:00.000Z',
+                `${how}: and the call still ends when it did, not when the script did`);
+            const agent = replay(chunks).get('toolu_cc_00000000000000000000000000agent1');
+            assert.strictEqual(agent.result.text, 'Looks fine.', `${how}: the same for any call the script made`);
+        }
+        // Drawn whole, the call is drawn once, with its answers.
+        const whole = transcript.buildEvents(lines).events.filter(e => e.id === QUESTION || e.toolId === QUESTION);
+        assert.strictEqual(whole.length, 1, 'a full read has no patch for a call it drew');
+        // Read from the virtual row on, as a window starting there would: drawn
+        // from it, and patched, in that order.
+        const fromVirtual = transcript.buildEvents(lines.slice(-2)).events.map(e => e.kind);
+        assert.deepStrictEqual(fromVirtual, ['tool', 'tool-result']);
+        ok('a script\'s call drawn from its host-row gets the result written when the script ends');
+
+        // The turn index, read a line at a time, settles the question too.
+        const { TurnIndex } = require('../bridge/turn-index.js');
+        const file = path.join(root, 'question-beside-call.jsonl');
+        fs.writeFileSync(file, '');
+        const index = new TurnIndex(path.join(root, 'turns'));
+        let marks;
+        for (const chunk of chunkings['the script\'s end in one chunk']) {
+            fs.appendFileSync(file, chunk.map(e => JSON.stringify(e) + '\n').join(''));
+            marks = index.update('question-beside-call', file).marks;
+        }
+        const mark = marks.find(m => m.id === QUESTION);
+        assert.strictEqual(mark.kind, 'question');
+        assert.strictEqual(mark.status, 'ok', 'the rail does not say "still waiting" for good');
+        assert.ok(mark.result, 'and has its outcome');
+        ok('the turn index settles a question whose answers came with the script\'s end');
+
+        // Before the script ends the transcript has no answers at all. The
+        // bridge gave them, so it says them.
+        const givenAnswers = require('../bridge/given-answers.js');
+        givenAnswers.clear();
+        const SID = 'question-beside-call';
+        givenAnswers.record(SID, QUESTION, [{ id: null, question: TEXT, answers: ['Official'] }]);
+        const upToAnswer = lines.slice(0, lines.findIndex(e => e.type === 'host-row'
+            && e.block.type === 'tool_result' && e.block.tool_use_id === QUESTION) + 1);
+        const reload = givenAnswers.merge(transcript.buildEvents(upToAnswer).events, SID).find(e => e.id === QUESTION);
+        assert.deepStrictEqual(reload.result.answers, { [TEXT]: 'Official' }, 'a refresh in the gap shows the answers');
+        assert.match(reload.result.text, /Official/);
+        const tail = replay(upToAnswer.map(e => [e]), (evs) => givenAnswers.merge(evs, SID)).get(QUESTION);
+        assert.deepStrictEqual(tail.result.answers, { [TEXT]: 'Official' }, 'and so does the live tail, on the call finishing');
+        const pending = givenAnswers.merge(transcript.buildEvents(upToAnswer.slice(0, -1)).events, SID)
+            .find(e => e.id === QUESTION);
+        assert.strictEqual(pending.result, null, 'not on a call the transcript has not seen finish');
+        assert.strictEqual(givenAnswers.merge(transcript.buildEvents(upToAnswer).events, 'another-session')
+            .find(e => e.id === QUESTION).result, null, 'nor on another session\'s read');
+        // Once the transcript has its own, they are what is shown, and the record goes.
+        givenAnswers.merge(transcript.buildEvents(lines).events, SID);
+        const after = givenAnswers.merge(transcript.buildEvents(upToAnswer).events, SID).find(e => e.id === QUESTION);
+        assert.strictEqual(after.result, null, 'forgotten once the transcript holds the answers');
+        ok('answers the bridge gave are shown until the transcript has them');
+
+        // The runner records them as it answers, keyed by the call the ask was for.
+        givenAnswers.clear();
+        const r = new Runner({ sessionId: SID, cwd: root, isNew: true });
+        const sent = [];
+        r._write = (line) => sent.push(line);
+        r.pendingPermission = { id: 'req-1', kind: 'question', tool: 'AskUserQuestion', toolUseId: QUESTION,
+            input: { questions: [{ question: TEXT, options: [{ label: 'Official' }, { label: 'Community' }] }] } };
+        const res = r.answerPermission('req-1', 'allow', { answers: { [TEXT]: 'Official' } });
+        assert.deepStrictEqual(res, { ok: true });
+        assert.strictEqual(sent.length, 1, 'the answer went to the CLI');
+        const shown = givenAnswers.merge(transcript.buildEvents(upToAnswer).events, SID).find(e => e.id === QUESTION);
+        assert.deepStrictEqual(shown.result.answers, { [TEXT]: 'Official' });
+        givenAnswers.clear();
+        ok('the runner records a question\'s answers against its call');
     }
 
     console.log(`\n${pass} passed`);

@@ -742,6 +742,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/keymap.js` | The shortcuts that may be rebound, and the grammar for writing one down |
 | `bridge/models.js` | The models and effort levels every picker offers, with a line on when each fits — the one list the composer, the Start dialog, the orchestrator settings and `spawn_worker` read (`GET /api/models`, and the `tgx-models` `<meta>` tag) |
 | `bridge/spinner.js` | What a turn in progress calls itself, out of `~/.tgxcode/verbs/` |
+| `bridge/given-answers.js` | The answers the bridge gave a question, laid on its call on every read until the transcript has them: a Code Mode script's call has none on disk until the script ends |
 | `bridge/script-watch.js` | Whether a busy Code Mode session's script is running, read from its transcript (the stream never shows the script), for `Running script…`; and the auto-mode refusal a hook-changed call causes |
 | `bridge/spinner-verbs.json` | The verb catalogue, and the seed for that directory |
 | `bridge/suggestions.js` | What you did about a suggested follow-up |

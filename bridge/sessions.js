@@ -32,6 +32,7 @@ const { scanMeta, parseLines, buildEvents, readSubagentIndex,
 const codex = require('./runtimes/codex/transcript');
 const hookLog = require('./codex/hook-log');
 const sessionNotes = require('./session-notes');
+const givenAnswers = require('./given-answers');
 const codexItems = require('./codex/items');
 const runtimes = require('./runtimes');
 const { TurnIndex } = require('./turn-index');
@@ -848,7 +849,7 @@ class SessionIndex extends EventEmitter {
 
         const sessionDir = path.join(rec.dir, sessionId);
         const subagentsByToolUse = readSubagentIndex(sessionDir);
-        const { events } = buildEvents(entries, { subagentsByToolUse });
+        const events = givenAnswers.merge(buildEvents(entries, { subagentsByToolUse }).events, sessionId);
 
         // Rows of the bridge's own — a worktree's setup result (bridge/session-notes.js).
         return { summary: this._summary(rec), events: sessionNotes.merge(events, sessionId, 0, null), offset: consumed };
@@ -1030,7 +1031,7 @@ class SessionIndex extends EventEmitter {
         const { entries, consumed } = parseLines(buf);
         const sessionDir = path.join(rec.dir, sessionId);
         const subagentsByToolUse = readSubagentIndex(sessionDir);
-        const { events } = buildEvents(entries, { subagentsByToolUse });
+        const events = givenAnswers.merge(buildEvents(entries, { subagentsByToolUse }).events, sessionId);
         return { summary: this._summary(rec),
             events: sessionNotes.merge(events, sessionId, from, to === null ? null : from + buf.length),
             offset: from + consumed };
@@ -1086,7 +1087,8 @@ class SessionIndex extends EventEmitter {
         const { entries, consumed } = parseLines(buf);
         const sessionDir = path.join(rec.dir, sessionId);
         const subagentsByToolUse = readSubagentIndex(sessionDir);
-        const { events } = buildEvents(entries, { subagentsByToolUse, scripts: this._scriptMemory(sessionId) });
+        const events = givenAnswers.merge(
+            buildEvents(entries, { subagentsByToolUse, scripts: this._scriptMemory(sessionId) }).events, sessionId);
 
         return { reset: false, offset: offset + consumed, events: sessionNotes.merge(events, sessionId, offset) };
     }
