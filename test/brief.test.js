@@ -134,16 +134,19 @@ const yes = (names) => (n) => (names.includes(n) ? true : n.startsWith('no') ? f
     const plain = brief.compose({ brief: {}, features: feats() });
     const cm = brief.compose({ brief: {}, features: feats({ codeMode: true }) });
     const words = cm.text.split(/\s+/).length;
-    assert.ok(words <= 280, `the Code Mode brief stays within the cap (${words} words)`);
+    // 330 rather than the default's 280: a script that awaits a subagent holds
+    // the whole turn, and saying so is what keeps the user able to talk to it.
+    assert.ok(words <= 330, `the Code Mode brief stays within the cap (${words} words)`);
     assert.deepStrictEqual(cm.problems, []);
     assert.doesNotMatch(cm.text, /\{\{/);
     for (const want of [/`\$` for the shell/, /`file\(\)`, `edit\(\)` and `write\(\)`/, /`tools\.X\(\{\.\.\.\}\)`/,
-        /searchTools\('tgxcode'\)/, /describeTool\(name\)/, /Await every call/, /each call on its own card/]) {
+        /searchTools\('tgxcode'\)/, /describeTool\(name\)/, /Await every call/, /each call on its own card/,
+        /Start a subagent with `run_in_background: true`/, /holds your whole turn/]) {
         assert.match(cm.text, want);
     }
     for (const id of ['sessions', 'tasks', 'secrets', 'browser']) assert.match(cm.text, new RegExp(`Topics: .*\\b${id}\\b`));
     // Only for Code Mode.
-    assert.doesNotMatch(plain.text, /searchTools|tools\.X|secret-exec/);
+    assert.doesNotMatch(plain.text, /searchTools|tools\.X|secret-exec|run_in_background/);
     assert.match(plain.text, /use it as \$NAME in Bash/);
     // The secrets line names the wrapper this bridge's hook leaves alone.
     assert.ok(cm.text.includes(brief.SECRET_EXEC), 'the wrapper call is spelled out');

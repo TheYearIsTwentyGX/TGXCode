@@ -375,8 +375,10 @@ class Runner extends EventEmitter {
         // Tasks the CLI reported that the turn is still waiting on — a Code Mode
         // script's long command, `task_started` with `is_backgrounded: false`.
         // Not background work, and its finish is not news either: the call's own
-        // result says it. Kept only so that finish is not logged as a background
-        // task's. taskId -> true; see _noteTask.
+        // result says it. Kept so that finish is not logged as a background
+        // task's, and so a subagent the script is waiting on can be moved to the
+        // background (moveToBackground). taskId -> {toolUseId, type, since}; see
+        // _noteTask.
         this._foreground = new Map();
         // A Code Mode script running with none of its calls in flight, which the
         // stream says nothing about. Told by bridge/script-watch.js, which reads
@@ -971,6 +973,52 @@ class Runner extends EventEmitter {
             if (!this._write(this.adapter.turn(entry, { handOver: true }))) { entry.handed = false; break; }
         }
         this._queueChanged();
+        // A subagent a Code Mode script is waiting on holds the turn until it
+        // ends, and the message just handed over is read only after that. The
+        // CLI moves a subagent the model called itself to the background for a
+        // queued message, but not one a script called, so that is done here.
+        if (waiting.some(q => q.handed)) this.moveToBackground({ why: 'message' }).catch(() => {});
+    }
+
+    /** Foreground subagents a script is waiting on: `[taskId, {toolUseId, type, since}]`. */
+    foregroundAgents() {
+        return [...this._foreground].filter(([, t]) => t.type === 'local_agent' && t.toolUseId);
+    }
+
+    /**
+     * Move the subagents a Code Mode script is waiting on to the background:
+     * all of them, or the one `taskId` names. The script's call returns at once
+     * with a "running in the background" result and the turn goes on; the
+     * subagent runs to its own `task_notification`, as one started with
+     * `run_in_background` does. Nothing is killed.
+     *
+     * `why` is `message` for the move a handed-over message makes, which says so
+     * in a notice, because the script then gets a launch receipt where it
+     * expected a report; `user`, the button, says nothing.
+     *
+     * @returns {Promise<number>} how many the process said it moved
+     */
+    async moveToBackground({ taskId = null, why = 'user' } = {}) {
+        if (!this.proc || typeof this.adapter.background !== 'function') return 0;
+        // One already asked about is left alone, so a second hand-over during
+        // the round trip does not ask again; the CLI's `task_updated` then moves
+        // each to `background`.
+        const targets = this.foregroundAgents().filter(([id, t]) => (!taskId || id === taskId) && !t.moving);
+        if (!targets.length) return 0;
+        for (const [, t] of targets) t.moving = true;
+        const results = await Promise.all(targets.map(([, t]) =>
+            this.adapter.background(t.toolUseId).catch(() => false)));
+        const moved = results.filter(Boolean).length;
+        targets.forEach(([, t], i) => { if (!results[i]) t.moving = false; });
+        if (moved && why === 'message') {
+            this.emit('notice', {
+                level: 'info', kind: 'subagent_backgrounded',
+                text: `${moved === 1 ? 'A subagent the script was waiting on was' : `${moved} subagents the script was waiting on were`} `
+                    + 'moved to the background so Claude can read your message. The script got a launch receipt '
+                    + 'instead of the report, which arrives later as a notification.',
+            });
+        }
+        return moved;
     }
 
     /**
@@ -2360,7 +2408,7 @@ class Runner extends EventEmitter {
                 // A command a script waited for in the foreground, finishing. Its
                 // call's result is the news; logging it as a background task's
                 // end would be reporting work nobody sent off.
-                if (this._foreground.delete(ev.taskId)) break;
+                if (this._foreground.delete(ev.taskId)) { this.emit('status', this.status()); break; }
                 // A background task finished — a subagent, or a command. The
                 // stream is here whether or not anybody is watching the session,
                 // which the transcript's copy of the same news is not: a log that
@@ -2742,14 +2790,15 @@ class Runner extends EventEmitter {
         const before = this.background.size;
         if (ev.state === 'foreground') {
             // Kept small: a finish that never came must not grow this for good.
-            this._foreground.set(id, true);
+            this._foreground.set(id, { toolUseId: ev.toolUseId || null, type: ev.taskType || null, since: Date.now() });
             if (this._foreground.size > 50) this._foreground.delete(this._foreground.keys().next().value);
+            if (!quiet) this.emit('status', this.status());
             return;
         }
         if (ev.state === 'started') {
             // Moved to the background after starting in the foreground: from
             // here on it is background work like any other, and its finish is.
-            this._foreground.delete(id);
+            if (this._foreground.delete(id) && !quiet) this.emit('status', this.status());
             if (this.background.has(id)) return;
             this.background.set(id, { type: ev.taskType || null, startedAt: Date.now() });
         } else if (ev.state === 'done') {
@@ -2818,6 +2867,12 @@ class Runner extends EventEmitter {
             // Background tasks this process is still running. A session can be
             // `idle` with this above zero, and then it is not free to restart.
             background: this.proc ? this.background.size : 0,
+            // Subagents a Code Mode script is waiting on, which hold the turn
+            // until they end. Each can be moved to the background
+            // (moveToBackground); a message handed over mid-turn does that.
+            foreground: this.proc ? this.foregroundAgents().map(([taskId, t]) => ({
+                taskId, type: t.type, since: t.since,
+            })) : [],
             // A model/effort change waiting for those to finish, or null.
             pendingSettings: this.pendingSettings,
             // The messages themselves, not just a count: the composer renders one

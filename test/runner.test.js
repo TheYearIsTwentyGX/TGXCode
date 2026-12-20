@@ -108,6 +108,45 @@ function toolTurn(m, ms) {
     }, ms);
 }
 
+// A Code Mode script waiting on a subagent it called in the foreground, the way
+// 2.1.337 reports one: \`task_started\` with \`is_backgrounded: false\` on the
+// script's \`toolu_cc_\` id, beside a long foreground command the script also
+// waits on. The script ends when its subagent is moved to the background
+// (\`background_tasks\`, answered below) or after the given milliseconds, and
+// whatever was handed over meanwhile is folded in then.
+let script = null;
+function fgAgentTurn(m, ms) {
+    running = true;
+    life(m.uuid, 'queued');
+    life(m.uuid, 'started');
+    log(m);
+    out({ type: 'assistant', message: { role: 'assistant',
+        content: [{ type: 'tool_use', id: 'toolu_repl', name: 'REPL', input: { code: 'await tools.Agent({})' } }] } });
+    out({ type: 'system', subtype: 'task_started', task_id: 'fg-agent', task_type: 'local_agent',
+        tool_use_id: 'toolu_cc_agent1', is_backgrounded: false, session_id: sessionId });
+    out({ type: 'system', subtype: 'task_started', task_id: 'fg-shell', task_type: 'local_bash',
+        tool_use_id: 'toolu_cc_shell1', is_backgrounded: false, session_id: sessionId });
+    script = { m, timer: setTimeout(() => endScript('report'), ms) };
+}
+function endScript(how) {
+    if (!script) return;
+    const { m, timer } = script;
+    script = null;
+    clearTimeout(timer);
+    const folded = held.splice(0);
+    for (const f of folded) { life(f.uuid, 'started'); log(f, { folded: true }); }
+    out({ type: 'user', message: { role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'toolu_repl', content: how }] } });
+    setTimeout(() => {
+        for (const f of folded) life(f.uuid, 'completed');
+        out({ type: 'result', subtype: 'success', is_error: false,
+            result: how + (folded.length ? ':' + folded.map(textOf).join('|') : ''),
+            duration_ms: 1, num_turns: 1, total_cost_usd: 0, session_id: sessionId });
+        life(m.uuid, 'completed');
+        running = false;
+    }, 30);
+}
+
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
     let m;
     try { m = JSON.parse(line); } catch { return; }
@@ -116,6 +155,19 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         let response = {};
         if (LOG && req.subtype === 'set_permission_mode') {
             fs.appendFileSync(LOG + '.ctl', JSON.stringify({ pid: process.pid, mode: req.mode }) + '\\n');
+        }
+        if (req.subtype === 'background_tasks') {
+            if (LOG) fs.appendFileSync(LOG + '.bg', JSON.stringify({ tool_use_id: req.tool_use_id }) + '\\n');
+            const found = !!script && req.tool_use_id === 'toolu_cc_agent1';
+            response = { backgrounded: found };
+            if (found) {
+                out({ type: 'system', subtype: 'task_updated', task_id: 'fg-agent',
+                    patch: { is_backgrounded: true }, session_id: sessionId });
+                setTimeout(() => endScript('launched'), 20);
+                setTimeout(() => out({ type: 'system', subtype: 'task_notification', task_id: 'fg-agent',
+                    tool_use_id: 'toolu_cc_agent1', status: 'completed', summary: 'done',
+                    session_id: sessionId }), 400);
+            }
         }
         if (req.subtype === 'cancel_async_message') {
             const i = held.findIndex(h => h.uuid === req.message_uuid);
@@ -144,6 +196,8 @@ function onUser(m) {
     if (tools) lc = true;
     if (running) { held.push(m); life(m.uuid, 'queued'); return; }
     if (tools) return toolTurn(m, Number(tools[1]));
+    const fg = /\\bFGAGENT(\\d+)\\b/.exec(text);
+    if (fg) { lc = true; return fgAgentTurn(m, Number(fg[1])); }
     life(m.uuid, 'queued');
     life(m.uuid, 'started');
     log(m);
@@ -428,6 +482,71 @@ function runner() {
             [['TOOLS500 work', false], ['also this', true], ['next', false]],
             'each message delivered once, and only the mid-tool one folded');
         ok('and the next message after it is delivered, once');
+    }
+
+    // A Code Mode script waiting on a subagent holds the turn until the subagent
+    // ends, and the CLI does not move a script's subagent for a queued message
+    // as it does one the model called itself. So handing a message over moves it:
+    // one `background_tasks` for the subagent, none for the script's foreground
+    // command, the script ends on the launch receipt with the message folded in,
+    // and a notice says why the script got a receipt.
+    {
+        reset();
+        fs.rmSync(logFile + '.bg', { force: true });
+        const r = runner();
+        const notices = [];
+        r.on('notice', (n) => notices.push(n));
+        r.send('FGAGENT5000 script');
+        await until(() => r.status().foreground.length === 1, 5000, 'the subagent to show as foreground');
+        assert.deepStrictEqual(Object.keys(r.status().foreground[0]).sort(), ['since', 'taskId', 'type']);
+        assert.strictEqual(r.status().foreground[0].taskId, 'fg-agent',
+            'only the subagent is offered, not the foreground command beside it');
+        r.send('a question meanwhile');
+        await until(() => r.lastResultText === 'launched:a question meanwhile', 3000,
+            'the script to end on the move, with the message folded in');
+        const asked = fs.readFileSync(logFile + '.bg', 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+        assert.deepStrictEqual(asked, [{ tool_use_id: 'toolu_cc_agent1' }],
+            'one move, for the subagent, and none for the shell command');
+        assert.deepStrictEqual(notices.map(n => n.kind), ['subagent_backgrounded']);
+        assert.strictEqual(r.inFlight.length, 0);
+        assert.strictEqual(r.queue.length, 0);
+        assert.deepStrictEqual(r.status().foreground, []);
+        await until(() => !r.hasBackground, 3000, 'the moved subagent to report in');
+        assert.deepStrictEqual(turns().map(t => [t.text, !!t.folded]),
+            [['FGAGENT5000 script', false], ['a question meanwhile', true]]);
+        ok('a message sent while a script waits on a subagent moves it to the background');
+    }
+
+    // The button: the same move, with nothing sent and nothing said.
+    {
+        reset();
+        fs.rmSync(logFile + '.bg', { force: true });
+        const r = runner();
+        const notices = [];
+        r.on('notice', (n) => notices.push(n));
+        assert.strictEqual(await r.moveToBackground(), 0, 'nothing to move before the turn');
+        r.send('FGAGENT5000 script');
+        await until(() => r.status().foreground.length === 1, 5000, 'the subagent to show as foreground');
+        assert.strictEqual(await r.moveToBackground({ taskId: 'nope' }), 0, 'an unknown task moves nothing');
+        assert.strictEqual(await r.moveToBackground(), 1);
+        await until(() => r.lastResultText === 'launched', 3000, 'the script to end on the move');
+        assert.deepStrictEqual(notices, [], 'a move the user asked for says nothing more');
+        assert.strictEqual(r.inFlight.length, 0);
+        await until(() => !r.hasBackground, 3000, 'the moved subagent to report in');
+        ok('moveToBackground moves a script\'s foreground subagent on request');
+    }
+
+    // And with no subagent waiting, a hand-over asks the CLI for nothing.
+    {
+        reset();
+        fs.rmSync(logFile + '.bg', { force: true });
+        const r = runner();
+        r.send('TOOLS400 work');
+        await until(() => r._pendingTools.size, 5000, 'the tool call to start');
+        r.send('plain');
+        await until(() => r.lastResultText === 'folded:plain', 5000, 'the fold');
+        assert.strictEqual(fs.existsSync(logFile + '.bg'), false);
+        ok('a hand-over with no foreground subagent moves nothing');
     }
 
     // Sent while the turn is only writing, it waits, as it always did: there is no

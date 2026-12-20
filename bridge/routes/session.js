@@ -953,6 +953,26 @@ async function handle(req, res, url, pathname, seg, who) {
             return send(res, 200, { ...out, dropped: out.dropped.map(q => q.text) });
         }
 
+        // --- move a script's subagent to the background ----------------------
+        // A Code Mode script that awaits a subagent holds the turn until it
+        // ends; this is Ctrl+B for it (Runner#moveToBackground). Open to a
+        // remote caller, as Stop is, and gentler: nothing ends.
+        if (tail === 'background' && req.method === 'POST') {
+            const r = pool.get(sessionId);
+            if (!r) return send(res, 404, { error: 'no live process for this session' });
+            if (typeof r.adapter.background !== 'function') {
+                return send(res, 409, { error: 'this runtime cannot move a task to the background' });
+            }
+            const body = await readJson(req);
+            const taskId = body && typeof body.taskId === 'string' ? body.taskId : null;
+            if (!r.foregroundAgents().some(([id]) => !taskId || id === taskId)) {
+                return send(res, 409, { error: taskId ? 'no such subagent is waiting in the foreground'
+                    : 'no subagent is waiting in the foreground' });
+            }
+            const moved = await r.moveToBackground({ taskId, why: 'user' });
+            return send(res, 200, { moved });
+        }
+
         // --- restart the process -------------------------------------------
         // A fresh `claude --resume` in place of the live one, so a session
         // picks up tools TGXCode gained since it started — see pool.restart.

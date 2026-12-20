@@ -447,6 +447,28 @@ const base = { sessionId: 'abc', cwd: root, permissionMode: 'default', isNew: fa
         ok('a script\'s long foreground command is not a background task until it really moves there');
     }
 
+    // --- moving a script's subagent to the background ---------------------------
+    // The foreground event names the call that started the task, which is what
+    // `background_tasks` is addressed by; the verb is the CLI's Ctrl+B.
+    {
+        const [fg] = claude.read({ type: 'system', subtype: 'task_started', task_id: 'a1',
+            tool_use_id: 'toolu_cc_0002', task_type: 'local_agent', is_backgrounded: false });
+        assert.deepStrictEqual(fg, { type: 'task', id: 'a1', state: 'foreground', taskType: 'local_agent',
+            toolUseId: 'toolu_cc_0002' });
+        const asked = [];
+        const a = new claude.Adapter({ rpc: async (verb, payload) => {
+            asked.push([verb, payload]);
+            return { backgrounded: payload.tool_use_id === 'toolu_cc_0002' };
+        } });
+        assert.strictEqual(await a.background('toolu_cc_0002'), true);
+        assert.strictEqual(await a.background('toolu_cc_none'), false, 'the CLI found nothing to move');
+        assert.deepStrictEqual(asked, [['background_tasks', { tool_use_id: 'toolu_cc_0002' }],
+            ['background_tasks', { tool_use_id: 'toolu_cc_none' }]]);
+        assert.strictEqual(typeof require('../bridge/runtimes/codex/process.js').Adapter.prototype.background, 'undefined',
+            'Codex has no such verb, so the route refuses it there');
+        ok('a script\'s foreground subagent is named by its call, and moved with background_tasks');
+    }
+
     // --- Running script… ------------------------------------------------------------
     {
         const r = new Runner({ sessionId: randomUUID(), cwd: root, isNew: true });

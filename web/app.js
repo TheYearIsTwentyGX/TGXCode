@@ -3616,6 +3616,15 @@ function connect() {
         // and noise about any other.
         if (n.kind === 'internal_dropped'
             && !(state.current && state.current.sessionId === n.sessionId)) return;
+        // A Code Mode script's subagent moved to the background because a
+        // message arrived: said on the session it happened to, and kept on the
+        // status line (paintStatus) until the subagent reports in, so a script
+        // result that is a launch receipt is not a surprise.
+        if (n.kind === 'subagent_backgrounded') {
+            if (!(state.current && state.current.sessionId === n.sessionId)) return;
+            movedToBackground.add(n.sessionId);
+            if (state.runner && state.runner.sessionId === n.sessionId) paintStatus(state.runner);
+        }
         toast(n.text, n.level === 'warn' ? 'warn' : 'info', 7000);
     });
 
@@ -4162,8 +4171,36 @@ function limitStatus(sessionId, usageLimit) {
     return [el('span', { class: 'warn' }, 'Hit the usage limit · '), btn];
 }
 
+/**
+ * A Code Mode script waiting on a subagent holds the whole turn. This moves the
+ * subagent to the background (the CLI's Ctrl+B), so the turn can end and the
+ * report arrives later on its own; nothing is stopped. Sending a message does
+ * the same by itself, so this is for wanting the session back without one.
+ */
+function backgroundButton(sessionId, n) {
+    const btn = el('button', {
+        class: 'linkish', type: 'button',
+        title: 'The script gets a launch receipt now, and the subagent\'s report arrives later. Nothing is stopped.',
+        onclick: async () => {
+            btn.disabled = true;
+            try {
+                await post(`/api/sessions/${encodeURIComponent(sessionId)}/background`, {});
+            } catch (err) {
+                btn.disabled = false;
+                toast(`Could not move it: ${err.message}`, 'error');
+            }
+        },
+    }, n === 1 ? 'Move subagent to background' : `Move ${n} subagents to background`);
+    return btn;
+}
+
+// Sessions whose script's subagent a message moved to the background, until
+// it reports in. See the `subagent_backgrounded` notice.
+const movedToBackground = new Set();
+
 function paintStatus(s) {
     const busy = s && (s.state === 'busy' || s.state === 'starting');
+    if (s && s.sessionId && !s.background) movedToBackground.delete(s.sessionId);
 
     if (s && s.state === 'error' && s.error) {
         dom.statusText.replaceChildren(el('span', { class: 'err' }, clip(s.error, 140)));
@@ -4185,6 +4222,11 @@ function paintStatus(s) {
                 el('span', { class: 'warn' }, label),
                 el('span', {}, elapsed),
                 el('span', { class: 'muted' }, ' · Stop to give up early'));
+        } else if (s.foreground && s.foreground.length && s.sessionId) {
+            dom.statusText.replaceChildren(
+                el('span', {}, label + elapsed),
+                el('span', { class: 'muted' }, ' · '),
+                backgroundButton(s.sessionId, s.foreground.length));
         } else {
             dom.statusText.textContent = label + elapsed;
         }
@@ -4196,6 +4238,9 @@ function paintStatus(s) {
     } else if (r && r.isError) {
         dom.statusText.replaceChildren(
             el('span', { class: 'err' }, clip(r.detail || 'The turn ended with an error.', 140)));
+    } else if (s && movedToBackground.has(s.sessionId)) {
+        dom.statusText.replaceChildren(el('span', {}, 'Ready'),
+            el('span', { class: 'muted' }, ' · a subagent was moved to the background for your message; its report will follow'));
     } else if (r && r.costUsd) {
         dom.statusText.textContent =
             `Ready · last turn ${dur(r.durationMs)} · $${r.costUsd.toFixed(3)}`;

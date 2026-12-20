@@ -265,11 +265,13 @@ function rgbaOf(w, h, fn) {
     ok('the orchestrator\'s workers and inbox match conversations and worktrees on disk');
 
     // 4. The stub is told about exactly the sessions that are meant to be live —
-    // the three started at boot, and the due-dates one, which elicits only when
-    // the last shot (`elicitation`) sends it a message.
+    // the three started at boot, the due-dates one, which elicits only when the
+    // last shot (`elicitation`) sends it a message, and the forecast audit, whose
+    // script waits on subagents only while `code-mode-background` runs.
     assert.deepStrictEqual(Object.keys(world.stubPlan).sort(),
-        [world.id.flaky, world.id.offline, world.id.shortcuts, world.id.dueDates].sort());
-    assert.deepStrictEqual(Object.values(world.stubPlan).map(p => p.kind).sort(), ['elicitation', 'permission', 'plan', 'working']);
+        [world.id.flaky, world.id.offline, world.id.shortcuts, world.id.dueDates, world.id.audit].sort());
+    assert.deepStrictEqual(Object.values(world.stubPlan).map(p => p.kind).sort(),
+        ['elicitation', 'permission', 'plan', 'working', 'working']);
     ok('only the sessions meant to be mid-turn are scripted into the stub');
 
     // 5. The demo app runs from the conversation that shows it, as that session's server.
