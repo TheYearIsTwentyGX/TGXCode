@@ -59,6 +59,7 @@ const { Beacon } = require('./beacon');
 const { KeepAwake } = require('./keepawake');
 const { PhoneInstalls } = require('./phone-installs');
 const { SudoAsks, sessionKey } = require('./sudo');
+const { SudoVault } = require('./sudo-vault');
 const sudoRoutes = require('./routes/sudo');
 const secretRoutes = require('./routes/secrets');
 const projectRoutes = require('./routes/projects');
@@ -225,9 +226,14 @@ const runs = new RunPool({ onChange: (e) => broadcast('run-changed', e) });
 // APKs filed for the phone to install, and what it said about each. The event
 // carries the whole record, so no client refetches — see bridge/phone-installs.js.
 const phoneInstalls = new PhoneInstalls({ onChange: (r) => broadcast('phone_install', r) });
+// A saved sudo password: ciphertext here, its keys only on the devices that
+// approve with it — bridge/sudo-vault.js. One file per port, so a development
+// bridge never reads or rewrites the everyday one's.
+const sudoVault = new SudoVault({ file: path.join(cfg.STATE_DIR, 'sudo', `devices-${cfg.PORT}.json`) });
 // The sudo asks waiting on a person — bridge/sudo.js. Wired to the event stream
 // below, beside the permission asks it mirrors.
-const sudoAsks = new SudoAsks({ allowRemote: () => sudoRoutes.settings().allowRemote });
+const sudoAsks = new SudoAsks({ allowRemote: () => sudoRoutes.settings().allowRemote,
+    saved: () => sudoVault.saved });
 // The secrets agents have asked for and you have not answered — bridge/secrets.js.
 const secretAsks = new SecretAsks({ allowRemote: () => secretRoutes.allowRemote() });
 // New projects agents have asked for with create_project — bridge/projects.js.
@@ -986,7 +992,7 @@ const ROUTE_DEPS = {
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd, shutdown,
     pushTail: (id, rows) => events.pushTail(id, rows),
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
-    phoneInstalls, briefFor, sudoAsks, secretAsks, projectAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
+    phoneInstalls, briefFor, sudoAsks, sudoVault, secretAsks, projectAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
     requested,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
@@ -1367,6 +1373,16 @@ sudoAsks.on('ask', (p) => {
     sudoStatus(p.sessionId);
     attentionChanged();
 });
+// sudo turned down a saved password: every copy of it goes, before the ask that
+// says so is published (SudoAsks emits this first), so that ask already reads
+// `saved: false` if that was the only one.
+sudoAsks.on('saved-failed', ({ gen }) => {
+    const n = sudoVault.dropGen(gen);
+    console.log(`[tgxcode] sudo: a saved password was not accepted; removed ${n} saved ${n === 1 ? 'copy' : 'copies'}`);
+});
+// The devices that can approve, for Settings and the phone. Ids, labels, dates
+// and refusal counts: never a key, never the ciphertext.
+sudoVault.on('changed', () => broadcast('sudo-devices', sudoRoutes.vaultState()));
 const SUDO_OUTCOME = { approved: 'allow', denied: 'deny', cancelled: 'cancelled' };
 sudoAsks.on('resolved', (p) => {
     broadcast('sudo-resolved', p);

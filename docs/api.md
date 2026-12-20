@@ -263,8 +263,11 @@ for this by name, and a client should honour it: you should never be unsure whet
 the thing you are about to approve is running on a machine you are sitting at.
 
 **Refused for remote callers** (403, with `{"error": …, "remote": true}`):
-`POST /api/sudo/ask` (the askpass helper's route — always); `POST /api/sudo/:id/answer`
-**unless `sudo.allowRemote` is on** (`POST /api/sudo/:id/deny` and `GET /api/sudo` stay open);
+`POST /api/sudo/ask` (the askpass helper's route — always); `POST /api/sudo/:id/answer`,
+`POST /api/sudo/devices` and `POST /api/sudo/devices/link` (**always** — a password never
+crosses the network); `POST /api/sudo/:id/approve` **unless `sudo.allowRemote` is on**
+(`POST /api/sudo/:id/deny`, `GET /api/sudo`, `DELETE /api/sudo/devices[/:id]` and, while
+`sudo.allowRemote` is on, `POST /api/sudo/devices/claim` stay open — §*Approving sudo*);
 everything under `/api/secrets` except `GET /api/secrets`, `POST /api/secrets/asks/:id/deny`, and `POST /api/secrets/asks/:id/answer` **while `secrets.allowRemote` is on** (§*Secrets*);
 `permissionMode` of `bypassPermissions` or `dontAsk` on create, on send, on
 **saving or starting a draft**, and on **saving a snippet**; all
@@ -2753,13 +2756,13 @@ actually doing is `keepAwake` in `GET /api/health`:
 |---|---|---|
 | `keepAwake` | **boolean**, default `false` | Hold off system sleep (not display sleep) while any turn is busy or starting — this bridge's, or a terminal's that Claude Code reports busy — and for two minutes after the last one ends. Under WSL the bridge runs a `powershell.exe` that calls `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)`; on a Linux host, `systemd-inhibit --what=sleep:idle`. Takes effect without a restart. A closed laptop lid may still sleep the machine, per its power settings. |
 
-`sudo` is whether agents can ask you for a sudo password — §*Approving sudo*. **User
+`sudo` is whether agents can ask you to approve a sudo — §*Approving sudo*. **User
 file only**, and **applied by the bridge**:
 
 | Key | Type | |
 |---|---|---|
 | `enabled` | **boolean**, default `false` | Give each session `SUDO_ASKPASS`, so `sudo -A` raises a sudo ask. **Read when a session's process starts**: turning it on reaches sessions started (or restarted) afterwards; turning it off refuses new asks at once, from every session. |
-| `allowRemote` | **boolean**, default `false` | Let a remote caller send the password (`POST /api/sudo/:id/answer`). Off, a remote client may see and deny an ask but not approve it. |
+| `allowRemote` | **boolean**, default `false` | Let a **linked phone** approve (`POST /api/sudo/:id/approve` with its device key), and let a phone be linked (`POST /api/sudo/devices/link`, `…/claim`). **It no longer lets a remote caller send a password**: `POST /api/sudo/:id/answer` is refused to every remote caller. Off, a remote client may see and deny an ask but not approve it. |
 
 `secrets` is whether a phone may answer an agent's ask for a secret — §*Secrets*.
 **User file only**, and **applied by the bridge**:
@@ -5385,7 +5388,8 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `attention` | the whole `GET /api/attention` body, `{at, asks, unread}` — debounced, sent only when the lists move (§`GET /api/attention`). Replace your copy |
 | `permission-resolved` | `{sessionId, requestId, outcome, choice?}` — `choice` (string) is present only when the ask carried `decisions`: the `id` of the entry it was answered with, whoever answered it. `outcome` is then still one of the usual words (`allow`, `allow-always` for a `session` or `always` scope, `deny`, …) |
 | `sudo-ask` | a **sudo ask**, the object in §*Approving sudo* (`kind: "sudo"`, `id` = `requestId`). Ungated: every stream gets it. **Never carries a password**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `sudoAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
-| `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
+| `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo, typed or saved — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher, and `savedFailed: true` if it was a saved one), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
+| `sudo-devices` | `{saved: bool, devices: [device], linkPending: {expiresAt}\|null}` — the same three fields as `GET /api/sudo` (§*Approving sudo*), sent whenever a device is saved, linked, forgotten, dropped because sudo turned its password down, or refused a key. Replace your copy. **If your own device id is not in `devices`, your key opens nothing: delete it.** Never carries a key, a link code or a password |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `project-ask` | a **project ask**, the object in §*New projects* (`kind: "project"`, `id` = `requestId`): an agent called `create_project` and nothing is made until it is answered. Ungated: every stream gets it. **Carries the seed files' text** (each `content` capped at 4000 characters, `truncated` set when cut). Also files a `notification` row and pushes a `runner-status` for that session, whose `projectAsk` is this object **without** `files[].content`. Carries `notify`, the level (§*Notification levels*) |
@@ -9291,9 +9295,25 @@ nothing new. Each also fires `session-settle` (§*The live channel*).
 An agent's Bash tool has no terminal, so `sudo` cannot prompt. With `sudo.enabled` on,
 each session the bridge starts gets `SUDO_ASKPASS` pointing at the bridge's askpass
 helper, and an agent that runs **`sudo -A …`** raises a **sudo ask**: a card showing the
-exact command, which the user answers with their password or a denial. The design,
-what was measured about sudo, and the threat model are in `docs/manual.md`
-§*Approving sudo*; this is the contract.
+exact command, which the user approves or denies. The design, what was measured about
+sudo, and the threat model are in `docs/manual.md` §*Approving sudo*; this is the
+contract.
+
+There are two ways to approve:
+
+- **Typed.** The user types their password into the card, and it goes to the waiting
+  sudo. **Only from this machine**: `POST /api/sudo/:id/answer` is refused to every
+  remote caller, whatever any setting says.
+- **Saved.** The user has saved the password, and approves with a **device key**. The
+  bridge keeps the password only as ciphertext (`AES-256-GCM`, a random 32-byte key per
+  device), and **does not keep the key**: each approving device holds its own, and sends
+  it with the approval. A desktop window gets one by saving the password; **a phone gets
+  one by being linked from a desktop window** (§*Linking a phone*), and then approves
+  with `POST /api/sudo/:id/approve` — the password never crosses the network.
+
+Why a device key and not the bridge token: every agent runs as the user and can read
+the token, so an approve route that took only the token would let any agent approve its
+own sudo. Nothing a token holder can do produces a device key.
 
 **A client that shows asks should show these.** They arrive on the live channel as
 `sudo-ask` / `sudo-resolved`, sit on `runner.sudoAsk` of the full runner status, and on
@@ -9302,6 +9322,12 @@ a board card's `ask` when nothing else is pending — so a phone polling `GET
 routes below** — a sudo ask's `requestId` means nothing to `/permission`. Like a
 permission ask, one raised while no client is watching (no SSE stream, no
 `X-TGXCode-Viewer` lease) is denied at once.
+
+**Draw it unlike any other ask.** The desktop draws it orange (not the yellow of a
+permission card), with a shield and a solid `ROOT` pill, and approving is a one-second
+**hold**, never a tap: a tap that lands on a card as it appears must not approve root. A
+phone should do the same, or put approval behind a biometric prompt
+(`BiometricPrompt`), and should not offer approval from a notification action.
 
 The ask:
 
@@ -9313,7 +9339,8 @@ The ask:
   "cwd": "/home/me/project", "user": "root", "group": null, "chdir": null,
   "mode": "run", "runsShell": false,
   "context": "sudo -A ls -la '/root/a b' && make install",
-  "attempt": 1, "askedAt": 1793220157720, "remoteAnswer": false }
+  "attempt": 1, "askedAt": 1793220157720,
+  "remoteAnswer": false, "remoteApprove": true, "saved": true, "savedFailed": false }
 ```
 
 | Field | Type | |
@@ -9327,29 +9354,129 @@ The ask:
 | `context` | string or null | The whole Bash command the sudo is part of (the parent shell's `-c` script, unwrapped from Claude Code's wrapper). **Show it**: sudo caches the password for the rest of that command, so `sudo -A true && sudo rm …` is approved by approving `true`. Null when the parent is not a shell. |
 | `attempt` | number | 1, then one higher each time **the same sudo** asks again — which it does only after a wrong password. Say so on the card. |
 | `askedAt` | number | Epoch ms. **No expiry**: the ask lasts as long as sudo waits, which ends when the agent's Bash call is stopped or times out (`sudo-resolved`, `cancelled`). |
-| **`remoteAnswer`** | bool | Whether a **remote** client may send the password — `sudo.allowRemote`. When false and you are remote, draw the ask read-only with "Approve at the desktop" and offer Deny only. |
+| `remoteAnswer` | bool | **Always `false`.** It used to say whether a remote client could send the password; none can now. Kept so an older client draws the card read-only rather than offering a password field that would be refused. |
+| **`remoteApprove`** | bool | `sudo.allowRemote`: whether a **linked phone** may approve with its key. When false and you are remote, draw the card read-only — "Approve at the computer" — and offer Deny only. |
+| **`saved`** | bool | Some device has a saved password. Whether **you** can approve also needs your own device key to be one of `GET /api/sudo`'s `devices` — see below. |
+| **`savedFailed`** | bool | This ask is sudo asking again right after a **saved** password was handed to it, so that password is wrong (changed, most likely). The bridge has already **removed it from every device** that held a copy — your key now opens nothing — and will not hand it out again. Say so: "The saved password was not accepted and has been removed." A phone can only deny; the desktop types it (and can save it again). |
+
+**Can this client approve?** A remote client may approve an ask when all of these hold:
+`remoteApprove` is true; it holds a device key; and its device id is in the `devices` of
+the latest `GET /api/sudo` or `sudo-devices`. Otherwise draw it read-only with Deny.
 
 ### `GET /api/sudo`
 
-`{enabled: bool, allowRemote: bool, asks: [ask]}` — the two settings and every open ask.
-Open to remote callers.
+```json
+{ "enabled": true, "allowRemote": true, "saved": true,
+  "devices": [
+    { "id": "kAh4p4rMoMDH", "kind": "window", "label": "Desktop app",
+      "createdAt": 1797786366401, "lastUsedAt": 1797786422013,
+      "refusedKeys": 0, "lockedUntil": null },
+    { "id": "Xq0Tn3c9mZ2L", "kind": "phone", "label": "Pixel 8",
+      "createdAt": 1797786380112, "lastUsedAt": null,
+      "refusedKeys": 0, "lockedUntil": null } ],
+  "linkPending": null,
+  "asks": [] }
+```
 
-### `POST /api/sudo/:id/answer`
+The two settings, the devices that can approve, and every open ask. Open to remote
+callers. A device is `{id: string, kind: "window"|"phone", label: string, createdAt:
+number, lastUsedAt: number|null, refusedKeys: number, lockedUntil: number|null}` —
+`refusedKeys` is how many wrong keys were tried for that id in the last ten minutes, and
+`lockedUntil` (epoch ms) is set while it is locked for it (below). `linkPending` is
+`{expiresAt}` while a link code is waiting to be claimed — never the code. **No field of
+this response, or of any event, is a key, a code, ciphertext or a password.**
 
-`{password: string}` → `200 {ok: true}`. The password goes to the waiting helper and
-nowhere else — not into an event, the notification log, a log line or a file — and the
-bridge keeps no copy. **Send it from the client that typed it; never relay or store it.**
+### `POST /api/sudo/:id/approve` — with a saved password
+
+No body. Header **`X-TGXCode-Sudo-Device: <deviceId>.<key>`** — your device id, a dot,
+and your key exactly as you were given it (43 characters of base64url). The bridge
+opens the saved password with it and hands it to the waiting sudo → `200 {ok: true}`.
+Send the key **only in this header**, never in a URL or a body, and never log it.
+
+| Status | Body | Meaning, and what to do |
+|---|---|---|
+| `200` | `{ok: true}` | Handed to sudo. `sudo-resolved` follows. As with a typed one, "handed" is not "right": a wrong saved password comes back as a new `sudo-ask` with `savedFailed: true`. |
+| `401` | `{error, device: "missing"}` | No header, or not of the form above. |
+| `401` | `{error, device: "unknown"}` | No such device, or your key does not open it (it was forgotten, or dropped as stale). **Delete your key** and show "Link again". Counted against that device id. |
+| `403` | `{error, remote: true}` | A remote caller while `sudo.allowRemote` is off. |
+| `409` | `{error}` | The ask was already answered or has gone. |
+| `429` | `{error, device: "locked", retryAfter}` | **Five wrong keys for one device id in ten minutes lock it** until `retryAfter` (epoch ms), right key and all. Each wrong key is logged by the bridge (the device id and a count — never the key) and counted in `refusedKeys`. A locked device means someone is trying keys; the desktop shows it. |
+
+### `POST /api/sudo/:id/answer` — typed, this machine only
+
+`{password: string, remember?: bool, label?: string}` → `200 {ok: true}`. The password
+goes to the waiting helper and nowhere else — not into an event, the notification log, a
+log line or a file. **Send it from the client that typed it; never relay or store it.**
 `400` if `password` is not a string of one line (no `\r`, `\n` or NUL; at most 4096
-characters). `403 {remote: true}` from a remote caller unless `sudo.allowRemote` is on.
-`409` when the ask was already answered or has gone. A `200` means "handed to sudo", not
-"correct": a wrong password produces a fresh `sudo-ask` for the same command with
-`attempt` + 1, up to sudo's own limit (3 by default).
+characters). **`403 {remote: true}` from any remote caller.** `409` when the ask was
+already answered or has gone. A `200` means "handed to sudo", not "correct": a wrong
+password produces a fresh `sudo-ask` for the same command with `attempt` + 1, up to
+sudo's own limit (3 by default).
+
+With **`remember: true`** the bridge first asks sudo whether the password is right
+(`sudo -S -k -v`, the password on stdin), **before** it goes near the waiting sudo:
+
+- right → it is handed to the sudo, saved for a new window device, and the answer is
+  `200 {ok: true, device, key}` — the only time that key is ever sent; keep it in memory;
+- wrong → `422 {error, wrong: true}`, and **the ask stays up** with all of sudo's tries
+  left;
+- `429 {error, retryAfter}` after three wrong passwords in five minutes (so typos cannot
+  trip `pam_faillock`); `503` when there is no sudo; `504` when it did not answer.
 
 ### `POST /api/sudo/:id/deny`
 
 No body → `200 {ok: true}`, `409` as above. **Open to remote callers** whatever
 `allowRemote` says: refusing grants nothing. The agent's sudo fails with a message telling
 it not to retry.
+
+### `POST /api/sudo/devices` — save the password, this machine only
+
+`{password: string, label?: string}` → `201 {device, key}`: a new **window** device, and
+its key. The password is checked with sudo first, as for `remember` above (`422`, `429`,
+`503`, `504` the same); nothing is saved if it is wrong. `403` from any remote caller.
+`label` is one line, at most 60 characters. A window keeps its key in page memory only,
+so a reload loses it — saving again makes a new device. At most four windows are kept,
+least recently used dropped first, and a window that has not approved anything for 30
+days is dropped at the next save.
+
+### `DELETE /api/sudo/devices/:id`, `DELETE /api/sudo/devices`
+
+Forget one device (`200 {ok: true}`, `404` if there is none) or every device and any
+pending link (`200 {ok: true, dropped: number}`). **Open to remote callers**: forgetting
+grants nothing, so a phone may forget itself. `sudo-devices` follows.
+
+### Linking a phone
+
+A phone gets a device key only through a **one-time code shown on the desktop**: the
+person reads it off their screen and types it into the phone. The code is minted only by
+a desktop window that holds a key (so it has had the password), only after the person
+confirms, and only while `sudo.allowRemote` is on. An agent can neither mint nor see one.
+
+1. **On the desktop** (Settings › Sudo › *Link a phone…*, then *Show a code*), the window
+   calls `POST /api/sudo/devices/link` with its own `X-TGXCode-Sudo-Device` header and no
+   body → `200 {code: "Q73C-BA6V", expiresAt: number}`. `403` from a remote caller or with
+   `allowRemote` off; `401`/`429` for its key as in *approve*; `409` when four phones are
+   linked already. The bridge decrypts the window's copy, seals a new one under a fresh
+   key for the phone, and holds both **in memory only** behind the code for **five
+   minutes**. One pending link at a time: a new one replaces it.
+2. **On the phone**, the person types the code. The phone calls
+   **`POST /api/sudo/devices/claim`** with `{code: string, label: string}` (a name for the
+   phone, one line, at most 60 characters; the code is case-insensitive, and spaces,
+   hyphens, `I`/`L` for `1` and `O` for `0` are forgiven) →
+   **`201 {device: {id, kind: "phone", label, createdAt, lastUsedAt}, key: string}`**.
+   That response is the **only** time the key exists outside the bridge's memory, and it
+   is not kept there afterwards. Only now is the phone's copy written to disk.
+3. Errors from claim: `403 {error}` for a wrong or expired code; **the fifth wrong code
+   voids the pending link** (`403 {error, locked: true}`) and the person starts again on
+   the desktop; `403` while `sudo.allowRemote` is off. A code works once.
+
+**What the phone does with the key.** Store `{deviceId, key}` encrypted with an Android
+Keystore key — ideally one that requires user authentication, so approving needs the
+fingerprint or PIN. Never log it, put it in a URL, back it up, or send it anywhere but
+the approve header. On `401 {device: "unknown"}`, or when `sudo-devices` arrives without
+your `deviceId` in `devices`, delete it and show "Linked phone removed — link again from
+the computer". The key opens only the saved password it was linked from: a password the
+user changes and saves again on the desktop needs the phone linked again.
 
 ### `POST /api/sudo/ask` — the helper's route, not a client's
 

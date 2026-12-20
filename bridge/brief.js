@@ -118,7 +118,7 @@ Code Mode: in a REPL script use \`$\` for the shell, \`file()\`, \`edit()\` and 
 
 {{/if}}
 {{#if sudo}}
-To run something as root, use \`sudo -A …\` (plain sudo cannot prompt here) and give {{#if codeMode}}\`tools.Bash({command, timeout})\`{{else}}the Bash call{{/if}} a long timeout (up to 600000 ms): the user approves each command in the app, with their password. If it fails saying it was not approved, do not retry; tell the user what needed root.
+To run something as root, use \`sudo -A …\` (plain sudo cannot prompt here) and give {{#if codeMode}}\`tools.Bash({command, timeout})\`{{else}}the Bash call{{/if}} a long timeout (up to 600000 ms): the user approves each command in the app. If it fails saying it was not approved, do not retry; tell the user what needed root.
 {{/if}}
 {{#if servers}}
 Servers you start are detected by port and offered to the user to open.

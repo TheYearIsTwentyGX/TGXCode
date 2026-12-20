@@ -90,6 +90,8 @@ import {
     resolveAsk, setPlanAside,
 } from './transcript/approvals.js';
 import { refreshSudo, resolveSudo } from './transcript/sudo.js';
+import { syncSudoDevices } from './sudo-device.js';
+import { sudoDevicesChanged } from './settings/sudo.js';
 import { refreshSecret, resolveSecret } from './transcript/secret.js';
 import { refreshProject, resolveProject } from './transcript/project.js';
 import {
@@ -3548,6 +3550,15 @@ function connect() {
         paintLiveBadge();
         paintTaskboardBadge();
         resolveSudo(p);
+    });
+
+    // The devices that can approve sudo with the saved password changed: one
+    // saved, linked or forgotten, or every copy dropped because sudo turned the
+    // password down. Ids and labels only — never a key.
+    es.addEventListener('sudo-devices', (e) => {
+        const p = JSON.parse(e.data);
+        syncSudoDevices(p.devices);
+        sudoDevicesChanged(p);
     });
 
     // An agent asking for a secret by name — bridge/secrets.js. The sudo ask's

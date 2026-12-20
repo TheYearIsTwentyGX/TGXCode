@@ -24,7 +24,8 @@ no mobile web page.
 - shut the bridge down;
 - stop a dev server;
 - start anything in `bypassPermissions`;
-- approve sudo, unless you allow that separately.
+- approve sudo, unless you link it from the computer and allow that separately. It never
+  sends your password, either way.
 
 The bridge itself refuses these to any remote caller, so a stolen phone can't reach past the
 app into your machine.
