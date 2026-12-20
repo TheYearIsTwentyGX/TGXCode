@@ -989,6 +989,7 @@ Two rules worth knowing before you send a patch:
 | `web/css/palette.css` | The command palette. Last in the cascade |
 | `web/vendor/` | The libraries worth not writing — xterm; diff2html for the diff viewer; and `preact.js`, htm's standalone build (Preact 10 + hooks + htm in one ESM file) for components written without JSX; and `qrcode.js`, the QR encoder behind the pairing code. Checked-in prebuilt bundles, not a `node_modules` |
 | `app/main.js` | The Electron shell, and the rules for what a preview `<webview>` may load |
+| `app/frame-guard.js` | Keeps Electron 31's `<webview>` forwarder from throwing "Render frame was disposed" (it reads a frame a cancelled cross-site iframe navigation left disposed), and the backstop that logs that one uncaught exception to `shell.log` and still shows every other |
 | `app/preload.js` | The page's only doors into the shell: raise the window, the preview's two clipboard writes, the titlebar's colours, drag and frame setting, and agent control of the preview |
 | `app/titlebar.js` | The top bar as the window's titlebar: native caption-button overlay (traffic lights on macOS) coloured from the page's theme and resized with the zoom, the window drag a bar button carries, dragging out of maximised, and the *Use system titlebar* way back (`shell-prefs.json` in the shell's profile) |
 | `app/update-feed.js` | The updater's pure half: electron-builder's `latest.yml`, semver order, settings validation, the installer's arguments, sha512 |
