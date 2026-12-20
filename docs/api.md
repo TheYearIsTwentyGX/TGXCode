@@ -1157,8 +1157,23 @@ In the events of a Code Mode transcript:
   On a full read the calls follow their script; **on a live tail a call can arrive one
   chunk before the script that made it**, so place it by `ranBy` and move it when the
   script turns up. A call drawn while the script runs may resolve twice: first a
-  `tool-result` with only `status` and `resultTs`, then, when the script ends, one with
-  `result`.
+  `tool-result` with only `status` and `resultTs`, when the call finishes, then, **when
+  the whole script ends**, one with `result` and **no `resultTs`** (keep the first: the
+  second is stamped with the script's end, not the call's). Claude Code writes a call's
+  result to disk only when its script ends, which can be minutes after the call
+  finished if the script waits on something else. The tail may also repeat the call's
+  own `tool` event, already carrying the result, beside that patch; keep the event you
+  drew first for an id and apply the patch.
+- **A question answered from TGXCode has its answers before the script ends.** For an
+  `AskUserQuestion` call this bridge answered, a `tool` event or `tool-result` patch
+  with `status: "ok"` and no `result.answers` gets **`result: {text, answers}`** from
+  the answers the bridge sent: `answers` keyed by question text, one string per
+  question (several picks joined with `", "`), as Claude Code writes them, and `text`
+  the bridge's own line (`Answered: "<question>"="<answer>", …`), not Claude Code's.
+  Other result fields are absent until the script's end brings the real result, which
+  replaces it. Kept in the bridge's memory, so after a bridge restart in the middle
+  the answers show only once the script ends. A question answered elsewhere (a
+  terminal) shows its answers only once the script ends.
 - A `searchTools` call (a script looking an MCP tool up) is one of these calls; its
   `result.text` is the matches as JSON.
 - The `REPL` rows Claude Code writes for a script's own failure (`repl-error-…`) are not

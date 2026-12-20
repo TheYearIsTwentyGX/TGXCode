@@ -111,6 +111,7 @@ const { toolDisplayName } = require('./tool-name');
 const hostClient = require('./host-client');
 const secrets = require('./secrets');
 const elicitation = require('./elicitation');
+const answeredLog = require('./given-answers');
 
 // The Claude adapter's helpers, re-exported below for the callers that imported
 // them from here before the adapter existed: bridge/routes and the tests.
@@ -1773,6 +1774,9 @@ class Runner extends EventEmitter {
                 return { ok: false, error: 'no answers were given' };
             }
             this._respondPermission(ask, { behavior: 'allow', answers: given });
+            // For the transcript's sake: a Code Mode script's call has no
+            // answers on disk until the script ends. bridge/given-answers.js.
+            if (ask.toolUseId) answeredLog.record(this.sessionId, ask.toolUseId, given);
             this._clearPermission('answered');
             return { ok: true };
         }

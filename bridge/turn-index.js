@@ -56,7 +56,7 @@ const codex = require('./runtimes/codex/transcript');
 const INDEX_DIR = path.join(CACHE_DIR, 'turns');
 // Bump when a mark's shape or derivation changes, so an old file is rebuilt
 // rather than served.
-const INDEX_VERSION = 1;
+const INDEX_VERSION = 2;
 
 // The tool calls the rail marks, and which kind of mark each is: the runtime's
 // table of asks that are a plan or a question (`tools.asks`, the same table the

@@ -662,6 +662,11 @@ function buildEvents(entries, ctx = {}) {
     // Their result is that output, and it goes on the script.
     const polls = memory.polls || (memory.polls = new Set());
     const failed = new Map();
+    // Calls first seen here in their virtual row, whose `host-row` (and so
+    // whose drawing) may be in an earlier chunk. Their result is also sent as a
+    // patch, after everything else: see the virtual-row branch.
+    const late = new Set();
+    const latePatches = [];
     // The script a virtual row with no `ranByToolUseId` belongs to: the last one.
     // A script's failure and its `searchTools` lookups are filed that way.
     let lastScript = memory.last;
@@ -800,8 +805,17 @@ function buildEvents(entries, ctx = {}) {
                     }
                     const known = toolsById.get(b.id);
                     if (known) { known.input = b.input || known.input; continue; }
+                    // Not drawn in this chunk. On a live tail its `host-row` was,
+                    // in an earlier one, and a client keeps the first event it
+                    // gets for an id and drops a repeat — so the result this row
+                    // carries would never reach it. The event still goes out, for
+                    // a reader that has not drawn the call, and its result goes
+                    // out again as a patch. Claude Code writes these rows only
+                    // when the script ends, which is when a question answered
+                    // minutes earlier first has its answers on disk.
                     const ev = innerCall(b, e, ranBy);
                     toolsById.set(b.id, ev);
+                    late.add(b.id);
                     pushInner(ev);
                 }
                 continue;
@@ -930,10 +944,21 @@ function buildEvents(entries, ctx = {}) {
                         if (target.ts && payload.resultTs) {
                             target.durationMs = Date.parse(payload.resultTs) - Date.parse(target.ts);
                         }
+                        if (late.has(b.tool_use_id)) {
+                            // Without `resultTs`: this row is stamped when the
+                            // script ended, and the call's own end came with its
+                            // `host-row` result, which a client already applied.
+                            const { resultTs, ...fields } = payload;
+                            latePatches.push({ id: b.tool_use_id + ':result', kind: 'tool-result',
+                                toolId: b.tool_use_id, ts: e.timestamp, ...fields });
+                        }
                     } else {
                         // The call itself was in an earlier chunk — this happens on
                         // every live tail. Emit a patch the client applies to the
-                        // tool block it already rendered.
+                        // tool block it already rendered. A script's call's row is
+                        // stamped when the script ended, so it says nothing of when
+                        // the call did; its `host-row` result said that already.
+                        if (e.isVirtual) delete payload.resultTs;
                         events.push({
                             id: b.tool_use_id + ':result', kind: 'tool-result',
                             toolId: b.tool_use_id, ts: e.timestamp, ...payload,
@@ -1045,6 +1070,8 @@ function buildEvents(entries, ctx = {}) {
 
     // Calls whose script is in an earlier chunk, or not written yet.
     for (const waiting of early.values()) events.push(...waiting);
+    // After those, so a call that is only drawn here is drawn before its patch.
+    events.push(...latePatches);
 
     return { events, model: lastAssistantModel };
 }
