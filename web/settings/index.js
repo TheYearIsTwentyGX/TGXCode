@@ -204,9 +204,32 @@ export async function loadSettings() {
  * project scope would show them locked.
  */
 export function openSettingsAt(section) {
+    // The body draws one category at a time, so the group's own has to be the
+    // one selected before there is a card to scroll to. Matched on the id the
+    // card carries (`anchor` first), because two groups share the section
+    // `projects` and only one of them is `set-g-projects`.
+    const group = SETTINGS.find(g => (g.anchor || g.section) === section)
+        || SETTINGS.find(g => g.section === section);
+    if (group) state.settings.cat = group.category;
     state.settings.jumpTo = section;
     state.settings.scope = 'user';
     showSettings(true);
+}
+
+/**
+ * Show one category's groups. The contents list is where this is chosen; it
+ * starts the body from the top, because a scroll position in the last
+ * category's groups means nothing in this one's.
+ */
+function selectSettingsCategory(key) {
+    const s = state.settings;
+    if (s.cat !== key) {
+        s.cat = key;
+        s.toc = null;
+        renderSettings();
+    }
+    dom.setShell.scrollTop = 0;
+    markSettingsToc();
 }
 
 /**
@@ -374,26 +397,39 @@ export function renderSettings() {
         return;
     }
 
-    // A heading in front of the first group of each category — SETTINGS keeps
-    // a category's groups together, so the first of a run is the first of all.
-    const body = [];
-    let cat = null;
-    for (const group of visibleSettings()) {
-        if (group.category !== cat) {
-            cat = group.category;
-            const c = SETTINGS_CATEGORIES.find(x => x.key === cat);
-            body.push(html`<h2 key=${`cat:${cat}`} class="settings-cat" id=${`set-c-${cat}`}
-                >${c ? c.title : cat}</h2>`);
-        }
-        body.push(settingsGroup(group));
-    }
+    // Only the selected category's groups, under its heading. The rest are one
+    // click away in the contents, and a group nobody asked for is a card to
+    // scroll past.
+    const cat = settingsCategory();
+    const c = SETTINGS_CATEGORIES.find(x => x.key === cat);
+    const body = [html`<h2 key=${`cat:${cat}`} class="settings-cat" id=${`set-c-${cat}`}
+        >${c ? c.title : cat}</h2>`];
+    for (const group of visibleSettings(cat)) body.push(settingsGroup(group));
     paint(dom.setBody, body);
     renderSettingsToc();
 }
 
-/** The groups this host has, in the order they are drawn. */
-function visibleSettings() {
-    return SETTINGS.filter(g => !g.when || g.when());
+/**
+ * The groups this host has, in the order they are drawn — those of one
+ * category when it is named. A user-only group is still here at a project scope
+ * (drawn locked, with the way back to User), so the scope never empties a
+ * category; `when()` can, which is what the fall-back below is for.
+ */
+function visibleSettings(cat) {
+    return SETTINGS.filter(g => (!cat || g.category === cat) && (!g.when || g.when()));
+}
+
+/**
+ * The category the body is drawing: the one chosen, or — when this host shows
+ * none of its groups — the first category that has any, so the panel is never
+ * a heading over nothing. Not written back to `state.settings.cat`: the choice
+ * stands for when the groups return.
+ */
+export function settingsCategory() {
+    const want = state.settings.cat;
+    if (visibleSettings(want).length) return want;
+    const first = SETTINGS_CATEGORIES.find(c => visibleSettings(c.key).length);
+    return first ? first.key : want;
 }
 
 /**
@@ -469,12 +505,13 @@ function Foreign({ nodes, after }) {
 }
 
 /**
- * Contents down the left: each category, and its groups under it.
+ * Contents down the left: the categories, and under the selected one its
+ * groups.
  *
- * Worth the space because the panel is seventeen groups and about sixty
- * controls, and the thing you came for is rarely the one on screen. Sticky
- * rather than scrolling with the body, for the same reason. The categories are
- * what make it scannable — a flat list that long is read, not glanced at.
+ * A category is a place you go and the body draws only that place, so the
+ * others stay collapsed to a heading each — Keyboard and Snippets are not on
+ * the list until Input is chosen. Sticky rather than scrolling with the body,
+ * because the thing you came for is rarely on the screen you are on.
  */
 function renderSettingsToc() {
     // Which one is lit is measured off the cards just drawn, so it is worked
@@ -485,19 +522,21 @@ function renderSettingsToc() {
 
 function paintSettingsToc() {
     const active = state.settings.toc;
-    const groups = visibleSettings();
-    const activeCat = (groups.find(g => (g.anchor || g.section) === active) || {}).category;
+    const here = settingsCategory();
     const jump = (id) => {
         const node = document.getElementById(id);
         if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     const items = [];
     for (const cat of SETTINGS_CATEGORIES) {
-        const mine = groups.filter(g => g.category === cat.key);
+        const mine = visibleSettings(cat.key);
         if (!mine.length) continue;
+        const open = cat.key === here;
         items.push(html`<button key=${`cat:${cat.key}`} type="button"
-            class=${cat.key === activeCat ? 'settings-toc-cat on' : 'settings-toc-cat'}
-            onClick=${() => jump(`set-c-${cat.key}`)}>${cat.title}</button>`);
+            class=${open ? 'settings-toc-cat on' : 'settings-toc-cat'}
+            aria-expanded=${String(open)} data-cat=${cat.key}
+            onClick=${() => selectSettingsCategory(cat.key)}>${cat.title}</button>`);
+        if (!open) continue;
         for (const group of mine) {
             const id = group.anchor || group.section;
             items.push(html`<button key=${id} type="button" data-for=${id}
@@ -531,8 +570,9 @@ function activeSettingsGroup() {
     // The foot of the pinned head, not the top of the pane: a card scrolled
     // under the head is out of sight, so it is not the one being read.
     const top = dom.setTop.getBoundingClientRect().bottom;
-    let active = SETTINGS[0] && (SETTINGS[0].anchor || SETTINGS[0].section);
-    for (const group of SETTINGS) {
+    const mine = visibleSettings(settingsCategory());
+    let active = mine[0] && (mine[0].anchor || mine[0].section);
+    for (const group of mine) {
         const id = group.anchor || group.section;
         const card = document.getElementById(`set-g-${id}`);
         if (card && card.getBoundingClientRect().top - top <= 24) active = id;
@@ -541,8 +581,7 @@ function activeSettingsGroup() {
     // never be lit: at the very end of the page, the last one on it is.
     const shell = dom.setShell;
     if (shell.scrollTop > 0 && shell.scrollTop + shell.clientHeight >= shell.scrollHeight - 2) {
-        const shown = visibleSettings();
-        const last = shown[shown.length - 1];
+        const last = mine[mine.length - 1];
         if (last) active = last.anchor || last.section;
     }
     return active;

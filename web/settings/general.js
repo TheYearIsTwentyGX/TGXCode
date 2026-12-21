@@ -96,15 +96,16 @@ const HANDOFF_POLICY_OPTIONS = [
     ['never', 'Never change permission mode'],
 ];
 
-// The headings the groups below are filed under — in the contents list, where
-// each is a label over its groups, and in the body, where each is a heading
-// between the cards. Seventeen groups in one flat list was a column of names to
-// read down; six headings are something to scan.
+// The categories the groups below are filed under. Settings draws one at a
+// time: the contents list names them all and expands only the selected one, and
+// the body shows only that category's groups under its heading. Seventeen
+// groups in one flat scroll was a column to read down; seven places to go is
+// something to scan.
 //
-// A group names its heading with `category`, and SETTINGS keeps each heading's
-// groups together, because the body is drawn in SETTINGS order and a heading
-// is drawn before the first group of each run. `tocTitle` is the shorter name a
-// group takes in the contents, where its heading already says the rest.
+// A group names its category with `category`; the order here is the order of
+// the list, and SETTINGS keeps a category's groups together so they draw in
+// the order written. `tocTitle` is the shorter name a group takes in the
+// contents, where its category already says the rest.
 export const SETTINGS_CATEGORIES = [
     { key: 'workspace', title: 'Workspace' },
     { key: 'input', title: 'Input' },
