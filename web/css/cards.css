@@ -1,0 +1,113 @@
+/* web/css/cards.css
+ *
+ * The card layout: `appearance.layout: "classic"`, the default (Layout A).
+ * Every section of the window is a card of its own on the page ground — the
+ * top bar across the whole width, the sessions rail, an orchestrator's
+ * Overview, the conversation, and each side card beside it (Changes, Reviews,
+ * Suggested, Checklist, Images, Terminal, Preview, then the Live Board pinned
+ * last). Cards are --s1 on --bg, 10px apart, with a --r-lg radius and a
+ * `var(--bw)` line that only High contrast draws (contrast.css).
+ *
+ * **One scope.** Every rule here is nested under `.app:not([data-layout=
+ * "activity"])`, so the activity layout (activity.css) is untouched by it and
+ * the cards could be given to it later by changing that one selector. The
+ * bridge stamps `data-layout` only for the activity layout (layoutHtml in
+ * bridge/prefs.js); classic gets no attribute, so this applies at first paint.
+ *
+ * **What is CSS and what is not.** The side cards live in the conversation's
+ * row in index.html, where the activity layout wants them; web/layout.js moves
+ * them into `#side-cards` (and the Overview out beside the conversation) for
+ * this layout, the way it moves nodes for the other. Which of them are open
+ * and how the row shares its width is web/cards.js: it writes a few attributes
+ * on `.main` (see "the row" below) and flexbox does the arithmetic — equal
+ * shares, and the 240px floor on each side card.
+ *
+ * Linked last, so at equal specificity it wins; the scope adds (0,2,0) to every
+ * selector anyway. Narrow windows are at the end of this file rather than in
+ * narrow.css, which is linked before it. Tokens only.
+ */
+
+.app:not([data-layout="activity"]) {
+    /* The gap between cards, and the inset of the whole window. */
+    --card-gap: var(--sp-5);
+    /* The pane inset inside a card is smaller than the 28px a pane had when it
+       ran to the window's edge: the card's own edge is now the margin. */
+    --pane-x: var(--sp-8);
+
+    gap: var(--card-gap);
+    padding: var(--card-gap);
+    grid-template-rows: 50px minmax(0, 1fr);
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+
+    /* ── the cards ───────────────────────────────────────────────────── */
+
+    & > :is(.bar, .rail),
+    & .main > :is(.conv, .preview, .dash, .live, .notes, .taskboard, .drafts, .sx, .sched, .settings, .empty),
+    & .side-cards > *,
+    & .over-card {
+        background: var(--s1);
+        border-radius: var(--r-lg);
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    /* ── the top bar ─────────────────────────────────────────────────── */
+    /* A card the width of the window. The wordmark is as wide as the rail
+       under it, less the bar's padding and gap and plus the gap between the
+       rail and the conversation, so the search box starts on the
+       conversation card's left edge. */
+    & > .bar { padding: 0 var(--sp-5) 0 var(--sp-7); }
+    & .wordmark { min-width: calc(var(--rail) - var(--sp-7) - var(--sp-6) + var(--card-gap)); }
+    /* The views' segmented control was --s1 on the page ground; on the card it
+       is a step up, and a view under the pointer a step above that. */
+    & .bar-nav { background: var(--s2); }
+    & :is(.bar-nav > .bar-btn, #bar-more):not(.on):hover { background: var(--s3); }
+
+    /* ── the rail ────────────────────────────────────────────────────── */
+    /* A card, and the project groups inside it step up to --s2, so a row's
+       hover steps up again to --s3. A nested group (an orchestrator's
+       workers, a project's scheduled runs) steps back down to --s1, which is
+       a change of surface either way. */
+    & > .rail { padding: var(--sp-5) var(--sp-4) var(--sp-4); }
+    & .rail-group { background: var(--s2); border-radius: var(--r); }
+    & .group-head:hover { background: var(--s3); }
+    & .strip { --row-bg: var(--s2); }
+    & .strip:hover { background: var(--s3); --row-bg: var(--s3); }
+    & .strip[aria-current="true"] { background: var(--blue-cont); --row-bg: var(--blue-cont); }
+    & .strip[aria-current="true"]:hover { background: var(--blue-cont-hover); --row-bg: var(--blue-cont-hover); }
+    & .rail-group.nested { background: var(--s1); border-radius: var(--r-sm); }
+    & .rail-group.nested > .group-head:hover { background: var(--s2); }
+    & .rail-group.nested .strip { --row-bg: var(--s1); }
+    & .rail-group.nested .strip:hover { background: var(--s2); --row-bg: var(--s2); }
+    & .rail-group.nested .strip[aria-current="true"] { background: var(--blue-cont); --row-bg: var(--blue-cont); }
+    & .mini:hover { background: var(--s5); }
+
+    /* ── the row ─────────────────────────────────────────────────────── */
+    /* `.main` holds no ground of its own any more: it is the row the cards
+       sit in. What it holds is one of: the conversation with the cards
+       beside it, a board, or the preview made the whole window. */
+    & .main {
+        flex-direction: row;
+        gap: var(--card-gap);
+        background: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+    & .main > :is(.preview, .dash, .notes, .taskboard, .drafts, .sx, .sched, .settings, .empty) { flex: 1 1 0; }
+
+    /* The conversation card fills the row until something opens beside it. */
+    & .main > .conv { flex: 1 1 0; }
+
+    /* ── inside the conversation card ────────────────────────────────── */
+    & .conv-head { padding: var(--sp-7) var(--sp-7) var(--sp-2) var(--pane-x); }
+    & .scroll::before { background: linear-gradient(var(--s1), transparent); }
+
+    /* Left-aligned rather than centred in the card: tool rows, diffs and the
+       composer use the width the card has, and prose keeps its measure. The
+       log's width is still written by syncLogWidth (transcript/layout.js),
+       capped at 1000px; only the centring goes. */
+    & .log { margin: 0; }
+    & .composer-inner { max-width: none; margin: 0; }
+    & :is(.ev-user, .ev-assistant, .ev-thinking) .ev-body { max-width: 760px; }
+}
