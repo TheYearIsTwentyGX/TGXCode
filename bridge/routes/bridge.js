@@ -105,6 +105,10 @@ async function handle(req, res, url, pathname, seg, who) {
             // agents, and why not when it cannot — see bridge/keepawake.js.
             keepAwake: keepAwake.status(),
             permissionModes: PERMISSION_MODES,
+            // `POST /api/sessions/:id/send` accepts `permissionMode: "keep"`. A
+            // bridge from before reads "keep" as an unknown mode and sends in
+            // `auto`, so a client checks this before relying on it.
+            permissionModeKeep: true,
         });
     }
 

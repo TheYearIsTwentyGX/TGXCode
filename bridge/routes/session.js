@@ -54,6 +54,10 @@ const budget = require('../budget');
 
 // What a transcript entry's id looks like. `fromUuid` is spliced into an argv as
 // `--resume-session-at=…`'s neighbour, so nothing else gets that far.
+// `permissionMode` on `/send` that means "the mode the session is in now".
+// Absent still means `auto`, so a client from before this changes nothing.
+const KEEP_MODE = 'keep';
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // What `/tool-image` will serve. The API accepts these four and nothing else.
@@ -485,8 +489,15 @@ async function handle(req, res, url, pathname, seg, who) {
             // Checked before the session is looked up, so that the answer does not
             // depend on whether the session exists: a refusal that 404s for an
             // unknown id and 403s for a real one is a way to ask which ids are real.
-            const sendMode = normalizeMode(body.permissionMode);
-            const sendRefusal = modeRefusal(sendMode, who);
+            //
+            // `"keep"` is the exception: it asks for the mode the session is in now,
+            // which cannot be known before the lookup, so it is resolved and refused
+            // below it. That answer does depend on the id, but only as `200` does: a
+            // keep refused for a session in bypassPermissions is a fact about a
+            // session the caller can already see, not a probe for which ids exist.
+            const keepMode = body.permissionMode === KEEP_MODE;
+            let sendMode = keepMode ? null : normalizeMode(body.permissionMode);
+            const sendRefusal = keepMode ? null : modeRefusal(sendMode, who);
             if (sendRefusal) return send(res, 403, { error: sendRefusal, remote: true });
 
             // Branching from one of your earlier turns. Only ever with `fork`: a
@@ -515,6 +526,23 @@ async function handle(req, res, url, pathname, seg, who) {
 
             const summary = index.summary(sessionId);
             if (!summary) return send(res, 404, { error: 'session not found' });
+            if (keepMode) {
+                // The mode the session is in, read the way /wake reads it: the live
+                // process first (it moves when a plan is approved), then the
+                // transcript. Held to the same remote rule as a mode sent by name,
+                // because keeping bypassPermissions is running a remote turn in it —
+                // a phone may not keep what it could not have set.
+                const st = pool.statuses()[sessionId];
+                sendMode = normalizeMode((st && st.permissionMode) || summary.permissionMode);
+                const keepRefusal = modeRefusal(sendMode, who);
+                if (keepRefusal) {
+                    return send(res, 403, {
+                        error: `this session runs in ${sendMode}, which cannot be kept from off this `
+                            + 'machine — continue it at the machine itself',
+                        remote: true,
+                    });
+                }
+            }
             if (readOnly(res, sessionId, 'send')) return;
             // A copy, or a copy cut at a turn, is a capability of its own: a
             // runtime that can take a message need not be able to branch.
