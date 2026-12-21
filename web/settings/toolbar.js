@@ -217,15 +217,23 @@ function convLayout() {
 }
 
 const CONV_SEG = new Set(['changes', 'terminal']);
+// The card layout's toggles (web/cards.js), one per side card the header opens,
+// in the order the cards sit in — not the layout's order, which a card never
+// jumps out of. Suggested and Preview are not placed buttons; the rest can still
+// be hidden from Settings like any other.
+const CARD_SEG = ['btnChanges', 'btnReviews', 'btnSuggested', 'btnTerm', 'btnPreviewTab'];
+const CARD_SEG_IDS = new Set(['changes', 'reviews', 'terminal']);
 
 function paintConvToolbar() {
     const groups = dom.convMoreMenu.querySelectorAll(':scope > .conv-act-group');
     const layout = convLayout();
+    const cards = !isActivity();
+    const inSeg = cards ? CARD_SEG_IDS : CONV_SEG;
     // Preview is not a placed button: it opens a panel rather than a pane, and
     // has nowhere else to be put, so it is always the control's last tab.
-    arrange(dom.convSeg, [...layout.filter(o => CONV_SEG.has(o.def.id)).map(o => dom[o.def.node]),
-        dom.btnPreviewTab], null);
-    groups.forEach((g, n) => arrange(g, layout.filter(o => !CONV_SEG.has(o.def.id) && o.def.group === n)
+    arrange(dom.convSeg, cards ? CARD_SEG.map(k => dom[k])
+        : [...layout.filter(o => CONV_SEG.has(o.def.id)).map(o => dom[o.def.node]), dom.btnPreviewTab], null);
+    groups.forEach((g, n) => arrange(g, layout.filter(o => !inSeg.has(o.def.id) && o.def.group === n)
         .map(o => dom[o.def.node]), null));
     for (const { def, place: where } of layout) dom[def.node].toggleAttribute('data-bar-hidden', where === 'hidden');
     paintConvMore();

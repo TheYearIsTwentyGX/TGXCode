@@ -27,17 +27,33 @@
  * narrow.css, which is linked before it. Tokens only.
  */
 
+/* Outside the card layout these are not drawn at all: the side-card row is
+   empty and hidden in the activity layout, the glyphs that turn a pane's Hide,
+   Refresh and Run into a card head's icon buttons stay behind their words, and
+   the Suggested toggle and the Live Board's × belong to this layout only. */
+.side-cards, .card-glyph, .live-close, .live-count { display: none; }
+#btn-suggested[hidden] { display: none; }
+
 .app:not([data-layout="activity"]) {
     /* The gap between cards, and the inset of the whole window. */
     --card-gap: var(--sp-5);
     /* The pane inset inside a card is smaller than the 28px a pane had when it
        ran to the window's edge: the card's own edge is now the margin. */
     --pane-x: var(--sp-8);
+    /* The least a side card is drawn at — card-plan.js's SIDE_MIN, which
+       decides when they stack rather than go under it. */
+    --side-min: 240px;
+    --live-w: 300px;
 
     gap: var(--card-gap);
     padding: var(--card-gap);
     grid-template-rows: 50px minmax(0, 1fr);
     grid-template-columns: var(--rail) minmax(0, 1fr);
+
+    /* The preview maximized (preview.css): the rail column goes, and in the
+       row only the preview's card is left. */
+    &:is([data-preview-max="1"], [data-focus="1"]) { grid-template-columns: minmax(0, 1fr); }
+    &[data-preview-max="1"] .side-cards > :not(.preview) { display: none; }
 
     /* ── the cards ───────────────────────────────────────────────────── */
 
@@ -96,8 +112,32 @@
     }
     & .main > :is(.preview, .dash, .notes, .taskboard, .drafts, .sx, .sched, .settings, .empty) { flex: 1 1 0; }
 
-    /* The conversation card fills the row until something opens beside it. */
+    /* The conversation card fills the row until something opens beside it;
+       then it is 600px, giving up to 80px before the side cards go under
+       their floor; beside a stack it sits at 520 and gives up more only if
+       even that does not fit. `data-conv` is web/cards.js's. */
     & .main > .conv { flex: 1 1 0; }
+    & .main[data-conv="fixed"] > .conv { flex: 0 1 600px; min-width: 520px; }
+    & .main[data-conv="floor"] > .conv { flex: 0 1 520px; min-width: 0; }
+    /* dashboard.css lets a conversation beside the docked board shrink to
+       nothing; here the row's arithmetic decides that. */
+
+    /* The side cards: equal shares of what the conversation leaves, each at
+       least --side-min — in a row while that fits, stacked top and bottom in
+       one column when it does not. */
+    & .main > .side-cards:not([hidden]) { display: flex; gap: var(--card-gap); min-width: 0; min-height: 0; }
+    & .main[data-side="row"] > .side-cards {
+        flex: var(--side-n, 1) 1 0;
+        min-width: calc(var(--side-n, 1) * var(--side-min) + (var(--side-n, 1) - 1) * var(--card-gap));
+    }
+    & .main[data-side="stack"] > .side-cards { flex: 1 1 0; flex-direction: column; min-width: var(--side-min); }
+    & .main[data-side="fill"] > .side-cards { flex: 1 1 0; }
+    & .side-cards > * { flex: 1 1 0; display: flex; flex-direction: column; }
+    & .main[data-side="row"] > .side-cards > * { min-width: var(--side-min); }
+    & .side-cards > [hidden] { display: none; }
+
+    /* The Live Board, docked beside the conversation: a card pinned last. */
+    & .main > .live[data-mode="dock"][data-dock="side"] { flex: 0 0 var(--live-w); border-left: 0; }
 
     /* ── inside the conversation card ────────────────────────────────── */
     & .conv-head { padding: var(--sp-7) var(--sp-7) var(--sp-2) var(--pane-x); }
@@ -110,4 +150,166 @@
     & .log { margin: 0; }
     & .composer-inner { max-width: none; margin: 0; }
     & :is(.ev-user, .ev-assistant, .ev-thinking) .ev-body { max-width: 760px; }
+
+    /* The time gutter while the conversation has the row to itself; at 600px
+       it goes, as it does in a narrow window (narrow.css) and the
+       orchestrator's column, and the 84px are the text's. */
+    & .main:is([data-conv="fixed"], [data-conv="floor"]) > .conv {
+        --gutter: 0px;
+        & .ev { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
+        & .ev-time { display: none; }
+    }
+
+    /* The header: one line of title, truncated, with the toggles and ⋯ beside
+       it; then one line of facts, faded at its end rather than wrapped. The
+       servers pill stays outside the faded part, so its menu is not clipped. */
+    & .conv-title-row { flex-wrap: nowrap; }
+    & .conv-title { flex: 1 1 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    & .conv-sub-row { flex-wrap: nowrap; }
+    & .conv-sub-row > .conv-sub {
+        display: flex;
+        flex: 0 1 auto;
+        flex-wrap: nowrap;
+        min-width: 0;
+        margin: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        mask-image: linear-gradient(to right, var(--bg) calc(100% - var(--sp-9)), transparent);
+    }
+    & .conv-sub-row > .conv-sub > * { flex: none; }
+
+    & .ask-dock { --dock-extra: 0px; }
+    & .ask-dock-inner { max-width: none; margin: 0; }
+
+    /* ── the header's card toggles ───────────────────────────────────── */
+    /* Changes, Reviews, Suggested, Terminal, Preview: icons with their counts,
+       one pill group on --s2. Pressed is the blue container. The names are the
+       buttons' aria-labels and tooltips (paintToggles in web/cards.js). */
+    & .conv-actions { margin-top: 0; align-self: center; }
+    & .conv-title-row { align-items: center; }
+    & .conv-seg > .icon-btn {
+        gap: var(--sp-2);
+        min-width: 34px;
+        padding: 0 var(--sp-4);
+        justify-content: center;
+        color: var(--text-3);
+    }
+    & .conv-seg > .icon-btn > svg { display: block; flex: none; }
+    & .conv-seg > .icon-btn > .act-label { display: none; }
+    & .conv-seg > .icon-btn > .seg-count { margin: 0; color: var(--text-4); font-family: var(--sans); }
+    & .conv-seg > .icon-btn:hover { background: var(--s3); color: var(--text); }
+    & .conv-seg > .icon-btn.on { background: var(--blue-cont); color: var(--blue); }
+    & .conv-seg > .icon-btn.on:hover { background: var(--blue-cont-hover); }
+    & .conv-seg > .icon-btn.on > .seg-count { color: var(--on-blue-cont); }
+
+    /* Live, open beside the conversation: a ring rather than the blue of the
+       current view, which stays on Sessions. */
+    & .bar-nav > .bar-btn[data-beside] { box-shadow: inset 0 0 0 1.5px var(--blue); color: var(--text); }
+
+    /* ── a side card's head ──────────────────────────────────────────── */
+    /* Title, count, the card's own action, and ×. The panes' heads already
+       have the title, the count and the buttons; here the buttons become
+       icons and the column becomes a card. */
+    & .side-cards > .tasks {
+        width: auto;
+        border-left: 0;
+        transition: none;
+    }
+    & .side-cards > .tasks.gone { display: none; }
+    & .side-cards .tasks-strip { display: none; }
+    & .side-cards .tasks-open { flex: 1; min-height: 0; }
+    & .side-cards :is(.tasks-head, .term-head) {
+        flex: none;
+        min-height: 44px;
+        gap: var(--sp-4);
+        padding: 0 var(--sp-4) 0 var(--sp-7);
+        border-bottom: 1px solid var(--outline-soft);
+    }
+    & .side-cards .tasks-title { font: 500 var(--fs-md)/var(--lh-none) var(--sans); color: var(--text); }
+    & .side-cards .tasks-count { color: var(--on-blue-cont); }
+    & .side-cards :is(.tasks-collapse, #term-close) {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: var(--ctl-sm);
+        height: var(--ctl-sm);
+        padding: 0;
+        border-radius: 50%;
+        color: var(--text-3);
+    }
+    & .side-cards .tasks-collapse + .tasks-collapse { margin-left: 0; }
+    & .side-cards :is(.tasks-collapse, #term-close):hover:not(:disabled) { background: var(--s2); color: var(--text); }
+    & .side-cards :is(.tasks-collapse, #term-close) > .card-word {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    & .side-cards :is(.tasks-collapse, #term-close) > .card-glyph { display: block; }
+    & .side-cards .tasks-list { padding: var(--sp-5) var(--sp-4) var(--sp-6); }
+
+    /* Changes: its scope switch steps up off the card, on one line, in short
+       words when the card is narrow (the @container rule at the end). */
+    & .side-cards > .changes { container: sidecard / inline-size; }
+    & .side-cards .ch-scope { background: var(--s2); }
+    & .side-cards .ch-scope .diff-seg-btn { white-space: nowrap; }
+    & .side-cards .ch-scope .diff-seg-btn:not([aria-pressed="true"]):hover { background: var(--s3); }
+    & .side-cards .tasks-empty { margin: var(--sp-2) var(--sp-3); color: var(--text-3); font-size: var(--fs-md); line-height: var(--lh-base); }
+
+    /* ── the terminal card ───────────────────────────────────────────── */
+    /* As tall as the row: no grip and no remembered height. */
+    & .side-cards > .term-pane {
+        height: auto;
+        min-height: 0;
+        max-height: none;
+        background: var(--s1);
+        border-top: 0;
+    }
+    & .side-cards .term-grip { display: none; }
+    & .side-cards .term-head { padding-left: var(--sp-4); }
+    & .side-cards .term-body { padding: var(--sp-4) var(--sp-3) var(--sp-3) var(--sp-5); }
+
+    /* ── the preview card ────────────────────────────────────────────── */
+    & .side-cards > .preview { container-type: inline-size; }
+
+    /* ── the Live Board card ─────────────────────────────────────────── */
+    /* A side card's head — title, count, Focus as its action, × — with the
+       board's one line of facts under it, whose counts still jump to their
+       group. Always beside the conversation here, so Stacked goes. */
+    & .live[data-mode="dock"][data-dock="side"] {
+        border: 0;
+        & .live-head {
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0 var(--sp-4);
+            min-height: 44px;
+            padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-7);
+            border-bottom: 1px solid var(--outline-soft);
+        }
+        & .live-head > div { display: contents; }
+        & .live-title { font: 500 var(--fs-md)/var(--lh-none) var(--sans); color: var(--text); }
+        & .live-count:not([hidden]) { display: inline-flex; color: var(--on-blue-cont); }
+        & .live-sub { order: 1; flex: 1 0 100%; margin: 0 0 var(--sp-1); color: var(--text-3); }
+        & #live-side { display: none; }
+        & :is(#live-focus, .live-close) {
+            display: grid;
+            place-items: center;
+            width: var(--ctl-sm);
+            height: var(--ctl-sm);
+            padding: 0;
+            border-radius: 50%;
+            background: none;
+            color: var(--text-3);
+        }
+        & #live-focus { margin-left: auto; }
+        & #live-focus > span {
+            position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+        }
+        & :is(#live-focus, .live-close):hover { background: var(--s2); color: var(--text); }
+        & .live-body { padding-top: var(--sp-5); }
+        & .lgroup-head { background: var(--s1); }
+    }
+}
+
+/* A side card too narrow for "Since your last message" on one line. */
+@container sidecard (max-width: 340px) {
+    .ch-scope .ch-long { display: none; }
+    .ch-scope .ch-short { display: inline; }
 }

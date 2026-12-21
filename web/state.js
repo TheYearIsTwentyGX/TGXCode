@@ -249,6 +249,10 @@ export const state = {
     // of a session, like the terminal pane's height — you either want these in
     // view while you work or you do not.
     tasksShut: localStorage.getItem('tasksShut') === '1',
+    // The card layout's Suggested side card, opened from the header's lightbulb.
+    // Its own flag rather than tasksShut: that layout opens nothing by itself,
+    // so suggestions arriving never push the conversation over to make room.
+    suggestedCard: localStorage.getItem('suggestedCard') === '1',
     // Whether an already-open aside is holding its place while the new
     // conversation's suggestions are being fetched. See renderChecklist.
     tasksPending: false,

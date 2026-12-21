@@ -60,6 +60,7 @@ import { loadImagesIfStale, renderImages, resetImages } from './images.js';
 import { renderChecklist, resetChecklist } from './checklist.js';
 import { findKey, markFindDirty, resetFind } from './find.js';
 import { paneUp } from './layout.js';
+import { paintToggles } from '../cards.js';
 import { closeReview, paintReview } from './review.js';
 import { renderEvent, warmPeers } from './rows.js';
 import { loadCheckpoints } from './restore.js';
@@ -714,6 +715,8 @@ export function renderHeaderActions() {
     dom.btnTerm.title = keys.hint(
         !isUp(dom.termPane) ? `Open a terminal in ${s.cwd}` : 'Hide the terminal',
         'terminal.toggle');
+    // The card layout's names and counts for the same buttons, over the above.
+    paintToggles();
 }
 
 // A session transcript and a subagent transcript render identically — they

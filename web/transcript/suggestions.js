@@ -25,9 +25,10 @@ import { dom, closeModal, openModal, toast } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
 import { state } from '../state.js';
 import { openNew } from '../new-session/dialog.js';
-import { openSession, openSessionSoon } from './conversation.js';
+import { openSession, openSessionSoon, renderHeaderActions } from './conversation.js';
 import { slidePane, syncPaneInsets } from './layout.js';
 import { orchPageTick } from '../orchestrator-page.js';
+import { cardsOn } from '../cards.js';
 
 // ── suggested follow-ups ─────────────────────────────────────────────────
 //
@@ -68,27 +69,44 @@ export function renderTasks() {
     // conversation's suggestions are still being fetched, for the reason
     // renderChecklist gives: leaving the row and coming back a moment later is
     // what switching between two conversations used to look like.
-    const present = tasks.length > 0 || state.tasksPending;
+    //
+    // The card layout opens the Suggested card only when asked (the header's
+    // lightbulb, state.suggestedCard), and has no strip; the count rides on the
+    // lightbulb instead, so what is on offer is visible with the card shut.
+    const cards = cardsOn();
+    const shut = !cards && state.tasksShut;
+    const present = cards
+        ? !!state.current && state.suggestedCard
+        : tasks.length > 0 || state.tasksPending;
     slidePane(dom.tasks, present);
-    if (!tasks.length) {
-        render(null, dom.tasksList);
-        dom.tasksCount.textContent = present ? '…' : '';
-        dom.tasksStripCount.textContent = present ? '…' : '';
-        return;
-    }
 
     // Only the ones still on offer are counted. A count that includes things you
     // have already dealt with is a number that never goes down, which is the
     // opposite of what a count on a to-do list is for.
     const open = tasks.filter(t => !state.suggestions.get(t.id)).length;
+    dom.tasksTabCount.textContent = open ? String(open) : '';
+    dom.tasksTabCount.hidden = !open;
+
+    if (!tasks.length) {
+        dom.tasksCount.textContent = present && state.tasksPending ? '…' : (cards ? '0' : '');
+        dom.tasksStripCount.textContent = present ? '…' : '';
+        dom.tasksStrip.hidden = true;
+        dom.tasksOpen.hidden = false;
+        dom.tasks.classList.remove('shut');
+        render(cards && present && !state.tasksPending
+            ? html`<p class="tasks-empty">Nothing suggested in this session yet. When it offers a follow-up, it is listed here.</p>`
+            : null, dom.tasksList);
+        return;
+    }
+
     const label = open ? String(open) : '✓';
     dom.tasksCount.textContent = label;
     dom.tasksStripCount.textContent = label;
 
-    dom.tasksStrip.hidden = !state.tasksShut;
-    dom.tasksOpen.hidden = state.tasksShut;
-    dom.tasks.classList.toggle('shut', state.tasksShut);
-    if (state.tasksShut) return;   // nothing behind the strip needs building
+    dom.tasksStrip.hidden = !shut;
+    dom.tasksOpen.hidden = shut;
+    dom.tasks.classList.toggle('shut', shut);
+    if (shut) return;   // nothing behind the strip needs building
 
     render(tasks.map(taskCard), dom.tasksList);
 }
@@ -428,6 +446,17 @@ function withAcceptance(ev) {
 export function firstLine(text, max = 70) {
     const line = String(text || '').split('\n').find(l => l.trim()) || '';
     return line.length > max ? line.slice(0, max - 1) + '…' : line;
+}
+
+/**
+ * Open or close the card layout's Suggested side card. Remembered across
+ * sessions, like the other side cards.
+ */
+export function setSuggestedCard(on) {
+    state.suggestedCard = on;
+    localStorage.setItem('suggestedCard', on ? '1' : '0');
+    renderTasks();
+    renderHeaderActions();
 }
 
 /** Put the panel away, or bring it back. Remembered across sessions. */
