@@ -5356,11 +5356,73 @@ POST /api/subscribe  { clientId, sessionId, offset, agent, overview, taskboard, 
 agent where one went (`delivered.windows`). Left as it was when absent, so send it on
 every subscribe once you send it at all, and subscribe again when the user changes it.
 
-`clientId` comes from the `hello` event. One session followed at a time; `overview` and
-`taskboard` are separate, orthogonal follows that stay on while a session is open, and
-independent of each other — the two boards answer different questions and a window is
-rarely reading both. Each has its own timer on the bridge, started only while somebody is
-watching, and its own per-client change mark.
+`clientId` comes from the `hello` event → `200 {ok: true}`, or `404 {error: "unknown
+client"}` when that stream has closed (open `/api/events` again and subscribe with the new
+`clientId`; a `clientId` is never reused). **Every connection is one client with one
+follow**, and a subscribe is the client's **whole** follow state, not a patch:
+
+- **`sessionId` is exactly one session, and following another replaces the first.**
+  There is no way to follow two sessions on one stream. A subscribe naming a different
+  `sessionId` stops the previous follow (no `tail`, `reset` or `task-list` for it again,
+  no farewell event); a subscribe with `sessionId` absent, null or `""` stops the
+  session follow and any `agent` follow too. Re-subscribing to the same session restarts
+  its follow from the `offset` you send.
+- **`offset`** is the byte offset your copy of that transcript ends at: the `offset` of
+  `GET /api/sessions/:id` (including `?tail=0`), of `…/since`, or of the last `tail`
+  event. **Absent or `0` means "from the start of the file"** — the bridge then pushes the
+  whole transcript as `tail` events, which is rarely what a client that has already
+  loaded the session wants. An id that matches no session is not an error: nothing
+  arrives.
+- **`overview` and `taskboard` are booleans, and absent means `false`.** A subscribe that
+  leaves `overview` out turns the board off if it was on, so send the follows you want
+  *every* time. (`requested` alone is the opposite: absent leaves it as it was.) They are
+  separate, orthogonal follows that stay on while a session is open, and independent of
+  each other — the two boards answer different questions and a window is rarely reading
+  both. Each has its own timer on the bridge, started only while somebody is watching,
+  and its own per-client change mark.
+- **`agent: {toolUseId, offset}`** follows one subagent's transcript of the followed
+  session, and only while `sessionId` is set; without it the subagent follow stops.
+
+#### A second view: a bubble, a widget, a second screen
+
+One stream, one session. A client that draws two things at once — the conversation and a
+floating bubble that follows another session, say — has two honest options:
+
+1. **Open a second `/api/events` stream** for the second view. Each stream is its own
+   client with its own `clientId`, `hello` and one follow, so the bubble subscribes to *its*
+   session without disturbing the first. The costs: it is a second held connection (the
+   bridge counts every open stream, which is also what keeps asks from being auto-denied,
+   §*Being connected is load-bearing*), and it receives every ungated event again, so
+   dedupe by `notification.id`, `requestId` and so on. Send `requested: true` on **one**
+   of them only, or `delivered.windows` counts the client twice. The bridge sets no
+   limit on streams per token, but each one is a socket and a 25s ping.
+2. **Poll `GET /api/sessions/:id/since?offset=N`** for the second session, from the
+   offset you last held, on the cadence the live-channel section measured (about 2.5s in
+   the foreground). It needs no subscription, works from any transport, and is the same
+   call you make to recover after the stream drops: `{events, offset, reset}`, where
+   `reset: true` means reload from scratch. Take the first `offset` from
+   `GET /api/sessions/:id?tail=0` (`offset` and a full `runner`, no events — read only
+   those two; its `truncated` is not news). A polling follow sees a line when the next
+   poll lands, not at the stream's ~400ms.
+
+**Every stream gets these whatever it followed**, with no `POST /api/subscribe` flag, so a
+bubble needs nothing of its own for them: `runner-status` (full, **for every session the
+bridge has a process for**, not only the followed one — the cheapest way to show another
+session's state, its `pendingPermission` and `sudoAsk`, and its `permissionMode`),
+`permission-request` / `permission-resolved`, `sudo-ask` / `sudo-resolved` /
+`sudo-devices`, `secret-ask` / `secret-resolved`, `project-ask` / `project-resolved`,
+`notification` / `notification-resolved` / `notification-read` / `notifications-cleared`,
+`attention`, `notice`, `runner-stalled`, `quota`, `sessions-changed`, `session-deleted`,
+`session-settle`, `peer-message`, `handoff`, `prs-changed`, `phone_install`, the
+`…-changed` list events (`drafts-changed`, `later-changed`, `schedules-changed`, …), and
+`hello`. **Gated** — sent only after a subscribe asked for them — are `tail`, `reset`
+and `task-list` (the session follow), `agent-tail` and `agent-reset` (the `agent`
+follow), `overview` and `taskboard`. `open-session` goes only to desktop streams opened
+with `?shell=1` by a local caller, never to a phone. **There is no replay**: an ungated
+event sent while a view was not connected is gone, so a view that attaches late
+(a bubble appearing over an already-open session) takes its starting point from the same
+reads as ever — `GET /api/sessions/:id` for the runner and the offset, `GET /api/attention`
+or `GET /api/overview` for the asks — and lets events keep it current from there.
 
 **There is no `Last-Event-ID` replay, and no `id:` field.** Nothing is buffered for
 a disconnected client. Recovery is: reconnect, re-subscribe from the offset you
@@ -5399,7 +5461,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `claude-config` | `{at: number, scope: 'user'\|'project'\|'project-local'\|'managed'\|'script', file: string}` — the *fact* that one of Claude Code's settings files changed, and deliberately **not** its content. Unlike `prefs` there is no `<meta>` copy for a page to keep in sync and nothing in this app behaves differently because of those files, so the event is a nudge to re-read; pushing the contents of a file whose route is local-only down every open channel would be a poor trade for saving a fetch. Fired on every successful `PUT /api/claude-config`, including your own, and on every successful `PUT /api/claude-config/hook-script` — with `scope: 'script'` and `file` the script's absolute path, a fifth value no settings write produces — **and on a change this bridge did not make**: `claude` writes these files itself, so `theme` or `editorMode` from `/config`, `enabledPlugins` from a plugin toggle, and a rule appended to `settings.local.json` when somebody approves a permission mid-turn all arrive here too. `scope` may then be `managed`, which no `PUT` can produce. **Two caveats a client has to hold.** It is best-effort: the bridge watches directories with `fs.watch`, which throws on some filesystems and silently does nothing on others, so a change can go unannounced — keep treating `409 {code:'stale'}` from `PUT /api/claude-config` as the guarantee, and this only as the convenience that usually saves you from meeting it. And a project's two files are watched only once `GET /api/claude-config?cwd=<dir>` has been called for that directory, only for a small number of directories at a time (least-recently-read dropped first), and not after ten minutes without another read of it; the user file and the managed file are watched throughout. So poll or re-`GET` if you need certainty about a directory you have not asked about |
 | `codex-config` | `{at: number, key: string, file: string}` — a key of Codex's `config.toml` was set or removed through `PUT /api/codex-config`, including by you; `key` is the key path. The fact only, never the value; re-read `GET /api/codex-config`. A change made any other way (an editor, `codex` itself) is **not** announced |
 | `claude-docs` | `{at, kind, scope, file}` — the same trade for a memory file: the fact one was written, never its contents. `kind` is `"claude-md"` or `"agents-md"`, `scope` is `"user"` or `"project"`. Fired on every successful `PUT /api/claude-docs`, including your own. **A client holding an unsaved draft must not reload on this** — show a conflict and keep what the person typed; the whole draft here is somebody's prose rather than one key |
-| `notification` | a whole notification row, just filed — the same shape `GET /api/notifications` returns, `read` included — plus `unread`, the badge count after this row. So an open history view need not refetch, and need not guess whether the new row counts. **A row with `type: "requested"` is one the user asked an agent for: show it as a notification of its own** (§*Requested notifications*) |
+| `notification` | a whole notification row, just filed — the same shape `GET /api/notifications` returns, `read` included — plus `unread`, the badge count after this row. So an open history view need not refetch, and need not guess whether the new row counts. **A row with `type: "requested"` is one the user asked an agent for: show it as a notification of its own** (§*Requested notifications*). On such a row **`title` is the agent's `title` argument and `summary` is the agent's `message`** — not the session's title, and not a summary the bridge wrote; `GET /api/sessions/:id` has the session's own. Both are whitespace-collapsed and non-empty on every row the bridge files (a blank one is refused with `400` before it is filed), `title` at most 80 characters and `summary` at most 200. Ungated: every stream gets it, whatever it passed to `POST /api/subscribe`. §*Showing one, on any client* says what to draw if either is nonetheless blank |
 | `notification-resolved` | `{id, outcome, outcomeAt}` — patch the row with that `id`; fired alongside `permission-resolved` |
 | `notification-read` | `{sessionId: string\|null, at: number, unread: number}` — a watermark moved, here or in another window. `sessionId` is `null` when the whole log was marked. Fold `at` into your copy of `read` and repaint |
 | `notifications-cleared` | `{at}` — the log was emptied, by this window or another |
@@ -5411,7 +5473,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `permission-resolved` | `{sessionId, requestId, outcome, choice?}` — `choice` (string) is present only when the ask carried `decisions`: the `id` of the entry it was answered with, whoever answered it. `outcome` is then still one of the usual words (`allow`, `allow-always` for a `session` or `always` scope, `deny`, …) |
 | `sudo-ask` | a **sudo ask**, the object in §*Approving sudo* (`kind: "sudo"`, `id` = `requestId`). Ungated: every stream gets it. **Never carries a password**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `sudoAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo, typed or saved — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher, and `savedFailed: true` if it was a saved one), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
-| `sudo-devices` | `{saved: bool, devices: [device], linkPending: {expiresAt}\|null}` — the same three fields as `GET /api/sudo` (§*Approving sudo*), sent whenever a device is saved, linked, forgotten, dropped because sudo turned its password down, or refused a key. Replace your copy. **If your own device id is not in `devices`, your key opens nothing: delete it.** Never carries a key, a link code or a password |
+| `sudo-devices` | `{saved: bool, devices: [device], linkPending: {expiresAt}\|null}` — the same three fields as `GET /api/sudo` (§*Approving sudo*), sent whenever a device is saved, linked, forgotten, dropped because sudo turned its password down, or refused a key. Replace your copy. **If your own device id is not in `devices` of a snapshot known to be newer than your claim, your key opens nothing: delete it** — but there is no version on it, and it can race a `GET /api/sudo` or a fresh link, so confirm with a new `GET` first (§*Ordering: there is none between this route and the event*). Never carries a key, a link code or a password |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `project-ask` | a **project ask**, the object in §*New projects* (`kind: "project"`, `id` = `requestId`): an agent called `create_project` and nothing is made until it is answered. Ungated: every stream gets it. **Carries the seed files' text** (each `content` capped at 4000 characters, `truncated` set when cut). Also files a `notification` row and pushes a `runner-status` for that session, whose `projectAsk` is this object **without** `files[].content`. Carries `notify`, the level (§*Notification levels*) |
@@ -5961,9 +6023,15 @@ its own, not an `external` row, and differs from every other notification in fou
   disarmed: boolean}`. `id` is the History row's id. `delivered.push` is how many push
   endpoints it was **sent** to (not confirmed received; 0 when none is registered, all
   are backing off, `push.requested` is off, or the session is a test session);
-  `delivered.windows` is how many open `/api/events` clients said they show requested
-  notifications (`requested: true` on `POST /api/subscribe`). Both 0 means only History
-  has it. `disarmed` is true when this cancelled the session's pending `turn-end` one.
+  `delivered.windows` is how many open `/api/events` streams said they show requested
+  notifications (`requested: true` on `POST /api/subscribe`) **at the moment the call was
+  made**. It counts *subscribed streams*, local and remote alike, and nothing else: the
+  bridge never learns whether the app is in the foreground, whether it drew the toast, or
+  whether the user has silenced the channel in the system's notification settings
+  (§*Showing one, on any client*). A `windows` of `1` means "one client was listening and
+  had said it would show one", never "somebody saw it". A client that has two streams open
+  (a second view — see the follow rules under `POST /api/subscribe`) and sends `requested: true` on both is counted
+  twice. Both counts 0 means only History has it. `disarmed` is true when this cancelled the session's pending `turn-end` one.
 - **`when: "turn-end"`** arms one notification for the session's **next turn end**,
   however it ends; on a failed turn the message gets ` (the turn ended with an error)`
   appended (clipped to fit 200). One per session: arming again replaces it. Answers
@@ -6001,10 +6069,31 @@ registered, a push with `kind: "requested"` (§*What a push carries*). The push'
   touching the others. Post it there and nowhere else.
 - **Show it even while the app is in the foreground, and even for the session on
   screen**: the user asked for it.
-- **Title** is the agent's `title` (`requested.title` on a push); **text** is the
-  message (`requested.message`). When the push carries no `requested` object or nulls
-  in it (an unencrypted endpoint at a low content level), use the push's `title` and
-  `body`, or fetch the row with `GET /api/notifications?type=requested`.
+- **Title** is the agent's `title` (`requested.title` on a push; `title` on the
+  `notification` event's row); **text** is the agent's `message` (`requested.message` on a
+  push; **`summary`** on the row — the two names are the same string, and the row has no
+  `message` field). **When either is blank:**
+  - *Event row.* The bridge refuses a blank `title` or `message` and files neither, so a
+    live `notification` row of `type: "requested"` has both. If you meet an empty one
+    anyway (a row from a future bridge, or one edited on disk), draw the other half alone
+    rather than dropping the notification: a blank `title` falls back to the session's
+    title (`summary.title` of `GET /api/sessions/:id`), and a blank
+    `summary` leaves the title as the whole notification. Never draw an empty
+    notification, and never a placeholder such as "Notification".
+  - *Push.* `requested` is absent, or its two fields are null, when the endpoint is
+    unencrypted and `push.content` is below what carries them (the agent's title needs
+    `titles`, its message needs `full`; §*What a push carries*). Then use the push's `body`
+    (its `title` is only the fixed headline `Requested notification`), or fetch the row by `notificationId` with
+    `GET /api/notifications?type=requested` — which has both, whatever the push level was.
+  - A push whose `requested.message` is null but `requested.title` is present is the
+    ordinary `titles` level: draw the title and, if the client already holds the row,
+    its `summary`.
+- **A silenced channel is invisible to the bridge.** The system's per-channel settings
+  (importance, sound, "silent", the channel switched off) are the phone's alone, so
+  `delivered.windows` and `delivered.push` can both be non-zero for a notification the user
+  never saw or heard. Neither number is a delivery receipt. A client that wants the user to
+  know it was muted can read the channel's importance itself
+  (`NotificationChannel.getImportance()`) and show that in its own settings.
 - **Tapping it opens `sessionId`.** It wants no answer: there is nothing to approve.
 
 ### `POST /api/sessions/:id/open`
@@ -6023,9 +6112,45 @@ unknown session. **Refused remotely** (`403 {error, remote: true}`).
 `status` is a whole runner status object, not a word. With **`steer: true`** the answer
 also carries `steered`, `merged` and `held` — see §*Steer now* below.
 
-**Always send `permissionMode`.** An absent one normalises to `auto`, which means
-omitting it does not mean "leave it alone" — it means "set it to auto", and would
-quietly drop a session out of `acceptEdits` on every message.
+**Always send `permissionMode`; there is no way to say "keep the current one".** The
+field is not tri-state like `effort` below. `permissionMode` absent, `null`, `""`, or any
+string that is not one of the six (`auto`, `acceptEdits`, `plan`, `manual`, `dontAsk`,
+`bypassPermissions`) is **normalised to `auto`** — not refused, and not read as "as you
+were" — and the send then **sets the session to `auto`**. A client that omits it drops a
+session out of `acceptEdits`, `plan` or `bypassPermissions` on every message, and a typo
+does the same. (`POST /api/sessions` normalises the same way. `POST /api/sessions/:id/handoff` is
+different: its absent `permissionMode` means `inherit`, and only its own refusals
+apply.)
+
+A client that wants the session to stay as it is therefore **reads the current mode and
+echoes it**:
+
+1. Prefer **`runner.permissionMode`** — on `GET /api/sessions/:id`, the `runner-status`
+   event (`permissionMode`), or the `status` any write returns. It is the mode the
+   process is *actually in*, and it moves when the mode is changed in place (a plan
+   approved, a mode picked in a window). A `GET /api/overview` card also carries `permissionMode`
+   (the runner's, else the transcript's); `GET /api/sessions` rows carry only the
+   transcript's, below.
+2. With no process (`runner` is null), fall back to **`summary.permissionMode`**, which
+   is read from the transcript: the mode of the last **message sent**. It lags the real
+   mode — approving a plan sends no message, so a session approved out of `plan` still
+   reads `plan` from the file — which is why it is the second choice. It may also be
+   null (a session this app never sent to); then there is nothing to echo, and `auto`
+   is what the send will produce, so say so rather than guessing.
+3. **The read-then-send is not atomic.** A mode changed between your read and your send
+   (from a desktop window, or by a plan being approved) is overwritten by the value you
+   echo. Re-read from the latest `runner-status` you hold rather than a stored copy, and
+   accept the narrow window.
+4. **A remote client cannot echo every mode.** `bypassPermissions` and `dontAsk` are
+   refused to remote callers on send (`403 {error, remote: true}`, §*Local vs remote*),
+   and the refusal is on the *value sent*, so a phone looking at a session the desk put in
+   `bypassPermissions` **cannot send it a message without changing its mode** — the
+   choice is `403`, or sending another mode (which does change it). Draw the session
+   read-only for sending, or tell the person to continue at the desk; do not quietly
+   downgrade. Checked before the session is looked up, so the `403` does not depend on
+   whether the id exists.
+
+`"keep"` (or an honest tri-state) would remove the read-then-send; it does not exist.
 
 A model, effort or mode change replaces the process; queued messages carry across. `queued`
 tells you whether the text is still recoverable on this side.
@@ -9429,6 +9554,44 @@ number, lastUsedAt: number|null, refusedKeys: number, lockedUntil: number|null}`
 `{expiresAt}` while a link code is waiting to be claimed — never the code. **No field of
 this response, or of any event, is a key, a code, ciphertext or a password.**
 
+#### Ordering: there is none between this route and the event
+
+**Neither `GET /api/sudo` nor `sudo-devices` carries a version, a sequence number or a
+timestamp** (`devices[].createdAt` and `lastUsedAt` are about a device, not the list; there
+is no `at`). Each is a **complete snapshot** of `{saved, devices, linkPending}` taken at the
+instant the bridge built it, and the bridge makes **no promise about the order in which
+two snapshots reach you**. What a client can and cannot rely on:
+
+- **Within one `/api/events` stream, `sudo-devices` events arrive in the order they were
+  made**, and each replaces the whole list. The last one received on a stream is the newest
+  that stream will deliver.
+- **Between a `GET /api/sudo` and a `sudo-devices` event there is no ordering.** They
+  travel on different connections, so a `GET` issued before a change can be *answered
+  after* the event that announced it, and then overwrite a fresh list with a stale one.
+  `GET /api/sudo` also carries `asks`, `enabled` and `allowRemote`, which the event does
+  not.
+- **Your own writes are the only fixed points.** A snapshot taken *after* a write you made
+  returned `2xx` contains its effect: after `POST /api/sudo/devices/claim` returns `201`, a
+  `GET /api/sudo` you **start afterwards** lists your new device; after
+  `DELETE /api/sudo/devices/:id` returns, a later snapshot lacks it. A `GET` started
+  before it may not. The write's own `sudo-devices` event is broadcast **before** its HTTP
+  response is written, so it can reach you before the `201`, and an *earlier* event (the
+  `link` that preceded a claim, a refused key) can still be in flight and arrive after
+  it, lacking your device. Device ids are random and never reused, so once a snapshot you
+  know to be newer lacks an id, that device is gone for good.
+- **So: never delete your own key because a list lacks your id unless that list is known
+  to be newer than your claim.** A client that has just linked should treat "not in
+  `devices`" as unproven until it has a `GET /api/sudo` that it started after the claim's
+  `201`. When a `sudo-devices` event lacks your id, **confirm with a fresh `GET`** before
+  deleting anything; do not decide from the event alone. On connect, take the list from one
+  `GET /api/sudo` and let events replace it.
+- **To resolve any doubt, re-`GET`.** If an event and a `GET` disagree, or events may
+  have been missed (the stream dropped — there is no replay), issue a fresh `GET /api/sudo`
+  and take it as the truth: it is not older than the request that asked for it.
+- `linkPending.expiresAt` is the only time-ordered field: a newer link replaces an older
+  one and expires later. A snapshot whose `expiresAt` differs from the one a `link` call
+  returned means that link was replaced, claimed or voided.
+
 ### `POST /api/sudo/:id/approve` — with a saved password
 
 No body. Header **`X-TGXCode-Sudo-Device: <deviceId>.<key>`** — your device id, a dot,
@@ -9444,6 +9607,19 @@ Send the key **only in this header**, never in a URL or a body, and never log it
 | `403` | `{error, remote: true}` | A remote caller while `sudo.allowRemote` is off. |
 | `409` | `{error}` | The ask was already answered or has gone. |
 | `429` | `{error, device: "locked", retryAfter}` | **Five wrong keys for one device id in ten minutes lock it** until `retryAfter` (epoch ms), right key and all. Each wrong key is logged by the bridge (the device id and a count — never the key) and counted in `refusedKeys`. A locked device means someone is trying keys; the desktop shows it. |
+
+**There is no way to check a key without a real ask.** The only call that opens a saved
+password with your key is `approve`, and it needs an open sudo ask: with none open (`:id`
+unknown or already settled) it answers `409` **before it looks at the key**, so a `409` says
+nothing about whether your key is good. And a good key sent to a live ask does what it is
+for — the password is handed to a waiting `sudo` at once. There is no dry run, no `verify`
+route and no flag for one. The cheap check that exists is weaker: your device id **being in
+`GET /api/sudo`'s `devices`** proves the link exists on the bridge and has not been
+forgotten, but not that the key you hold is the one it was made with (a key lost or
+corrupted on the phone passes). A wrong key is found out only by an approve that fails —
+`401 {device: "unknown"}`, counted toward the five-in-ten-minutes lock — so do not probe
+with a made-up id. Treat the first real ask after linking as the test, and draw "a key is
+stored", not "a key is known to work".
 
 ### `POST /api/sudo/:id/answer` — typed, this machine only
 
@@ -9495,6 +9671,14 @@ person reads it off their screen and types it into the phone. The code is minted
 a desktop window that holds a key (so it has had the password), only after the person
 confirms, and only while `sudo.allowRemote` is on. An agent can neither mint nor see one.
 
+**The code is typed, and only typed.** It is eight characters, written `XXXX-XXXX`,
+shown on the desktop and **entered by hand on the phone**. There is **no QR code, no link,
+no deep link and no push** that carries it, and no route a phone can ask for one: `link`
+answers only a local desktop window holding a key (below), and the phone's only call is
+`claim`. Do not offer to scan anything for sudo. (The *pairing* QR in Settings › Connect a
+phone, §*Pairing a device*, is a different thing: it carries the bridge token, never a
+sudo code or key.)
+
 1. **On the desktop** (Settings › Sudo › *Link a phone…*, then *Show a code*), the window
    calls `POST /api/sudo/devices/link` with its own `X-TGXCode-Sudo-Device` header and no
    body → `200 {code: "Q73C-BA6V", expiresAt: number}`. `403` from a remote caller or with
@@ -9511,13 +9695,28 @@ confirms, and only while `sudo.allowRemote` is on. An agent can neither mint nor
    is not kept there afterwards. Only now is the phone's copy written to disk.
 3. Errors from claim: `403 {error}` for a wrong or expired code; **the fifth wrong code
    voids the pending link** (`403 {error, locked: true}`) and the person starts again on
-   the desktop; `403` while `sudo.allowRemote` is off. A code works once.
+   the desktop; `403` while `sudo.allowRemote` is off. A code works once. `400` for a body
+   that is not JSON.
+
+**Plain HTTP is not refused by the bridge.** Linking (`claim`, and `link` from the desk),
+approving and the rest of §*Approving sudo* check **where the caller is** (`remote`, and
+`sudo.allowRemote`) and **whether the credentials are right**, and nothing about the
+transport: no sudo route reads `who.secure`, the flag the bridge derives from
+`X-Forwarded-Proto: https` or a `*.ts.net` host. A remote `claim` over `http://` to a LAN
+address gets its `201 {device, key}` like any other, and an `approve` over it sends the key
+in the clear. (`/api/secrets` is the contrast: its remote `answer` is refused with `403`
+over a connection the bridge does not take to be encrypted.) The bridge does not refuse
+sudo over plain HTTP because `secure` is a header it is told rather than a handshake it
+saw. **So the check is the client's:** the Android app refuses to link or approve over
+plain `http://`, which is right and is the only enforcement there is. Any client that calls
+`claim` or `approve` should do the same.
 
 **What the phone does with the key.** Store `{deviceId, key}` encrypted with an Android
 Keystore key — ideally one that requires user authentication, so approving needs the
 fingerprint or PIN. Never log it, put it in a URL, back it up, or send it anywhere but
-the approve header. On `401 {device: "unknown"}`, or when `sudo-devices` arrives without
-your `deviceId` in `devices`, delete it and show "Linked phone removed — link again from
+the approve header. On `401 {device: "unknown"}`, or when a `GET /api/sudo` started after your claim lacks
+your `deviceId` in `devices` (a `sudo-devices` event that lacks it is a prompt to re-`GET`,
+not proof — §*Ordering*), delete it and show "Linked phone removed — link again from
 the computer". The key opens only the saved password it was linked from: a password the
 user changes and saves again on the desktop needs the phone linked again.
 
@@ -10061,9 +10260,84 @@ The states:
 | `downloading` | a phone is fetching the APK | the phone |
 | `installing` | the phone handed it to PackageInstaller | the phone |
 | `needs_action` | Android is waiting on the person holding the phone (the install prompt, or the "install unknown apps" permission) | the phone |
-| `installed` | done. **Final** | the phone |
-| `failed` | the phone gave up, or it stalled on its third attempt; `message` says why. **Not final**: another `downloading` may retry it while the APK is still stored | the phone, or the stall release |
-| `cancelled` | taken back at the desk, or expired. **Final to the phone** (the desk can still `…/retry` it while the APK is stored) | `…/cancel`, the 24h expiry, or the phone |
+| `installed` | done. **Final**: nothing leaves it, and only a repeat `installed` is accepted | the phone |
+| `failed` | the phone gave up, or it stalled on its third attempt; `message` says why. **Not final**: the phone may move it on to any state it posts (`downloading` only while the APK is stored — see the table below), and the desk's `…/retry` re-queues it | the phone, or the stall release |
+| `cancelled` | taken back at the desk, or expired, or the phone gave it up. **Final to the phone, with two exceptions**: it still accepts `installed` (a cancel that crossed an install already done) and a repeat `cancelled`. The desk, or any client, can `…/retry` it while the APK is stored | `…/cancel`, the 24h expiry, or the phone |
+
+#### The transitions, as the bridge enforces them
+
+`POST …/status` is **permissive**: it is a report of what the phone did, so apart from the
+three rules marked ⛔ the bridge accepts any client state from any live state, and it does
+**not** check that the move makes sense (`pending` → `installing` with no download, or
+`needs_action` → `downloading`, goes through). **Rows are the record's current `state`,
+columns the `state` posted.** `✓` = `200` with the updated record; a number = refused as
+shown. `pending` can never be posted (`400 {error}`, as can any word that is not a state).
+
+| now ↓ / posted → | `downloading` | `installing` | `needs_action` | `installed` | `failed` | `cancelled` |
+|---|---|---|---|---|---|---|
+| **`pending`** | ✓ claim · ⑴ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **`downloading`** | ✓ heartbeat if you are the claimant · ⑴ | ✓ | ✓ | ✓ | ✓ releases the claim | ✓ |
+| **`installing`** | ✓ a **new claim**, attempts +1 · ⑴ | ✓ | ✓ | ✓ | ✓ releases the claim | ✓ |
+| **`needs_action`** | ✓ a new claim, attempts +1 · ⑴ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **`failed`** | ✓ a new claim, attempts +1 · **⑴ ⛔ `409` once the APK is gone** | ✓ **even with the APK gone** | ✓ | ✓ | ✓ | ✓ |
+| **`cancelled`** | ⛔ `409 {error: "this install was cancelled"}` | ⛔ `409` same | ⛔ `409` same | ✓ the APK is dropped | ⛔ `409` same | ✓ a repeat; replaces `message` |
+| **`installed`** | ⛔ `409 {error: "this install already finished"}` | ⛔ `409` same | ⛔ `409` same | ✓ a repeat; replaces `message`, keeps `packageName`/`versionName` | ⛔ `409` same | ⛔ `409` same |
+
+⑴ **`downloading` has two extra checks, in this order**: the APK must still be stored
+(`409 {error: "the APK is no longer stored here"}`), and, if the record is claimed and the
+request's `X-TGXCode-Viewer` differs from the claimant's, `409 {error: "another phone is
+already installing this"}` (no viewer header: no claim check either way). These are the
+**only** checks a post makes about the APK or the claimant: **`installing`, `needs_action`,
+`installed`, `failed` and `cancelled` are accepted from any phone, claimant or not, with
+or without the APK still on the bridge.** The claim is a lock on `downloading` alone.
+
+What follows from the table, and what a client may rely on:
+
+- **`cancelled` accepts only `installed`** (and a repeat of `cancelled`). A phone that
+  cancelled, or was cancelled at the desk, and then wants to try again cannot post
+  `downloading`, `installing` or `failed`: it **calls `POST …/retry`** (open to remote
+  callers), which moves the record to `pending`, and then claims it. The `409`
+  deliberately does not tell a phone that already has the APK on disk to keep going: the
+  desk said stop. An `installed` post is the exception because it is a fact about the
+  phone, not a request.
+- **`installed` is always accepted** — from every state, including `cancelled` — and is the
+  one report that is never refused for the record's state, so a phone that finished while a
+  cancel was crossing it corrects the record rather than being told it was wrong.
+- **`attempts` counts claims, which are `downloading` entered from any other state.**
+  `installing` never raises it, whatever it came from. So a phone that **retries from its
+  own cached copy** — `failed` → `installing` again without downloading — does **not** raise
+  `attempts`, and `attempts` is not the number of installs tried. It is also the only counter
+  the bridge's give-up rule reads (below), and that rule fires only on **silence**, so a
+  phone looping `installing` → `failed` → `installing` while it keeps reporting is never
+  given up on by the bridge: **its own retry limit is the client's to keep.** The desk's `…/retry` (and only it) resets `attempts` to `0`.
+- **`failed` → `installing` is accepted after the 24h expiry**, with the APK deleted from
+  the bridge, because the bridge cannot tell a phone that still holds the file from one
+  that does not, and refusing would leave the record claiming the phone had given up on a
+  build it is installing. (`downloading` is refused there, since it needs the stored file.)
+  The record then moves on exactly as any `installing` one does: `installed` or `failed`
+  from the phone, or, if it goes quiet for 3 minutes, **released to `pending`** (or
+  `failed` on the third claim) — a `pending` record whose APK is gone, which nothing can
+  claim (`downloading` is `409`, `…/retry` is `410`) and which the next hourly sweep
+  cancels as `Expired`. A client should therefore treat `installing`-after-`failed` as
+  "I have the bytes locally", keep reporting while it works, and expect no help from the
+  bridge if it stops.
+- **The bridge's own moves**, with the clock they run on:
+
+| Bridge action | From | To | Notes |
+|---|---|---|---|
+| `…/cancel` (desk only; remote `403`) | `pending`, `downloading`, `installing`, `needs_action`, `failed` | `cancelled` | `message` is cleared to `null`, the claim and `progress` are cleared, the APK **stays** until the sweep. From `cancelled`: `200`, a no-op. From `installed`: `409 {error: "this install already finished"}` |
+| `…/retry` (any client) | `downloading`, `installing`, `needs_action`, `failed`, `cancelled` | `pending` | `attempts` → `0`; claim, `progress`, `message` cleared. From `pending`: `200`, no event. From `installed`: `409`. **`410` first, for every other state — including `pending` — when the APK is no longer stored** |
+| stall release (every 15s; quiet ≥ 3 min) | `downloading`, `installing` | `pending`, or `failed` if `attempts ≥ 3` | `message` says which. `needs_action` never stalls |
+| 24h expiry sweep (startup, then hourly, so up to an hour late) | `pending`, `downloading`, `installing` | `cancelled` | `message` `"Expired: no phone installed it within 24 hours"`. Every state's APK is deleted. `needs_action`, `failed`, `installed`, `cancelled` keep their state |
+| 50-record cap | any | *gone* | the oldest records leave when a newer one is filed, whatever their state; their APKs go with them |
+
+- **A phone cannot delete a record, and nobody can.** There is no `DELETE
+  /api/phone-installs/…` and no status that removes one. A record leaves only by the
+  50-record cap (oldest first, while newer ones are filed), so a finished or failed row
+  stays in `GET /api/phone-installs` until that happens. The list returns only the **newest
+  20**, so rows 21–50 are reachable by id alone (`GET …/:id`); a client that hides a
+  finished row has to remember that itself, keyed on `id`. A phone that wants a tidy list
+  hides finished rows locally; the bridge will not.
 
 **Stalls.** A phone that claims a record and then goes away — the app killed, the
 network lost — never says so. So the bridge checks every 15 seconds: a `downloading`
@@ -10153,8 +10427,9 @@ broadcast as `phone_install` (heartbeats throttled — below).
   wire; the `409` is how a phone learns it is not the one.
 - `409 {error}` for: anything but `installed` after `installed`; anything but
   `installed` or `cancelled` after `cancelled` (a cancel that crossed an install
-  already done on the phone is corrected by posting `installed`); and `downloading`
-  when the APK is no longer stored.
+  already done on the phone is corrected by posting `installed`); `downloading` when the
+  APK is no longer stored; and `downloading` from a different viewer than the
+  claimant. The complete matrix is §*The transitions, as the bridge enforces them*.
 - `404 {error}` for an unknown id.
 
 ### `POST /api/phone-installs`
@@ -10172,11 +10447,12 @@ zip; `404 {error}` when nothing is at `path`; `413 {error}` over 1GB.
 
 ### `POST /api/phone-installs/:id/cancel`
 
-No body. Sets `cancelled` and deletes the APK; `200` the record (also broadcast).
-Cancelling a cancelled record is a no-op `200`; an `installed` one is
-`409 {error}`. **Refused to remote callers** (`403 … "remote": true`); a phone that
-wants to give one up posts `cancelled` or `failed` to `…/status` instead. The APK is
-kept until the 24h sweep (so `…/retry` can undo it), but `…/apk` answers `410`.
+No body. Sets `cancelled`, clears `message` to `null`, the claim and `progress`; `200`
+the record (also broadcast). **The APK is not deleted**: it is kept until the 24h sweep (so
+`…/retry` can undo the cancel), while `…/apk` answers `410` for it. Cancelling a cancelled
+record is a no-op `200`; an `installed` one is `409 {error}`. **Refused to remote
+callers** (`403 … "remote": true`); a phone that wants to give one up posts `cancelled`
+or `failed` to `…/status` instead.
 
 ### `POST /api/phone-installs/:id/retry`
 
