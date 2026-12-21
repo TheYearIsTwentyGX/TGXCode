@@ -193,6 +193,10 @@ const CONTROL_TIMEOUT_MS = 8_000;
 // Denying forever is a spin: the model retries, gets denied, retries. Stop the
 // turn instead and say why.
 const MAX_AUTO_DENIES = 2;
+// What a person's note on a refused tool call may say to the model. Plan and
+// question feedback has no cap of its own; this one is for a note riding on a
+// tool deny, which the model reads as the tool result.
+const MAX_DENY_FEEDBACK = 2000;
 
 /**
  * A message the CLI gave back — cancelled from its queue by an interrupt or by
@@ -1801,8 +1805,12 @@ class Runner extends EventEmitter {
         if (ask.kind !== 'tool') return this._answerConversation(ask, decision, extra);
 
         if (decision === 'deny') {
+            // A note rides along as the reason, so "no, do this instead" is one call.
+            const note = String(extra.feedback || '').trim().slice(0, MAX_DENY_FEEDBACK).trim();
             this._respondPermission(ask, {
-                behavior: 'deny', message: 'Denied from TGXCode.', choice,
+                behavior: 'deny',
+                message: note ? `Denied from TGXCode. The user says: ${note}` : 'Denied from TGXCode.',
+                choice,
             });
         } else {
             // "For the session" is ours to remember across a restart; a rule the

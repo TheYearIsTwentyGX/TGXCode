@@ -8356,6 +8356,23 @@ The one route that answers every kind of ask.
   is refused **`400`**, rather than answered with something stronger or weaker
   than the button said — a list with no session-scoped allow refuses
   `allow-always`.
+  **`feedback`** (string) on a tool `deny` — whether it came as `decision: "deny"`
+  or as a `choice` whose entry has `behavior: "deny"` — is **"deny with a note"**:
+  it is trimmed, cut to **2000 characters**, and sent to the model as the denial's
+  message, `Denied from TGXCode. The user says: <feedback>`, so one call refuses the
+  tool *and* says what to do instead. Blank or absent `feedback` sends the plain
+  `Denied from TGXCode.`; `feedback` on an `allow` is ignored. **Claude** sessions
+  carry the message to the model in every case, and a tool ask there has no
+  `decisions` list, so nothing in it ends the turn. **Codex** answers a tool ask
+  with a bare decision (`decline`, `cancel`, …) and its protocol has no field for a
+  reason, so the note is **accepted and dropped**: the call still succeeds, and the
+  model is not told. To get words to a Codex agent, send them as the next message.
+  The phone sends `POST /api/sessions/:id/permission` with
+  `{"requestId": "…", "decision": "deny", "feedback": "use Edit, not Write"}`
+  (or `{"requestId": "…", "choice": "<decision id>", "feedback": "…"}`).
+  `allow-always` is accepted from remote (paired-phone) callers like the other
+  answers: the route has no clause in `remoteRefusal`, and docs/remote.md says a
+  push opens the app, which answers through this route with the token it holds.
 - **Plan** — `allow` **plus `mode`**. On an ask with `followUp: true` (below) this
   sends the next turn instead: `allow` switches the session to `mode` (or
   `acceptEdits` when none is given and it is in `plan`) and sends *Implement the
