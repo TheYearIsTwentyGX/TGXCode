@@ -87,33 +87,68 @@
     white-space: nowrap;
 }
 .pv-title[hidden] { display: none; }
-/* The Pages button carries a count once there is more than one page, and a dot
-   while an agent is on one of them. */
-.pv-pages { position: relative; flex: none; }
-.pv-page-count {
-    position: absolute;
-    top: 1px;
-    right: 0;
-    min-width: 14px;
-    height: 14px;
-    padding: 0 3px;
-    border-radius: var(--pill);
-    background: var(--s5);
-    color: var(--text);
-    font: 600 var(--fs-2xs)/14px var(--sans);
-    text-align: center;
+/* The tab strip: under the bar, only while there is more than one page. The
+   tab on screen is one surface step up from the bar it hangs from; the × shows
+   on hover, on focus within, and on the active tab. */
+.pv-tabs {
+    flex: none;
+    display: flex;
+    gap: var(--sp-1);
+    padding: var(--sp-2) var(--sp-6) 0;
+    overflow-x: auto;
+    background: var(--s2);
+    border-bottom: 1px solid var(--outline-soft);
 }
-.pv-page-count[hidden] { display: none; }
-.pv-pages.agent::after {
+.pv-tabs[hidden] { display: none; }
+.pv-tab {
+    position: relative;
+    flex: 0 1 200px;
+    min-width: 72px;
+    display: flex;
+    align-items: center;
+    border-radius: var(--r-xs) var(--r-xs) 0 0;
+    color: var(--text-2);
+}
+.pv-tab:hover { background: var(--s3); color: var(--text); }
+.pv-tab.on { background: var(--s3); color: var(--text); }
+.pv-tab-main {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    padding: 0 var(--sp-5);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: 500 var(--fs-sm)/1 var(--sans);
+    text-align: left;
+    cursor: pointer;
+}
+.pv-tab-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-tab.agent .pv-tab-main::before {
     content: '';
-    position: absolute;
-    bottom: 4px;
-    right: 4px;
+    display: inline-block;
     width: 7px;
     height: 7px;
+    margin-right: var(--sp-3);
     border-radius: 50%;
     background: var(--blue);
 }
+.pv-tab-x {
+    flex: none;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-right: var(--sp-2);
+    border: 0;
+    border-radius: var(--r-xs);
+    background: none;
+    color: var(--text-3);
+    cursor: pointer;
+}
+.pv-tab:hover .pv-tab-x, .pv-tab:focus-within .pv-tab-x, .pv-tab.on .pv-tab-x { display: inline-flex; }
+.pv-tab-x:hover { background: var(--s5); color: var(--text); }
 .pv-path {
     flex: 1;
     min-width: 40px;
@@ -371,44 +406,8 @@
     .pv-driving.active .pv-driving-dot { animation: none; }
 }
 
-/* ── the list of pages ───────────────────────────────────────────────────
-   web/preview-menu.js, in the right-click menu's element. One row a page: a
-   mark (a port's number, a site's first letter — no favicons, see the module),
-   its title over its address and the session that opened it, and a flag for
-   an agent on it or a site waiting on you. */
-.ctx-menu[data-kind="pages"] { min-width: 300px; max-width: min(460px, calc(100vw - 16px)); }
-.pvp-row { display: flex; align-items: center; gap: var(--sp-5); min-width: 0; width: 100%; text-align: left; }
-.pvp-mark {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 26px;
-    height: 26px;
-    padding: 0 var(--sp-2);
-    border-radius: var(--r-xs);
-    background: var(--s5);
-    color: var(--text-2);
-    font: 600 var(--fs-sm)/1 var(--sans);
-}
-.pvp-mark.port { font: 500 var(--fs-xs)/1 var(--mono); }
-.pvp-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.pvp-label, .pvp-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pvp-label { color: var(--text); font: 500 var(--fs-md)/var(--lh-snug) var(--sans); }
-.pvp-sub { color: var(--text-3); font: 400 var(--fs-xs)/var(--lh-snug) var(--mono); }
-.pvp-flag {
-    flex: none;
-    padding: var(--sp-1) var(--sp-3);
-    border-radius: var(--pill);
-    font: 500 var(--fs-xs)/var(--lh-none) var(--sans);
-    color: var(--text-3);
-    background: var(--s4);
-}
-.pvp-flag.agent { color: var(--blue); background: var(--blue-cont); }
-.pvp-flag.ask { color: var(--text); background: var(--yellow-cont); }
-
 /* The conversation's chips for the preview: the agent's page when it is off
-   screen, and the list. In the port strip, so they borrow .channel's shape. */
+   screen, and the way to the pane. In the port strip, so they borrow .channel's shape. */
 .channel.pv-pages-chip { padding-right: var(--sp-3); }
 .channel.pv-agent-chip { background: var(--blue-cont); padding-right: var(--sp-3); }
 .channel.pv-agent-chip .led { background: var(--blue); --pulse-dim: 0.25; animation: pulse var(--dur-loop) var(--ease-standard) infinite; }

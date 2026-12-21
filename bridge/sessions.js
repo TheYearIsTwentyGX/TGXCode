@@ -27,7 +27,7 @@ const { EventEmitter } = require('events');
 
 const { PROJECTS_DIR, CACHE_DIR, CODEX_SESSIONS_DIR, CODEX_SESSION_INDEX,
     CODEX_ARCHIVED_DIR } = require('./config');
-const { scanMeta, parseLines, buildEvents, readSubagentIndex,
+const { scanMeta, parseLines, buildEvents, readSubagentIndex, branchPoint,
     readSubagentTranscript, lastActivity, toolResultImage, placeOf } = require('./transcript');
 const codex = require('./runtimes/codex/transcript');
 const hookLog = require('./codex/hook-log');
@@ -78,8 +78,19 @@ function isArchived(flags, meta, set) {
     return !(flags && flags.isRestored(meta.sessionId));
 }
 
+/** Which runtime wrote a record's file: its meta says, and a Claude transcript's says nothing. */
+const runtimeOf = (rec) => (rec && rec.meta && rec.meta.runtime) || runtimes.DEFAULT;
+
 /** Whether a record is a Codex rollout's. */
-const isCodex = (rec) => !!rec && rec.meta && rec.meta.runtime === 'codex';
+const isCodex = (rec) => !!rec && runtimeOf(rec) === 'codex';
+
+/**
+ * Whether a record is a Claude transcript's. Every read below takes Codex's
+ * branch, then Claude's, and gives null for a record of any other runtime, so
+ * that a runtime the index learns to list before it learns to read is shown as
+ * empty rather than parsed as Claude's (docs/plans/27-gemini.md, D1).
+ */
+const isClaude = (rec) => !!rec && runtimeOf(rec) === runtimes.DEFAULT;
 
 /**
  * A thread's name per id, from Codex's `session_index.jsonl`: append-only, one
@@ -715,6 +726,8 @@ class SessionIndex extends EventEmitter {
             // a message. See bridge/runtimes/index.js and docs/api.md.
             runtime,
             capabilities: runtimes.capabilitiesOf(runtime),
+            // The permission modes it offers, only when not all six.
+            ...(runtimes.modesOf(runtime) && { modes: runtimes.modesOf(runtime) }),
             agent: runtimes.agentOf(runtime),
             pinned: flags.pinned,
             archived: isArchived(this.flags, m, flags),
@@ -842,6 +855,7 @@ class SessionIndex extends EventEmitter {
         const rec = this.sessions.get(sessionId);
         if (!rec) return null;
         if (isCodex(rec)) return this._readCodex(rec, 0, null);
+        if (!isClaude(rec)) return null;
 
         let buf;
         try { buf = fs.readFileSync(rec.file); } catch { return null; }
@@ -895,6 +909,29 @@ class SessionIndex extends EventEmitter {
                 return (a && a.meta.agentNickname) || null;
             },
         };
+    }
+
+    /**
+     * Where a branch from your message `id` cuts a session, `{parent, last}` or
+     * null, read by the session's own runtime: `branchPoint` over a Claude
+     * transcript, `codexBranchPoint` over a Codex history. Null for a runtime
+     * with no way to branch.
+     */
+    branchPointOf(sessionId, id) {
+        const rec = this.sessions.get(sessionId);
+        if (isCodex(rec)) return this.codexBranchPoint(sessionId, id);
+        if (!isClaude(rec) || !rec.file) return null;
+        return branchPoint(rec.file, id);
+    }
+
+    /**
+     * A session's messages from the person, `[{id, parent}]`, where its runtime
+     * needs them to place a file checkpoint (Codex: `codexUserTurns`), else null,
+     * which bridge/checkpoints.js reads as "the checkpoint says its own turn".
+     */
+    userTurnsOf(sessionId) {
+        const rec = this.sessions.get(sessionId);
+        return isCodex(rec) ? this.codexUserTurns(sessionId) : null;
     }
 
     /**
@@ -992,8 +1029,7 @@ class SessionIndex extends EventEmitter {
     turns(sessionId) {
         const rec = this.sessions.get(sessionId);
         if (!rec) return null;
-        if (isCodex(rec)) return this.turnIndex.update(sessionId, rec.file, { runtime: 'codex' });
-        return this.turnIndex.update(sessionId, rec.file);
+        return this.turnIndex.update(sessionId, rec.file, { runtime: runtimeOf(rec) });
     }
 
     /**
@@ -1003,7 +1039,7 @@ class SessionIndex extends EventEmitter {
      */
     skillRuns(sessionId) {
         const rec = this.sessions.get(sessionId);
-        if (!rec) return null;
+        if (!rec || !(isClaude(rec) || isCodex(rec))) return null;
         return this.skillRunIndex.update(sessionId, rec.file);
     }
 
@@ -1017,6 +1053,7 @@ class SessionIndex extends EventEmitter {
         const rec = this.sessions.get(sessionId);
         if (!rec) return null;
         if (isCodex(rec)) return this._readCodex(rec, from, to);
+        if (!isClaude(rec)) return null;
         let buf;
         try {
             const size = fs.statSync(rec.file).size;
@@ -1068,6 +1105,7 @@ class SessionIndex extends EventEmitter {
             return { reset: false, offset: offset + consumed,
                 events: sessionNotes.merge(hookLog.merge(events, sessionId, offset), sessionId, offset) };
         }
+        if (!isClaude(rec)) return null;
 
         let st;
         try { st = fs.statSync(rec.file); } catch { return null; }
@@ -1106,6 +1144,7 @@ class SessionIndex extends EventEmitter {
         const rec = this.sessions.get(sessionId);
         if (!rec) return null;
         if (isCodex(rec)) return this._codexSubagents(sessionId);
+        if (!isClaude(rec)) return [];
         const idx = readSubagentIndex(path.join(rec.dir, sessionId));
         const now = Date.now();
         const out = [];
@@ -1136,6 +1175,7 @@ class SessionIndex extends EventEmitter {
         const rec = this.sessions.get(sessionId);
         if (!rec) return null;
         if (isCodex(rec)) return this._codexSubagent(sessionId, toolUseId, offset);
+        if (!isClaude(rec)) return null;
         const sessionDir = path.join(rec.dir, sessionId);
         const idx = readSubagentIndex(sessionDir);
         const entry = idx.get(toolUseId);
@@ -1166,6 +1206,7 @@ class SessionIndex extends EventEmitter {
             const idx = this._imageIdx(sessionId);
             return idx ? this.imageIndex.toolBytes(idx, toolUseId, n) : null;
         }
+        if (!isClaude(rec)) return null;
         const found = toolResultImage(rec.file, toolUseId, n);
         if (found) return found;
         for (const entry of readSubagentIndex(path.join(rec.dir, sessionId)).values()) {
@@ -1193,7 +1234,7 @@ class SessionIndex extends EventEmitter {
 
     _imageIdx(sessionId) {
         const rec = this.sessions.get(sessionId);
-        if (!rec || !rec.file) return null;
+        if (!rec || !rec.file || !(isClaude(rec) || isCodex(rec))) return null;
         const agents = isCodex(rec) ? this._codexDescendants(sessionId)
             : readSubagentIndex(path.join(rec.dir, sessionId));
         return this.imageIndex.update(sessionId, rec.file, agents);

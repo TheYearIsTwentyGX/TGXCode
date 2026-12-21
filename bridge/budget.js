@@ -22,6 +22,9 @@
 //            budget is shown says so.
 //   Codex    `{tokens}`, because spend-index never prices Codex.
 //
+// Which one a runtime takes is its `budgetUnit` in bridge/runtimes/index.js; a
+// runtime without one takes no budget.
+//
 // **Watched as it changes, not polled.** The authoritative check rides on the
 // `spend.refreshSession` server.js already runs at every turn's end. A turn can
 // run for an hour, so a check only there would cap nothing: for budgeted
@@ -48,6 +51,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { STATE_DIR } = require('./config');
+const runtimes = require('./runtimes');
 
 const FILE = path.join(STATE_DIR, 'budgets.json');
 const VERSION = 1;
@@ -89,19 +93,27 @@ function parseBudget(raw) {
     return { budget: out };
 }
 
-/** The part of a budget that applies to a runtime: `{usd}` for Claude, `{tokens}` for Codex. */
+/**
+ * The part of a budget that applies to a runtime, in its unit: `{usd}` for
+ * Claude, `{tokens}` for Codex. Null when the budget has none of that unit, or
+ * the runtime takes no budget.
+ */
 function limitFor(budget, runtime) {
     if (!budget) return null;
-    if (runtime === 'codex') return budget.tokens ? { tokens: budget.tokens } : null;
-    return budget.usd ? { usd: budget.usd } : null;
+    const unit = runtimes.budgetUnitOf(runtime);
+    if (unit === 'tokens') return budget.tokens ? { tokens: budget.tokens } : null;
+    if (unit === 'usd') return budget.usd ? { usd: budget.usd } : null;
+    return null;
 }
 
 /** A refusal when a budget has nothing for this runtime, else null. */
 function fitsRuntime(budget, runtime) {
     if (!budget || limitFor(budget, runtime)) return null;
-    return runtime === 'codex'
-        ? 'a Codex budget is in tokens: give budget.tokens'
-        : 'a Claude budget is in API-equivalent dollars: give budget.usd';
+    const unit = runtimes.budgetUnitOf(runtime);
+    const who = runtimes.readable(runtime || runtimes.DEFAULT) ? runtimes.agentOf(runtime).name : String(runtime);
+    if (unit === 'tokens') return `a ${who} budget is in tokens: give budget.tokens`;
+    if (unit === 'usd') return `a ${who} budget is in API-equivalent dollars: give budget.usd`;
+    return `a ${who} session takes no budget`;
 }
 
 /** The lower of two budgets, key by key; either may be null. */

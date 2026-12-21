@@ -24,7 +24,7 @@ const UNIT = ['auth.test.js', 'code-mode.test.js', 'code-mode-workers.test.js', 
     'drafts.test.js', 'later.test.js', 'wakes.test.js', 'pr-autopilot.test.js',
     'snippets.test.js', 'snippet-trigger.test.js', 'caret.test.js', 'diff-comments.test.js', 'composer-find.test.js', 'composer-markup.test.js', 'templates.test.js',
     'notifications.test.js', 'attempts.test.js', 'attempts-route.test.js',
-    'schedule.test.js', 'usage.test.js', 'harvester.test.js', 'runner.test.js', 'steer.test.js', 'queue-origin.test.js', 'codex-steer.test.js', 'steer-route.test.js', 'ask-hold.test.js', 'push.test.js',
+    'schedule.test.js', 'usage.test.js', 'harvester.test.js', 'runner.test.js', 'steer.test.js', 'queue-origin.test.js', 'codex-steer.test.js', 'steer-route.test.js', 'send-keep.test.js', 'ask-hold.test.js', 'push.test.js',
     'codex-rpc.test.js', 'codex-transcript.test.js', 'codex-gaps.test.js', 'codex-envelopes.test.js', 'codex-orchestrator.test.js', 'codex-review.test.js', 'codex-quota.test.js', 'codex-features.test.js',
     'restart-process.test.js', 'move-session.test.js',
     'host.test.js',
@@ -50,7 +50,7 @@ const UNIT = ['auth.test.js', 'code-mode.test.js', 'code-mode-workers.test.js', 
     'preview-open.test.js', 'preview-mcp.test.js', 'preview-pages.test.js', 'sudo.test.js', 'sudo-vault.test.js',
     'update-feed.test.js', 'updater.test.js', 'shell-build.test.js',
     'secrets.test.js', 'file-search.test.js', 'mention-parse.test.js', 'screenshots.test.js',
-    'runtimes.test.js', 'runtime-contract.test.js', 'skills.test.js', 'skill-import.test.js', 'skill-import-targets.test.js', 'skill-safety.test.js', 'mcp-servers.test.js', 'subagents.test.js', 'elicitation.test.js', 'codex-runner.test.js', 'codex-host.test.js', 'codex-mcp.test.js', 'codex-stub.test.js',
+    'runtimes.test.js', 'runtime-seam.test.js', 'runtime-contract.test.js', 'skills.test.js', 'skill-import.test.js', 'skill-import-targets.test.js', 'skill-safety.test.js', 'mcp-servers.test.js', 'subagents.test.js', 'elicitation.test.js', 'codex-runner.test.js', 'codex-host.test.js', 'codex-mcp.test.js', 'codex-stub.test.js',
     'codex-schedules.test.js', 'agent-name.test.js', 'codex-config.test.js', 'codex-hooks.test.js',
     'worktree-include.test.js', 'worktree-ports.test.js', 'worktree-setup.test.js',
     // Schedule triggers. schedule-api starts its own isolated bridge rather than
@@ -66,7 +66,7 @@ const UNIT = ['auth.test.js', 'code-mode.test.js', 'code-mode-workers.test.js', 
     // The phone preview proxy. The live one starts its own isolated bridge.
     'preview-proxy.test.js', 'preview-proxy-live.test.js'];
 const LIVE = ['gate.test.js', 'browser.test.js', 'refusals.test.js', 'unpaired.test.js',
-    'file-search-route.test.js'];
+    'file-search-route.test.js', 'runtimes-route.test.js'];
 
 const given = Number(process.argv[2]);
 if (given === 45888) {

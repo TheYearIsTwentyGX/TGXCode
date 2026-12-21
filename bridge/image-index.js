@@ -77,6 +77,10 @@ const path = require('path');
 const { CACHE_DIR } = require('./config');
 const { toolDisplayName } = require('./tool-name');
 const codex = require('./runtimes/codex/transcript');
+const runtimes = require('./runtimes');
+// The runtimes whose transcripts this index can read. Another runtime's file is
+// not indexed (`update` gives null) rather than parsed as one of these.
+const INDEXED = new Set(['claude', 'codex']);
 const codexItems = require('./codex/items');
 
 const INDEX_DIR = path.join(CACHE_DIR, 'images');
@@ -529,7 +533,9 @@ class ImageIndex {
             }
         }
 
-        const isRollout = codex.isRollout(file);
+        const runtime = runtimes.runtimeOfFile(file);
+        if (!INDEXED.has(runtime)) return null;
+        const isRollout = runtime === 'codex';
         const fresh = () => ({ version: INDEX_VERSION, sources: {}, images: {}, calls: {}, agents: {}, seq: 0,
             ...(isRollout && { codex: {} }) });
         let idx = this._load(sessionId);

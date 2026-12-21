@@ -53,6 +53,9 @@ const runtimes = require('./runtimes');
 const { buildEvents } = require('./transcript');
 const { linesFrom, sourceOf } = require('./turn-index');
 const codex = require('./runtimes/codex/transcript');
+// The runtimes whose transcripts this index can read. Another runtime's file is
+// not indexed (`update` gives null) rather than parsed as one of these.
+const INDEXED = new Set(['claude', 'codex']);
 
 const INDEX_DIR = path.join(CACHE_DIR, 'search');
 // Bump when what is stored, or how it is derived, changes.
@@ -339,7 +342,7 @@ class SearchIndex {
             ? [held.file, seenOf(held), held.codex] : (this._known(sessionId) || []);
         // A rollout indexed before rollouts were read here consumed the file and
         // kept nothing of it.
-        return f !== file || seen !== st.size || (codex.isRollout(file) && !isCodex);
+        return f !== file || seen !== st.size || (runtimes.runtimeOfFile(file) === 'codex' && !isCodex);
     }
 
     /**
@@ -350,9 +353,11 @@ class SearchIndex {
     update(sessionId, file, { maxBytes = Infinity } = {}) {
         let st;
         try { st = fs.statSync(file); } catch { return null; }
+        const runtime = runtimes.runtimeOfFile(file);
+        if (!INDEXED.has(runtime)) return null;
         let idx = this._load(sessionId);
         let head = null;
-        const isRollout = codex.isRollout(file);
+        const isRollout = runtime === 'codex';
         if (idx && isRollout && !idx.codex) idx = null;
         const zst = isRollout && file.endsWith('.zst');
         const fresh = () => ({

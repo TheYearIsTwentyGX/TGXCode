@@ -550,6 +550,11 @@ export const state = {
         // range) from the stored value when a save did not move it — a refused
         // or dropped save, or a number that is not one. See settingControl().
         rev: 0,
+        // Which category's groups the body draws, for the session: the contents
+        // list sets it, openSettingsAt() sets it to a group's own. Not a pref —
+        // it is where you were reading, not how the app behaves. See
+        // settingsCategory() for the fall-back when a host shows none of it.
+        cat: 'workspace',
         // Which group the contents list lights. See markSettingsToc().
         toc: null,
         // Where a setting's description shows: 'tips' (behind an ⓘ) or

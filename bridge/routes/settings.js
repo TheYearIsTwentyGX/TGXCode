@@ -29,6 +29,7 @@ const git = require('../git');
 const { NEXT, readJson, send } = require('../http');
 const keymap = require('../keymap');
 const models = require('../models');
+const runtimes = require('../runtimes');
 const { norm: spinnerNorm } = require('../spinner');
 
 // Handed over by server.js — see the note above ROUTES there.
@@ -161,16 +162,16 @@ async function handle(req, res, url, pathname, seg, who) {
     // cannot tell a value you set from one you inherited, and a control that
     // cannot tell those apart offers to clear things that were never set and
     // appears not to work when a stronger file has taken over.
-    // The models and effort levels every picker offers — bridge/models.js.
-    // `?runtime=codex` asks Codex itself (`model/list`, cached; bridge/codex/models.js):
-    // its models depend on the account and move between versions, so they are
-    // never written down here. Claude's list is the bridge's own.
+    // The models and effort levels every picker offers, from the runtime's own
+    // `models` (bridge/runtimes/index.js). Claude's list is the bridge's own
+    // (bridge/models.js); `?runtime=codex` asks Codex itself (`model/list`,
+    // cached; bridge/codex/models.js), because its models depend on the account
+    // and move between versions, so they are never written down here.
     if (pathname === '/api/models' && req.method === 'GET') {
-        const runtime = url.searchParams.get('runtime');
-        if (!runtime || runtime === 'claude') return send(res, 200, models.payload());
-        if (runtime !== 'codex') return send(res, 400, { error: `unknown runtime: ${runtime}` });
-        const out = await require('../codex/models').list({ refresh: url.searchParams.get('refresh') === '1' });
-        return send(res, 200, { runtime, ...out });
+        const runtime = url.searchParams.get('runtime') || runtimes.DEFAULT;
+        const rt = runtimes.lookup(runtime);
+        if (!rt || typeof rt.models !== 'function') return send(res, 400, { error: `unknown runtime: ${runtime}` });
+        return send(res, 200, await rt.models({ refresh: url.searchParams.get('refresh') === '1' }));
     }
 
     if (pathname === '/api/prefs' && req.method === 'GET') {

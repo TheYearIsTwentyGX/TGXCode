@@ -265,11 +265,14 @@ the thing you are about to approve is running on a machine you are sitting at.
 **Refused for remote callers** (403, with `{"error": …, "remote": true}`):
 `POST /api/sudo/ask` (the askpass helper's route — always); `POST /api/sudo/:id/answer`,
 `POST /api/sudo/devices` and `POST /api/sudo/devices/link` (**always** — a password never
-crosses the network); `POST /api/sudo/:id/approve` **unless `sudo.allowRemote` is on**
-(`POST /api/sudo/:id/deny`, `GET /api/sudo`, `DELETE /api/sudo/devices[/:id]` and, while
-`sudo.allowRemote` is on, `POST /api/sudo/devices/claim` stay open — §*Approving sudo*);
+crosses the network); `POST /api/sudo/:id/approve` and `POST /api/sudo/devices/:id/check`
+**unless `sudo.allowRemote` is on** (`POST /api/sudo/:id/deny`, `GET /api/sudo`,
+`DELETE /api/sudo/devices[/:id]` and, while `sudo.allowRemote` is on,
+`POST /api/sudo/devices/claim` stay open — §*Approving sudo*); `POST /api/sudo/devices/claim`
+over a connection that is not encrypted (`403 {secure: false}`, §*Linking a phone*);
 everything under `/api/secrets` except `GET /api/secrets`, `POST /api/secrets/asks/:id/deny`, and `POST /api/secrets/asks/:id/answer` **while `secrets.allowRemote` is on** (§*Secrets*);
-`permissionMode` of `bypassPermissions` or `dontAsk` on create, on send, on
+`permissionMode` of `bypassPermissions` or `dontAsk` on create, on send (named, or
+resolved from `"keep"`), on
 **saving or starting a draft**, and on **saving a snippet**; all
 of `/api/terminals/*`; all of `/api/runs/*`; `POST /api/commands/run`; all of
 `/api/commands-config*`;
@@ -430,6 +433,7 @@ The only unauthenticated route. Counts, a pid, and:
 { "ok": true, "app": "tgxcode", "version": "1.0.0", "port": 45888, "dev": false,
   "remote": false, "authRequired": true,
   "permissionModes": ["auto","acceptEdits","plan","manual","dontAsk","bypassPermissions"],
+  "permissionModeKeep": true,
   "sessions": 120, "clients": 1, "pollingViewers": 0, "live": 4, "busy": 3, "atRisk": 0,
   "sessionHost": { "pid": 5031, "protocol": 1, "startedAt": 1790098455020, "attached": 3 },
   "keepAwake": { "enabled": true, "holding": true, "since": 1790098460000,
@@ -477,6 +481,11 @@ its own, so two bridges may both hold a lock for one terminal session; that is h
 `root` and `home` are included only for local callers. Read `permissionModes` rather
 than hardcoding the list; a remote client should drop `bypassPermissions` and
 `dontAsk` from what it offers, because the bridge will refuse them.
+
+`permissionModeKeep` is **`true`, or absent** on a bridge from before it: whether
+`POST /api/sessions/:id/send` accepts `permissionMode: "keep"` (§*`POST
+/api/sessions/:id/send`*). It is not one of `permissionModes`, and is not accepted
+anywhere that list is.
 
 `todoTools` is a boolean: whether this bridge sets `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`
 on the sessions it starts (`TGXCODE_TODO_TOOLS=0` in front of the bridge turns
@@ -785,7 +794,9 @@ life of a session. Two values exist:
   do yet is `false` in its capabilities (see the table's last rule).
 
 These two fields are how a client stays correct across both without asking which one
-it is looking at.
+it is looking at. **Take the list of runtimes from `GET /api/runtimes`**, not from a
+list of your own: a third is planned (Gemini, `docs/plans/27-gemini.md`), and a client
+that reads that route offers it the day the bridge does.
 
 **`capabilities`** is an object of booleans saying which features a session on that
 runtime supports. **Hide a control whose capability is false; do not branch on
@@ -860,6 +871,14 @@ written today, as long as the client reads the flags.
   directory it is run in. Added after `name` and `product`: an `agent` object
   without it means no resume command is known. Absent from an older bridge: then
   it is Claude's, `{name: "Claude", product: "Claude Code", resume: ["claude", "--resume"]}`.
+- **`modes`** — **string[] or absent**, beside `capabilities` wherever that is sent
+  except the narrow `runner` of `GET /api/sessions` and `GET /api/dashboard` rows: the
+  permission modes (`permissionMode` values) a session on this runtime can be put in,
+  **present only when that is fewer than all six**. Absent means every mode. Draw only
+  these in a mode picker. It is a list rather than a capability because a capability
+  is a boolean whose absence means true. Neither `"claude"` nor `"codex"` sends it
+  today; a runtime with no reviewer will leave out `"auto"`. Like `capabilities`, the
+  same for every session on one runtime.
 - **Codex's version rides in `runner.claudeVersion`**, the field that has always
   meant "the version of the CLI running this process". `GET /api/claude-version`'s
   `staleSessions` counts Claude runners only, and `GET /api/codex-version`'s counts
@@ -2325,8 +2344,9 @@ drawn before a model is chosen. Send any of these strings as `effort` on a Codex
 session; the bridge passes a Codex effort through rather than checking it against
 Claude's five. `error` is present, with `models` and `efforts` empty, when Codex
 could not be asked — not installed, not on PATH, or refusing; say it rather than
-showing an empty picker. `?runtime=claude` (or none) is the response above;
-anything else is `400`.
+showing an empty picker. `?runtime=claude` (or none) is the response above. A
+runtime `GET /api/runtimes` does not list, or one with no model list, is
+`400 {error: "unknown runtime: …"}`.
 
 ### `GET /api/prefs?cwd=<path>&files=1`
 
@@ -5009,7 +5029,8 @@ after the last time it was read.
     sessions: number,             // `totals` they are. Already counted everywhere above:
     costUsd: number,              // never add it again
     tokens: number },
-  codex: null | {                 // Codex sessions, in tokens only. See below
+  codex: null | {                 // Codex sessions, in tokens only. See below. One such
+                                  // key per runtime other than Claude (GET /api/runtimes)
     totals: Totals, allTime: Totals,
     daily: [...], projects: [...], sessions: [...], models: [...],
     frozen: null | {...} } }      // shaped as above
@@ -5050,7 +5071,8 @@ Totals = { input, output, cacheRead, cacheWrite, tokens, messages, costUsd, unpr
   by `tokens`. In every one of those `Totals`, `costUsd` is `0` and `unpricedTokens`
   equals `tokens`. **Show the tokens and no money**: that `0` is "not priced", not free.
   `codex` is `null` when no Codex session has used a token, and absent from an older
-  bridge, which counted none.
+  bridge, which counted none. **Every runtime other than `"claude"` gets a key like
+  it, named by its `runtime`**, in tokens only; there is one, `codex`, today.
 - **Codex's tokens** come from the `token_usage_record` lines of its rollouts, which
   Codex 0.172.0 writes; a rollout from an older Codex counts nothing. `input` is Codex's
   `input_tokens` less the cached and cache-written ones, so `tokens` is Codex's input
@@ -5078,6 +5100,41 @@ means nothing then. (An older bridge answered `404` for a Codex session.)
 
 Returns `404 {error}` for a session the index does not hold. A session created a moment
 ago (see `POST /api/sessions`) 404s here until its transcript appears.
+
+### `GET /api/runtimes`
+
+Every runtime a session on this bridge can be on, **in the order to offer them**, the
+default first. Build the Agent picker, the skills and MCP tabs, and a budget field from
+this rather than from a list of your own.
+
+```
+200 {
+  default: string,              // the runtime a session gets when none is named: "claude"
+  runtimes: [{
+    runtime: string,            // "claude", "codex"; the value POST /api/sessions takes
+    agent: { name: string, product: string, resume: [string] | null },
+                                // as on a session (§`runtime` and `capabilities`)
+    capabilities: object,       // the same object every session on it carries
+    modes?: [string],           // present only when not all six modes are offered
+    budgetUnit: "usd" | "tokens" | null,
+                                // what a budget on it counts: `budget.usd` (API-equivalent
+                                // dollars) or `budget.tokens`; null: it takes no budget
+    installed: string | null,   // its `--version`, cached as the version routes cache it;
+                                // null where the CLI is not on this machine
+    readOnly: boolean           // true: sessions on it are read and never started here
+  }]
+}
+```
+
+- **`installed: null` means do not offer it** for a new session: draw it disabled, and
+  say how to install it. Existing sessions on it are still listed and readable.
+- **`readOnly: true`** is a runtime the bridge can show but not start (its
+  `capabilities.send` is then `false` too); leave it out of a Start dialog.
+- `capabilities`, `agent` and `modes` are the same objects a session on the runtime
+  carries, so a client may key a cache by `runtime` from here.
+- **Open to remote callers.** It names installed programs and their versions, as
+  `GET /api/claude-version` does, and nothing about any session or file. Absent from
+  an older bridge (`404`); there the runtimes are `"claude"` and `"codex"`.
 
 ### `GET /api/claude-version[?refresh=1]`
 
@@ -5473,7 +5530,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `permission-resolved` | `{sessionId, requestId, outcome, choice?}` — `choice` (string) is present only when the ask carried `decisions`: the `id` of the entry it was answered with, whoever answered it. `outcome` is then still one of the usual words (`allow`, `allow-always` for a `session` or `always` scope, `deny`, …) |
 | `sudo-ask` | a **sudo ask**, the object in §*Approving sudo* (`kind: "sudo"`, `id` = `requestId`). Ungated: every stream gets it. **Never carries a password**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `sudoAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo, typed or saved — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher, and `savedFailed: true` if it was a saved one), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
-| `sudo-devices` | `{saved: bool, devices: [device], linkPending: {expiresAt}\|null}` — the same three fields as `GET /api/sudo` (§*Approving sudo*), sent whenever a device is saved, linked, forgotten, dropped because sudo turned its password down, or refused a key. Replace your copy. **If your own device id is not in `devices` of a snapshot known to be newer than your claim, your key opens nothing: delete it** — but there is no version on it, and it can race a `GET /api/sudo` or a fresh link, so confirm with a new `GET` first (§*Ordering: there is none between this route and the event*). Never carries a key, a link code or a password |
+| `sudo-devices` | `{version: number, saved: bool, devices: [device], linkPending: {expiresAt}\|null}` — the same four fields as `GET /api/sudo` (§*Approving sudo*), sent whenever a device is saved, linked, forgotten, dropped because sudo turned its password down, or refused a key, and whenever a link is started or voided. **Replace your copy only if `version` is at least the one you hold** (§*Ordering: `version`*); drop it otherwise. **If your own device id is not in `devices` of a snapshot whose `version` is above the one your claim's `201` was followed by, your key opens nothing: delete it.** `version` is absent from a bridge before it existed; then confirm with a new `GET` first. Never carries a key, a link code or a password |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `project-ask` | a **project ask**, the object in §*New projects* (`kind: "project"`, `id` = `requestId`): an agent called `create_project` and nothing is made until it is answered. Ungated: every stream gets it. **Carries the seed files' text** (each `content` capped at 4000 characters, `truncated` set when cut). Also files a `notification` row and pushes a `runner-status` for that session, whose `projectAsk` is this object **without** `files[].content`. Carries `notify`, the level (§*Notification levels*) |
@@ -5628,6 +5685,10 @@ each Claude attempt and is ignored for a Codex one. Claude Code may still refuse
 (a model before 5.5, a provider other than first-party, a tool list without `REPL`):
 the session then runs with the ordinary tools, a `notice` of kind `code_mode` says why,
 and the session's `codeMode` goes back to `false`. Allowed from a remote caller.
+
+**`permissionMode: "keep"` means nothing here**: a new session has no mode to keep, so it
+is read like any other string that is not one of the six — the session starts in `auto`.
+`"keep"` is for `POST /api/sessions/:id/send`.
 
 With **`attempts`** the same call starts one prompt several ways and answers with a
 group instead — see *Several ways at once* below.
@@ -6112,23 +6173,54 @@ unknown session. **Refused remotely** (`403 {error, remote: true}`).
 `status` is a whole runner status object, not a word. With **`steer: true`** the answer
 also carries `steered`, `merged` and `held` — see §*Steer now* below.
 
-**Always send `permissionMode`; there is no way to say "keep the current one".** The
-field is not tri-state like `effort` below. `permissionMode` absent, `null`, `""`, or any
-string that is not one of the six (`auto`, `acceptEdits`, `plan`, `manual`, `dontAsk`,
-`bypassPermissions`) is **normalised to `auto`** — not refused, and not read as "as you
-were" — and the send then **sets the session to `auto`**. A client that omits it drops a
-session out of `acceptEdits`, `plan` or `bypassPermissions` on every message, and a typo
-does the same. (`POST /api/sessions` normalises the same way. `POST /api/sessions/:id/handoff` is
-different: its absent `permissionMode` means `inherit`, and only its own refusals
-apply.)
+**`permissionMode` is a string: one of the six modes (`auto`, `acceptEdits`, `plan`,
+`manual`, `dontAsk`, `bypassPermissions`), or the word `"keep"`.** It is not tri-state like
+`effort` below, and **absent does not mean keep**:
 
-A client that wants the session to stay as it is therefore **reads the current mode and
-echoes it**:
+| Sent | The send runs in | And the session |
+|---|---|---|
+| one of the six | that mode | is set to it |
+| **`"keep"`** — exactly that string, lowercase | the mode the session is in **now**, resolved by the bridge at the moment it handles the send (below) | is left as it was |
+| absent, `null`, `""`, or any other string (`"Keep"` included) | `auto` — **normalised, not refused** | is set to `auto` |
+
+The last row is the old behaviour and stays, so a client from before `"keep"` changes
+nothing: one that omits the field still drops a session out of `acceptEdits`, `plan` or
+`bypassPermissions` on every message, and a typo does the same. (`POST /api/sessions`
+normalises the same way. `POST /api/sessions/:id/handoff` is different: its absent
+`permissionMode` means `inherit`, and only its own refusals apply.)
+
+**Check `GET /api/health`'s `permissionModeKeep: true` before sending `"keep"`.** A bridge
+without that field predates it and reads `"keep"` as an unknown string — `auto`, the
+exact change you meant to avoid. Against such a bridge, read the mode and echo it (below).
+
+**What `"keep"` resolves to**, in order: the live process's mode (`runner.permissionMode`,
+which moves when a plan is approved or a mode is picked in a window); with no process, the
+mode of the last message sent, read from the transcript (`summary.permissionMode`); with
+neither, `auto`. It is read and used inside one request, so nothing can change the mode
+between the read and the send — the race the read-then-echo below cannot avoid. Every
+other field (`model`, `effort`, `fork`, `steer`, attachments) works as it does with a
+named mode; with `fork: true` the copy starts in the original's mode.
+
+**Remote callers: `"keep"` is held to the rule a named mode is.** `bypassPermissions` and
+`dontAsk` are refused to remote callers on send (`403 {error, remote: true}`, §*Local vs
+remote*), and keeping one of them is running a remote turn in it, so **a remote `"keep"`
+on a session whose resolved mode is `bypassPermissions` or `dontAsk` is the same
+`403 {error: string, remote: true}`**. A phone looking at a session the desk put in one of
+those still cannot message it without changing its mode: draw the session read-only for
+sending, or tell the person to continue at the desk; do not quietly downgrade. The order
+of checks differs, because `"keep"` needs the session:
+
+- a **named** mode is refused **before the session is looked up**, so its `403` does not
+  depend on whether the id exists;
+- **`"keep"` is resolved after the lookup**: an unknown id is `404 {error: "session not
+  found"}`, and only a real session can produce the keep `403`.
+
+**Without `"keep"` — an older bridge — a client that wants the session to stay as it is
+reads the current mode and echoes it:**
 
 1. Prefer **`runner.permissionMode`** — on `GET /api/sessions/:id`, the `runner-status`
    event (`permissionMode`), or the `status` any write returns. It is the mode the
-   process is *actually in*, and it moves when the mode is changed in place (a plan
-   approved, a mode picked in a window). A `GET /api/overview` card also carries `permissionMode`
+   process is *actually in*. A `GET /api/overview` card also carries `permissionMode`
    (the runner's, else the transcript's); `GET /api/sessions` rows carry only the
    transcript's, below.
 2. With no process (`runner` is null), fall back to **`summary.permissionMode`**, which
@@ -6141,16 +6233,8 @@ echoes it**:
    (from a desktop window, or by a plan being approved) is overwritten by the value you
    echo. Re-read from the latest `runner-status` you hold rather than a stored copy, and
    accept the narrow window.
-4. **A remote client cannot echo every mode.** `bypassPermissions` and `dontAsk` are
-   refused to remote callers on send (`403 {error, remote: true}`, §*Local vs remote*),
-   and the refusal is on the *value sent*, so a phone looking at a session the desk put in
-   `bypassPermissions` **cannot send it a message without changing its mode** — the
-   choice is `403`, or sending another mode (which does change it). Draw the session
-   read-only for sending, or tell the person to continue at the desk; do not quietly
-   downgrade. Checked before the session is looked up, so the `403` does not depend on
-   whether the id exists.
-
-`"keep"` (or an honest tri-state) would remove the read-then-send; it does not exist.
+4. **A remote client cannot echo `bypassPermissions` or `dontAsk`**: the echo is a named
+   mode, refused `403` before the lookup.
 
 A model, effort or mode change replaces the process; queued messages carry across. `queued`
 tells you whether the text is still recoverable on this side.
@@ -6518,6 +6602,12 @@ single mode that cannot work when nobody is watching and making it the silent de
 would mean a feature that fails only at night. See *`permissionMode` is the feature*
 under `GET /api/later`.
 
+**`"keep"` is refused here** (`400 {error}`, on this route and on `PATCH /api/later/:id`),
+although `/send` takes it. Keeping would put off choosing the mode until delivery, when
+there is no caller left to refuse — a phone could schedule into a session the desk later
+moved to `bypassPermissions` — and reading it as `auto`, as an unknown word is elsewhere,
+would be the silent change `"keep"` exists to prevent. Name the mode.
+
 `at` is epoch ms, must be **in the future** and **within 30 days** — the upper bound is
 what makes a typo'd year a refusal rather than a row that sits in the file forever.
 
@@ -6528,7 +6618,7 @@ is `[{path, relPath?, mediaType?}]`, at most five, naming files already uploaded
 `test` is **not** a field here: it is copied off the session.
 
 `400` for a missing or past `at`, an `at` too far out, an empty message with no
-attachment, or a missing `permissionMode`; `403` for a `permissionMode` a remote caller
+attachment, or a missing or `"keep"` `permissionMode`; `403` for a `permissionMode` a remote caller
 may not ask for — `bypassPermissions` and `dontAsk`, the same pair refused everywhere
 else, and **checked before the session is looked up**, so a refusal is a `403` whether or
 not the id is real; `404` for an unknown session; `409` past **20 pending messages for
@@ -7904,6 +7994,10 @@ Each becomes:
 a value on an edit, send the masked object back as you got it** (or `{keep: true}`) in
 the same place; the bridge puts the stored value there. A kept value with nothing stored
 behind it is `400 invalid`.
+
+A `runtime` not in the table above is **`400 invalid`** (`unknown runtime "…"`) on every
+write, import included, and nothing is written. An absent, `null` or empty `runtime` is
+`claude`.
 
 Errors carry `{error, code}` and use the Skills table's codes and statuses, plus `cli`
 → **502** (`claude mcp` refused; `error` is its output with the entry's secrets
@@ -9551,7 +9645,7 @@ the latest `GET /api/sudo` or `sudo-devices`. Otherwise draw it read-only with D
 ### `GET /api/sudo`
 
 ```json
-{ "enabled": true, "allowRemote": true, "saved": true,
+{ "enabled": true, "allowRemote": true, "version": 1797786422014, "saved": true,
   "devices": [
     { "id": "kAh4p4rMoMDH", "kind": "window", "label": "Desktop app",
       "createdAt": 1797786366401, "lastUsedAt": 1797786422013,
@@ -9564,50 +9658,51 @@ the latest `GET /api/sudo` or `sudo-devices`. Otherwise draw it read-only with D
 ```
 
 The two settings, the devices that can approve, and every open ask. Open to remote
-callers. A device is `{id: string, kind: "window"|"phone", label: string, createdAt:
+callers. `version` is a **number** that orders snapshots of `{saved, devices,
+linkPending}` (below). A device is `{id: string, kind: "window"|"phone", label: string, createdAt:
 number, lastUsedAt: number|null, refusedKeys: number, lockedUntil: number|null}` —
 `refusedKeys` is how many wrong keys were tried for that id in the last ten minutes, and
 `lockedUntil` (epoch ms) is set while it is locked for it (below). `linkPending` is
 `{expiresAt}` while a link code is waiting to be claimed — never the code. **No field of
 this response, or of any event, is a key, a code, ciphertext or a password.**
 
-#### Ordering: there is none between this route and the event
+#### Ordering: `version`
 
-**Neither `GET /api/sudo` nor `sudo-devices` carries a version, a sequence number or a
-timestamp** (`devices[].createdAt` and `lastUsedAt` are about a device, not the list; there
-is no `at`). Each is a **complete snapshot** of `{saved, devices, linkPending}` taken at the
-instant the bridge built it, and the bridge makes **no promise about the order in which
-two snapshots reach you**. What a client can and cannot rely on:
+`GET /api/sudo` and every `sudo-devices` event carry **`version: number`**. Each is a
+**complete snapshot** of `{saved, devices, linkPending}`, and `version` says how new it is:
 
-- **Within one `/api/events` stream, `sudo-devices` events arrive in the order they were
-  made**, and each replaces the whole list. The last one received on a stream is the newest
-  that stream will deliver.
-- **Between a `GET /api/sudo` and a `sudo-devices` event there is no ordering.** They
-  travel on different connections, so a `GET` issued before a change can be *answered
-  after* the event that announced it, and then overwrite a fresh list with a stale one.
-  `GET /api/sudo` also carries `asks`, `enabled` and `allowRemote`, which the event does
-  not.
-- **Your own writes are the only fixed points.** A snapshot taken *after* a write you made
-  returned `2xx` contains its effect: after `POST /api/sudo/devices/claim` returns `201`, a
-  `GET /api/sudo` you **start afterwards** lists your new device; after
-  `DELETE /api/sudo/devices/:id` returns, a later snapshot lacks it. A `GET` started
-  before it may not. The write's own `sudo-devices` event is broadcast **before** its HTTP
-  response is written, so it can reach you before the `201`, and an *earlier* event (the
-  `link` that preceded a claim, a refused key) can still be in flight and arrive after
-  it, lacking your device. Device ids are random and never reused, so once a snapshot you
-  know to be newer lacks an id, that device is gone for good.
-- **So: never delete your own key because a list lacks your id unless that list is known
-  to be newer than your claim.** A client that has just linked should treat "not in
-  `devices`" as unproven until it has a `GET /api/sudo` that it started after the claim's
-  `201`. When a `sudo-devices` event lacks your id, **confirm with a fresh `GET`** before
-  deleting anything; do not decide from the event alone. On connect, take the list from one
-  `GET /api/sudo` and let events replace it.
-- **To resolve any doubt, re-`GET`.** If an event and a `GET` disagree, or events may
-  have been missed (the stream dropped — there is no replay), issue a fresh `GET /api/sudo`
-  and take it as the truth: it is not older than the request that asked for it.
-- `linkPending.expiresAt` is the only time-ordered field: a newer link replaces an older
-  one and expires later. A snapshot whose `expiresAt` differs from the one a `link` call
-  returned means that link was replaced, claimed or voided.
+- **It rises with every change** to what the snapshot reports — a device saved, linked,
+  forgotten, dropped or refused a key, a link started, claimed or voided — and **never
+  falls**, a bridge restart included. It is **not a count** and not a time you should
+  read: compare two of them, nothing else. (Today it is the epoch ms of the last change,
+  or one past the previous value when two changes share a millisecond, and starts at the
+  bridge's start time — so a restarted bridge's first snapshot is above anything the last
+  one sent.)
+- **The rule: keep the snapshot with the highest `version` you have seen, and drop any
+  that arrives with a lower one.** That one comparison covers both races: a `GET` issued
+  before a change but answered after its event, and an event still in flight from before
+  your own write.
+- **Equal versions** describe the same devices. They can differ only in the fields the
+  clock moves without a change — `refusedKeys` falls as refusals age out of ten minutes,
+  `lockedUntil` passes, `linkPending` expires — so on a tie take the one you received
+  last. `GET /api/sudo` also carries `asks`, `enabled` and `allowRemote`, which have no
+  version and are always current; take them from every `GET`.
+- **Your own writes**: the write's own `sudo-devices` event is broadcast **before** its
+  HTTP response is written, so after `POST /api/sudo/devices/claim` returns `201` the
+  newest snapshot you hold (or a `GET` you start afterwards) lists your device. Device ids
+  are random and never reused, so once a snapshot with a higher `version` than the one
+  that listed your id lacks it, that device is gone: delete the key. A
+  `sudo-devices` event that lacks your id at a `version` *lower* than one you hold is an
+  old one; drop it.
+- **Missed events.** The stream has no replay. After a reconnect, take one `GET /api/sudo`
+  and let events with a higher `version` replace it.
+- **A bridge from before `version`** sends neither field. Then there is no ordering
+  between a `GET` and an event (they travel on different connections); treat "my id is
+  not in `devices`" as unproven until a `GET` started after your claim's `201` agrees,
+  and confirm an event that lacks your id with a fresh `GET` before deleting anything.
+- `linkPending.expiresAt` changes when a link is replaced: a snapshot whose `expiresAt`
+  differs from the one a `link` call returned means that link was replaced, claimed or
+  voided.
 
 ### `POST /api/sudo/:id/approve` — with a saved password
 
@@ -9625,18 +9720,35 @@ Send the key **only in this header**, never in a URL or a body, and never log it
 | `409` | `{error}` | The ask was already answered or has gone. |
 | `429` | `{error, device: "locked", retryAfter}` | **Five wrong keys for one device id in ten minutes lock it** until `retryAfter` (epoch ms), right key and all. Each wrong key is logged by the bridge (the device id and a count — never the key) and counted in `refusedKeys`. A locked device means someone is trying keys; the desktop shows it. |
 
-**There is no way to check a key without a real ask.** The only call that opens a saved
-password with your key is `approve`, and it needs an open sudo ask: with none open (`:id`
-unknown or already settled) it answers `409` **before it looks at the key**, so a `409` says
-nothing about whether your key is good. And a good key sent to a live ask does what it is
-for — the password is handed to a waiting `sudo` at once. There is no dry run, no `verify`
-route and no flag for one. The cheap check that exists is weaker: your device id **being in
-`GET /api/sudo`'s `devices`** proves the link exists on the bridge and has not been
-forgotten, but not that the key you hold is the one it was made with (a key lost or
-corrupted on the phone passes). A wrong key is found out only by an approve that fails —
-`401 {device: "unknown"}`, counted toward the five-in-ten-minutes lock — so do not probe
-with a made-up id. Treat the first real ask after linking as the test, and draw "a key is
-stored", not "a key is known to work".
+To find out whether your key works **without a real ask**, use `…/check` (next): `approve`
+needs an open ask, and answers `409` **before it looks at the key** when there is none, so
+its `409` says nothing about the key.
+
+### `POST /api/sudo/devices/:id/check` — does my key open my device?
+
+No body. Header **`X-TGXCode-Sudo-Device: <deviceId>.<key>`**, as for `approve`, with
+`:id` the same `deviceId`. Answers whether that key opens that device's saved password,
+and **does nothing else**: no password is handed to anyone, released to a waiting ask,
+returned, logged or kept (the bridge decrypts into a buffer that is zeroed at once, which
+is how the AES-GCM tag gets checked); `lastUsedAt` is not touched; a good key sends no
+event and does not change `version`. Use it right after linking, so "Linked" means "a key
+known to work", and whenever you want to confirm a stored key before showing an Approve
+button.
+
+| Status | Body | Meaning, and what to do |
+|---|---|---|
+| `200` | `{ok: true}` | Your key opens your device. |
+| `400` | `{error, device: "mismatch"}` | The header's device id is not `:id`. Not counted. |
+| `401` | `{error, device: "missing"}` | No header, or not of the form above. |
+| `401` | `{error, device: "unknown"}` | No such device, or your key does not open it. **Delete your key** and show "Link again". **Counted** toward the lock, logged and broadcast exactly as a wrong key on `approve` is. |
+| `403` | `{error, remote: true}` | A remote caller while `sudo.allowRemote` is off — `approve`'s rule. A local caller may always check. |
+| `429` | `{error, device: "locked", retryAfter: number}` | The device is locked (below). |
+
+**It shares `approve`'s lock.** Wrong keys from `check` and from `approve` are counted
+together, per device id: any five in ten minutes lock the device for both routes until
+`retryAfter` (epoch ms), right key and all, and they show in `refusedKeys`. So it is no
+cheaper a place to guess a key than `approve` is. Do not poll it: once after linking, and
+after a key is restored from storage, is enough.
 
 ### `POST /api/sudo/:id/answer` — typed, this machine only
 
@@ -9712,28 +9824,34 @@ sudo code or key.)
    is not kept there afterwards. Only now is the phone's copy written to disk.
 3. Errors from claim: `403 {error}` for a wrong or expired code; **the fifth wrong code
    voids the pending link** (`403 {error, locked: true}`) and the person starts again on
-   the desktop; `403` while `sudo.allowRemote` is off. A code works once. `400` for a body
-   that is not JSON.
+   the desktop; `403` while `sudo.allowRemote` is off; **`403 {error, remote: true,
+   secure: false}` from a remote caller over a connection the bridge does not take to be
+   encrypted** (below) — checked before the code is read, so it neither spends the code nor
+   counts as a wrong one: reconnect over HTTPS and claim the same code. A code works once.
+   `400` for a body that is not JSON.
+4. Then call **`POST /api/sudo/devices/:id/check`** with the new key, so the phone knows
+   the key it stored works before the first real ask.
 
-**Plain HTTP is not refused by the bridge.** Linking (`claim`, and `link` from the desk),
-approving and the rest of §*Approving sudo* check **where the caller is** (`remote`, and
-`sudo.allowRemote`) and **whether the credentials are right**, and nothing about the
-transport: no sudo route reads `who.secure`, the flag the bridge derives from
-`X-Forwarded-Proto: https` or a `*.ts.net` host. A remote `claim` over `http://` to a LAN
-address gets its `201 {device, key}` like any other, and an `approve` over it sends the key
-in the clear. (`/api/secrets` is the contrast: its remote `answer` is refused with `403`
-over a connection the bridge does not take to be encrypted.) The bridge does not refuse
-sudo over plain HTTP because `secure` is a header it is told rather than a handshake it
-saw. **So the check is the client's:** the Android app refuses to link or approve over
-plain `http://`, which is right and is the only enforcement there is. Any client that calls
-`claim` or `approve` should do the same.
+**`claim` is refused over plain HTTP; the rest is not.** `claim` is the one response that
+carries a key, so a **remote** caller whose connection the bridge does not take to be
+encrypted gets `403 {error: string, remote: true, secure: false}`. "Encrypted" is exactly
+`/api/secrets`' rule — the request's `who.secure`, which is true when the first value of
+`X-Forwarded-Proto` is `https` (case-insensitive), or the request was addressed to a
+`*.ts.net` host — and as there it applies to **remote callers only**: a loopback caller
+(not forwarded, addressed to `localhost`/`127.*`/`::1`) is allowed over `http://`. It is
+an accident guard, not authentication: `secure` is a header the bridge is told, not a
+handshake it saw. `approve`, `check` and the rest check only **where the caller is**
+(`remote`, `sudo.allowRemote`) and **whether the credentials are right**, so an `approve`
+over plain `http://` still sends the key in the clear. **So the client checks too:** the
+Android app refuses to link or approve over plain `http://`, and any client that calls
+`claim`, `approve` or `check` should do the same.
 
 **What the phone does with the key.** Store `{deviceId, key}` encrypted with an Android
 Keystore key — ideally one that requires user authentication, so approving needs the
 fingerprint or PIN. Never log it, put it in a URL, back it up, or send it anywhere but
 the approve header. On `401 {device: "unknown"}`, or when a `GET /api/sudo` started after your claim lacks
-your `deviceId` in `devices` (a `sudo-devices` event that lacks it is a prompt to re-`GET`,
-not proof — §*Ordering*), delete it and show "Linked phone removed — link again from
+your `deviceId` in `devices` (or a snapshot with a higher `version` than one that listed
+it lacks it — §*Ordering: `version`*), delete it and show "Linked phone removed — link again from
 the computer". The key opens only the saved password it was linked from: a password the
 user changes and saves again on the desktop needs the phone linked again.
 
@@ -11313,7 +11431,9 @@ BudgetStatus = { limit: {usd: number} | {tokens: integer},
   dollar budget must say so. `hint` is a sentence that does. A Codex session is
   measured in **`tokens`**, because Codex is never priced. A `Budget` may carry both
   keys; the one matching the session's runtime applies. A budget with no key for the
-  runtime is refused `400` wherever it is set.
+  runtime is refused `400` wherever it is set. Which key a runtime takes is its
+  `budgetUnit` on `GET /api/runtimes`; a runtime whose `budgetUnit` is `null` takes no
+  budget, and any budget for it is refused `400` the same way.
 - **Not a quota percentage.** The five-hour and weekly windows are account-wide, so
   one session's share of them cannot be measured. The account-wide brake is the
   orchestrator's `usageStop`.

@@ -54,7 +54,7 @@ async function handle(req, res, url, pathname, seg) {
     if (!summary) return send(res, 404, { error: 'session not found' });
 
     if (!cid && req.method === 'GET') {
-        const turns = summary.runtime === 'codex' ? index.codexUserTurns(sessionId) : null;
+        const turns = index.userTurnsOf(sessionId);
         const list = checkpoints.resolveTurns(checkpoints.list(sessionId), turns);
         return send(res, 200, {
             enabled: enabledFor(summary.cwd || summary.projectCwd),

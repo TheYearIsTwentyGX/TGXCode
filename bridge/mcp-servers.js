@@ -727,28 +727,58 @@ function setCodexEnabled({ name, enabled }) {
 
 // ── one entry point per verb ────────────────────────────────────────────
 
+// Per runtime, how each verb is done to its config. A runtime with no entry is
+// refused by name rather than written into another runtime's file
+// (docs/plans/27-gemini.md, D1). Left out, `runtime` is Claude, as it always was.
+const WRITERS = {
+    claude: {
+        add: addClaude,
+        edit(o) {
+            if (o.scope === 'plugin') throw refuse('read-only', 'a plugin’s server is replaced by the next plugin update; it is not edited here');
+            return editClaude(o);
+        },
+        remove(o) {
+            if (o.scope === 'plugin') throw refuse('read-only', 'a plugin’s server is removed with the plugin');
+            return removeClaude(o);
+        },
+        setEnabled: setClaudeEnabled,
+    },
+    codex: {
+        add: addCodex,
+        edit(o) {
+            if (o.scope && o.scope !== 'user') throw refuse('read-only', 'only the user config.toml is written');
+            return editCodex(o);
+        },
+        remove: removeCodex,
+        setEnabled: setCodexEnabled,
+    },
+};
+
+/** The writers for `runtime` (null or empty: Claude's), or a refusal naming it. */
+function writersFor(runtime) {
+    const name = runtime || 'claude';
+    if (!Object.prototype.hasOwnProperty.call(WRITERS, name)) {
+        throw refuse('invalid', `unknown runtime "${name}"`);
+    }
+    return WRITERS[name];
+}
+
 function add({ runtime = 'claude', ...o }) {
-    return runtime === 'codex' ? addCodex(o) : addClaude(o);
+    return writersFor(runtime).add(o);
 }
 
 function edit({ runtime = 'claude', ...o }) {
-    if (runtime === 'codex') {
-        if (o.scope && o.scope !== 'user') throw refuse('read-only', 'only the user config.toml is written');
-        return editCodex(o);
-    }
-    if (o.scope === 'plugin') throw refuse('read-only', 'a plugin’s server is replaced by the next plugin update; it is not edited here');
-    return editClaude(o);
+    return writersFor(runtime).edit(o);
 }
 
 function remove({ runtime = 'claude', ...o }) {
-    if (runtime === 'codex') return removeCodex(o);
-    if (o.scope === 'plugin') throw refuse('read-only', 'a plugin’s server is removed with the plugin');
-    return removeClaude(o);
+    return writersFor(runtime).remove(o);
 }
 
 function setEnabled({ runtime = 'claude', ...o }) {
+    const w = writersFor(runtime);
     if (typeof o.enabled !== 'boolean') throw refuse('invalid', '`enabled` is true or false');
-    return runtime === 'codex' ? setCodexEnabled(o) : setClaudeEnabled(o);
+    return w.setEnabled(o);
 }
 
 // ── import ──────────────────────────────────────────────────────────────
@@ -778,6 +808,7 @@ function parseImport(input, name) {
  * answers what would happen, masked; an import answers what did.
  */
 async function importServers({ runtime = 'claude', scope = 'user', project, servers, name, overwrite = false, preview = false }) {
+    writersFor(runtime);
     const items = parseImport(servers, name);
     if (!items.length) throw refuse('invalid', 'there are no servers in that');
     if (items.length > 50) throw refuse('too-large', 'more than 50 servers at once');

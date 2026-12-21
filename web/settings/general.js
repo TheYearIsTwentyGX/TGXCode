@@ -96,17 +96,20 @@ const HANDOFF_POLICY_OPTIONS = [
     ['never', 'Never change permission mode'],
 ];
 
-// The headings the groups below are filed under — in the contents list, where
-// each is a label over its groups, and in the body, where each is a heading
-// between the cards. Seventeen groups in one flat list was a column of names to
-// read down; six headings are something to scan.
+// The categories the groups below are filed under. Settings draws one at a
+// time: the contents list names them all and expands only the selected one, and
+// the body shows only that category's groups under its heading. Seventeen
+// groups in one flat scroll was a column to read down; seven places to go is
+// something to scan.
 //
-// A group names its heading with `category`, and SETTINGS keeps each heading's
-// groups together, because the body is drawn in SETTINGS order and a heading
-// is drawn before the first group of each run. `tocTitle` is the shorter name a
-// group takes in the contents, where its heading already says the rest.
+// A group names its category with `category`; the order here is the order of
+// the list, and SETTINGS keeps a category's groups together so they draw in
+// the order written. `tocTitle` is the shorter name a group takes in the
+// contents, where its category already says the rest.
 export const SETTINGS_CATEGORIES = [
-    { key: 'workspace', title: 'Workspace' },
+    { key: 'workspace', title: 'General' },
+    { key: 'live', title: 'Live & sessions' },
+    { key: 'toolbar', title: 'Toolbar' },
     { key: 'input', title: 'Input' },
     { key: 'browsers', title: 'Browsers' },
     { key: 'claude', title: 'Claude Code' },
@@ -226,6 +229,24 @@ export const SETTINGS = [
         status: () => html`<${KeepAwakeStatus} />`,
     },
     {
+        title: 'Sudo', section: 'sudo', category: 'workspace', userOnly: true,
+        note: 'Agents run sudo -A, and an orange card shows the exact command for you to approve or '
+            + 'deny — with your password, or with a saved one (below). A typed password goes to that '
+            + 'one sudo and is not kept unless you tick Remember.',
+        rows: [
+            { key: 'enabled', type: 'bool',
+                label: 'Approve sudo commands from TGXCode',
+                note: 'Restart a running session to give it this. Within one Bash command, sudo '
+                    + 'reuses the password for your sudoers timestamp_timeout (usually 15 minutes).' },
+            { key: 'allowRemote', type: 'bool',
+                when: (p) => p.sudo && p.sudo.enabled === true,
+                label: 'Let a linked phone approve',
+                note: 'A phone you link below approves with a key of its own; your password is never '
+                    + 'sent to it or from it. Off, a phone sees the card and can only deny it.' },
+        ],
+        status: () => sudoPanel(),
+    },
+    {
         // `section` is the key in the settings file, shared with Projects below; `anchor`
         // is what the page and its contents list tell the two apart by.
         title: 'New projects', section: 'projects', anchor: 'new-projects', category: 'workspace', userOnly: true,
@@ -248,25 +269,7 @@ export const SETTINGS = [
         ],
     },
     {
-        title: 'Sudo', section: 'sudo', category: 'workspace', userOnly: true,
-        note: 'Agents run sudo -A, and an orange card shows the exact command for you to approve or '
-            + 'deny — with your password, or with a saved one (below). A typed password goes to that '
-            + 'one sudo and is not kept unless you tick Remember.',
-        rows: [
-            { key: 'enabled', type: 'bool',
-                label: 'Approve sudo commands from TGXCode',
-                note: 'Restart a running session to give it this. Within one Bash command, sudo '
-                    + 'reuses the password for your sudoers timestamp_timeout (usually 15 minutes).' },
-            { key: 'allowRemote', type: 'bool',
-                when: (p) => p.sudo && p.sudo.enabled === true,
-                label: 'Let a linked phone approve',
-                note: 'A phone you link below approves with a key of its own; your password is never '
-                    + 'sent to it or from it. Off, a phone sees the card and can only deny it.' },
-        ],
-        status: () => sudoPanel(),
-    },
-    {
-        title: 'Live board', section: 'live', category: 'workspace',
+        title: 'Live board', section: 'live', category: 'live',
         rows: [
             { key: 'compact', type: 'bool',
                 label: 'Compact cards',
@@ -297,7 +300,7 @@ export const SETTINGS = [
         ],
     },
     {
-        title: 'Spinner', section: 'spinner', category: 'workspace',
+        title: 'Spinner', section: 'spinner', category: 'live',
         note: 'What a turn in progress calls itself while it works.',
         rows: [
             { key: 'randomize', type: 'bool',
@@ -313,7 +316,7 @@ export const SETTINGS = [
         ],
     },
     {
-        title: 'Quota', section: 'quota', category: 'workspace', userOnly: true,
+        title: 'Quota', section: 'quota', category: 'live', userOnly: true,
         note: 'Keeps the quota percentages current with no terminal open, by running claude '
             + 'briefly in the background, and what a session does at the limit.',
         rows: [
@@ -336,7 +339,7 @@ export const SETTINGS = [
         ],
     },
     {
-        title: 'Orchestrators', section: 'orchestrator', category: 'workspace', userOnly: true,
+        title: 'Orchestrators', section: 'orchestrator', category: 'live', userOnly: true,
         note: 'What a new orchestrator starts with. Each keeps its own copy afterwards.',
         rows: [
             { key: 'maxRunning', type: 'int', min: 1, max: 10,
@@ -404,7 +407,7 @@ export const SETTINGS = [
         ],
     },
     {
-        title: 'Messages between sessions', section: 'handoff', category: 'workspace', userOnly: true,
+        title: 'Messages between sessions', section: 'handoff', category: 'live', userOnly: true,
         note: 'What a message from one session to another (message_session) may do to the '
             + 'recipient’s permission mode. Whatever is chosen, a sender can never set a mode more '
             + 'permissive than its own, nor Bypass permissions. The recipient’s card says which mode '
@@ -436,7 +439,7 @@ export const SETTINGS = [
         ],
     },
     {
-        title: 'Toolbar', section: 'toolbar', category: 'workspace', userOnly: true, toolbar: true,
+        title: 'Toolbar', section: 'toolbar', category: 'toolbar', userOnly: true, toolbar: true,
         note: 'The buttons along the top: views on the left, the machine’s state and Settings on '
             + 'the right. A hidden view still opens from its shortcut.',
         rows: [],
@@ -444,7 +447,7 @@ export const SETTINGS = [
     {
         // `toolbar.conversation`, under a section of its own so it has its own
         // card, contents entry and palette row — the key itself is in `toolbar`.
-        title: 'Conversation toolbar', section: 'conversationToolbar', category: 'workspace',
+        title: 'Conversation toolbar', section: 'conversationToolbar', category: 'toolbar',
         userOnly: true, convToolbar: true,
         note: 'The buttons at the top right of a conversation: Changes and Terminal beside the '
             + 'title, the rest in its ⋯ menu. A hidden one is still in the command palette.',
@@ -571,7 +574,7 @@ export const SETTINGS = [
         status: () => html`<${PhoneAccessStatus} />`,
     },
     {
-        title: 'Session status line', section: 'standing', category: 'workspace', userOnly: true,
+        title: 'Session status line', section: 'standing', category: 'live', userOnly: true,
         note: 'A line under each session in the rail saying where its last turn left things. '
             + 'Sessions in a terminal do not get one.',
         rows: [

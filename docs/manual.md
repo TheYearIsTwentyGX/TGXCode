@@ -1418,6 +1418,15 @@ groups that are not in that file: **Notifications**, which is per-browser, and
 **Connect a phone**, which is a task rather than a setting. Both used to be
 buttons in the top bar.
 
+The groups are filed under categories — General, Live & sessions, Toolbar, Input, Browsers,
+Claude Code, Codex, Projects and Connections — listed down the left. Only the selected
+category shows: its groups are drawn in the page and listed under it, and the
+others are a heading each until you pick one (Keyboard and Snippets are under
+Input). Clicking a group scrolls to it. The category you were in is remembered
+until the window is reloaded, and anything that links into Settings opens the
+right one. In a narrow window the list becomes a row of category chips above the
+groups.
+
 ![Settings, on the Orchestrators group](screenshots/settings.png)
 
 The file stayed the only interface for a long time and that was defensible while

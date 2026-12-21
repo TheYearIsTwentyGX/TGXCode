@@ -11,16 +11,17 @@
 // so their order, their fall-through and their status codes are what they were.
 
 const { NEXT, send } = require('../http');
+const runtimes = require('../runtimes');
 
 // Handed over by server.js — see the note above ROUTES there.
 let beacon = null;
 let quotaPayload = null;
 let quotaPrefs = null;
 let runBeaconNow = null;
-let codexQuota = null;
+let runtimeMeters = null;
 
 function init(deps) {
-    ({ beacon, quotaPayload, quotaPrefs, runBeaconNow, codexQuota } = deps);
+    ({ beacon, quotaPayload, quotaPrefs, runBeaconNow, runtimeMeters } = deps);
 }
 
 async function handle(req, res, url, pathname, seg, who) {
@@ -53,15 +54,17 @@ async function handle(req, res, url, pathname, seg, who) {
     // including `beacon.ok` and `beacon.reason`, which is what a client draws
     // when a run was blocked by a dialog.
     if (pathname === '/api/quota/refresh' && req.method === 'POST') {
-        // `?runtime=codex` asks Codex instead (bridge/codex/quota.js): a few
-        // seconds of app-server, no thread and no quota spent.
+        // `?runtime=codex` asks that runtime's own meter instead — for Codex
+        // (bridge/codex/quota.js), a few seconds of app-server, no thread and no
+        // quota spent. A runtime with no meter here has nothing to refresh.
         const runtime = url.searchParams.get('runtime');
-        if (runtime && runtime !== 'claude') {
-            if (runtime !== 'codex') return send(res, 400, { error: `unknown runtime: ${runtime}` });
-            const ok = await codexQuota.refresh();
-            if (!codexQuota.installed) {
-                return send(res, 409, { error: 'Codex is not installed here', notInstalled: true,
-                    quota: quotaPayload() });
+        if (runtime && runtime !== runtimes.DEFAULT) {
+            const meter = Object.prototype.hasOwnProperty.call(runtimeMeters, runtime) ? runtimeMeters[runtime] : null;
+            if (!meter) return send(res, 400, { error: `unknown runtime: ${runtime}` });
+            const ok = await meter.refresh();
+            if (!meter.installed) {
+                return send(res, 409, { error: `${runtimes.agentOf(runtime).product} is not installed here`,
+                    notInstalled: true, quota: quotaPayload() });
             }
             return send(res, 200, { ok, quota: quotaPayload() });
         }

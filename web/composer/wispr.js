@@ -23,7 +23,7 @@ import { state } from '../state.js';
 import { snipDeleteButton } from '../snippets/settings.js';
 import { closeSnips } from '../snippets/popover.js';
 import { newC } from '../new-session/dialog.js';
-import { renderSettings, showSettings } from '../settings/index.js';
+import { openSettingsAt, renderSettings } from '../settings/index.js';
 import { closeLater } from './later.js';
 import { closeMenus, live } from './slash.js';
 import { isUp, present } from '../motion.js';
@@ -195,10 +195,9 @@ function wisprId(title) {
 }
 
 function openWisprSettings() {
-    if (!state.settings.open) showSettings(true);
-    requestAnimationFrame(() => {
-        if (dom.setGWispr.isConnected) dom.setGWispr.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    // Settings draws one category at a time, so this has to bring Input up
+    // before the group is in the page to scroll to.
+    openSettingsAt('wispr');
 }
 
 export function renderWisprSettings() {

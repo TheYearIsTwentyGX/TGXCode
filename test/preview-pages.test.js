@@ -173,6 +173,9 @@ function paneRoot() {
         toast: (text) => toasts.push(text),
         onHome() {},
     });
+    // The tab strip is Preact's, and this fake DOM is too thin to draw into;
+    // keep-alive is what is under test here, and the strip is checked in a browser.
+    pane.paintPages = () => {};
     pane.setVisible(true);
     pane.open({ port: 5173, sessionId: 's1' });
     const site = pane.entries.get(5173);
