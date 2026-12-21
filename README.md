@@ -83,9 +83,10 @@ the turn reads it after that step, the way a terminal does. Reorder, edit or dro
 anything still waiting, right up until the turn reads it.
 ([More](docs/manual.md#the-send-queue-holds-messages-back-on-purpose))
 **Steer now** doesn't wait for a step: it interrupts the turn and sends your message
-next, with the rest of the queue still behind it. It also stops running subagents, so
-send instead when one is doing work you want. In Code Mode, sending moves a subagent the
-script is waiting on to the background, so you can talk to the agent without stopping it.
+next, with the rest of the queue still behind it. Subagents and commands running in the
+background carry on through a steer or a Stop and report later; the status line offers
+*Stop them*. In Code Mode, sending or steering moves a subagent the script is waiting on
+to the background, so you can talk to the agent without stopping it.
 ([More](docs/manual.md#steer-now-gets-a-message-in-front-of-the-agent-at-once))
 
 **Send later** holds a message until an hour you pick, and an agent can ask to be

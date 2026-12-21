@@ -3948,7 +3948,8 @@ export function applyRunner(s) {
     // And the other thing a message can do while a turn runs: end it and go
     // next. Idle there is nothing to interrupt, and Send already goes at once.
     dom.btnSteer.hidden = !busy || Boolean(state.agent) || !can('steerNow');
-    dom.btnSteer.title = keys.hint(`Interrupt ${agentOf().name} and send this now, ahead of anything queued`,
+    dom.btnSteer.title = keys.hint(`Interrupt ${agentOf().name} and send this now, ahead of anything queued. `
+        + 'Background tasks keep running',
         'composer.steer');
     paintPinTitles(busy && !state.agent);
     applyQueue(s);
@@ -4205,6 +4206,32 @@ function backgroundButton(sessionId, n) {
     return btn;
 }
 
+/**
+ * The status line's note of background tasks, with their stop. Stop and Steer
+ * now leave background subagents and commands running, so this is where they
+ * are ended: every one of the session's, with the CLI's per-task stop. Empty
+ * with none running.
+ */
+function backgroundTail(s) {
+    const n = s && s.sessionId ? s.background || 0 : 0;
+    if (!n) return [];
+    const btn = el('button', {
+        class: 'linkish', type: 'button',
+        title: n === 1 ? 'End the background subagent or command. The turn, if one is running, carries on.'
+            : `End all ${n} background subagents and commands. The turn, if one is running, carries on.`,
+        onclick: async () => {
+            btn.disabled = true;
+            try {
+                await post(`/api/sessions/${encodeURIComponent(s.sessionId)}/background/stop`, {});
+            } catch (err) {
+                btn.disabled = false;
+                toast(`Could not stop ${n === 1 ? 'it' : 'them'}: ${err.message}`, 'error');
+            }
+        },
+    }, n === 1 ? 'Stop it' : 'Stop them');
+    return [el('span', { class: 'muted' }, ` · ${n} background task${n === 1 ? '' : 's'} · `), btn];
+}
+
 // Sessions whose script's subagent a message moved to the background, until
 // it reports in. See the `subagent_backgrounded` notice.
 const movedToBackground = new Set();
@@ -4237,9 +4264,10 @@ function paintStatus(s) {
             dom.statusText.replaceChildren(
                 el('span', {}, label + elapsed),
                 el('span', { class: 'muted' }, ' · '),
-                backgroundButton(s.sessionId, s.foreground.length));
+                backgroundButton(s.sessionId, s.foreground.length),
+                ...backgroundTail(s));
         } else {
-            dom.statusText.textContent = label + elapsed;
+            dom.statusText.replaceChildren(el('span', {}, label + elapsed), ...backgroundTail(s));
         }
         return;
     }
@@ -4251,12 +4279,13 @@ function paintStatus(s) {
             el('span', { class: 'err' }, clip(r.detail || 'The turn ended with an error.', 140)));
     } else if (s && movedToBackground.has(s.sessionId)) {
         dom.statusText.replaceChildren(el('span', {}, 'Ready'),
-            el('span', { class: 'muted' }, ' · a subagent was moved to the background for your message; its report will follow'));
+            el('span', { class: 'muted' }, ' · a subagent was moved to the background for your message; its report will follow'),
+            ...backgroundTail(s));
     } else if (r && r.costUsd) {
-        dom.statusText.textContent =
-            `Ready · last turn ${dur(r.durationMs)} · $${r.costUsd.toFixed(3)}`;
+        dom.statusText.replaceChildren(
+            el('span', {}, `Ready · last turn ${dur(r.durationMs)} · $${r.costUsd.toFixed(3)}`), ...backgroundTail(s));
     } else {
-        dom.statusText.textContent = 'Ready';
+        dom.statusText.replaceChildren(el('span', {}, 'Ready'), ...backgroundTail(s));
     }
 }
 
@@ -4621,8 +4650,15 @@ function paintStop() {
     const hard = stopIsHard();
     dom.btnStop.textContent = hard ? 'Force stop' : 'Stop';
     dom.btnStop.classList.toggle('force', hard);
+    // Which work the click ends. The soft Stop leaves background tasks running
+    // (they have their own stop on the status line); the kill cannot.
+    const n = (state.runner && state.runner.background) || 0;
     dom.btnStop.title = (state.runner && state.runner.stalled)
-        ? 'Stop this stalled turn — ends the process, keeps the conversation' : '';
+        ? 'Stop this stalled turn — ends the process and any background tasks, keeps the conversation'
+        : hard ? 'Ends the process: the turn and any background tasks'
+        : n ? `Stop this turn. ${n === 1 ? 'The background task keeps' : `The ${n} background tasks keep`} `
+            + 'running; stop them from the status line.'
+        : '';
 }
 
 function armForce() {
@@ -4640,7 +4676,9 @@ dom.btnStop.addEventListener('click', async () => {
     const hard = stopIsHard();
     dom.btnStop.disabled = true;
     try {
-        const out = await post(`/api/sessions/${state.current.sessionId}/stop`, { hard });
+        // Background tasks outlive a soft Stop: they have their own stop on the
+        // status line (backgroundTail), as Esc leaves them in the terminal.
+        const out = await post(`/api/sessions/${state.current.sessionId}/stop`, { hard, spareBackground: true });
         // Either way the send queue went with the turn — but those messages never
         // reached the process, so they come back to the box rather than being
         // binned. Said as part of the stop toast, not a second one.

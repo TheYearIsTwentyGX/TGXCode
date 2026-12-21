@@ -644,11 +644,14 @@ rule and ↯, and the line above the chips says *Interrupting Claude to send thi
 next…* until it goes. When it is idle there is nothing to interrupt, and Steer now
 is Send.
 
-**Steer now stops running subagents.** Claude Code's interrupt ends every subagent the
-session has running, background ones included; each reports back as *killed*. When one
-is doing work you want, send instead of steering: the message reaches the agent at its
-next step, and in Code Mode a subagent the script waits on is moved to the background for
-it (§*Code Mode*).
+**Background work keeps running.** Steer now interrupts the agent's current step, its
+reply or the command it is waiting on, and nothing it sent off: a subagent or command
+started in the background, by this turn or an earlier one, carries on and reports when it
+is done. In Code Mode a subagent the script is waiting on is moved to the background
+first, so it carries on too. Claude Code's plain interrupt would end every one of them
+(each reports back as *killed*); TGXCode asks it to spare them, as Esc does in the
+terminal. While any are running the status line says *N background tasks · Stop them*,
+which is how to end them. Force stop still kills the process, and them with it.
 
 The cases that are not just "interrupt and send":
 
@@ -1087,8 +1090,8 @@ reads your message at once, and the report arrives later on its own. A notice sa
 the status line keeps a note until the report is in. To get the session back without
 writing anything, use **Move subagent to background** on the status line. The agent's
 brief also asks it to start subagents in the background, so this is needed less often.
-**Steer now still stops them**: its interrupt ends every running subagent of the
-session, moved or not, so to keep one running, send instead of steering.
+**Steer now moves them as well**, before it interrupts, so a steer no longer costs the
+subagent's work (§*Steer now*).
 
 **Secrets in Code Mode.** The secrets hook wraps each Bash command that names a secret,
 and in the ask modes that works inside a script as it does anywhere. In auto mode Claude
@@ -4119,6 +4122,14 @@ native app, and the web UI has no mobile variant.
   stop**, which kills the process — the old behaviour, and still the thing to
   reach for when the polite path does not take. The status line says which one
   happened, because the outcomes differ.
+- **Stop ends the turn, not the work it sent off.** Subagents and commands running
+  in the background keep going after the first click, as they do after Esc in the
+  terminal, and report later. They have a stop of their own: *N background tasks ·
+  Stop them* on the status line, idle or busy. Claude Code would otherwise end them
+  with every interrupt, and does so for a client with no such stop, because a
+  runaway one would have no other way to end. Force stop ends them all, with the
+  process. A Stop the bridge makes itself (an orchestrator stopping a worker,
+  archiving) still ends everything.
 - **The bridge outlives the window.** It is started detached so a long turn
   survives closing the app, and shuts down on exit only when nothing is running.
   A second launch reuses what is already listening on 45888 — but only after

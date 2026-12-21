@@ -196,13 +196,19 @@
 //
 // **Control verbs** — each a promise, made with `rpc`:
 //
-//   interrupt()                end the running turn, keep the process
+//   interrupt({spareBackground})
+//                              end the running turn, keep the process. With
+//                              spareBackground, background subagents and
+//                              commands keep running; without it the runtime
+//                              may end them too (Claude does)
 //   withdraw(uuid)             take back a turn written mid-turn; true only when
 //                              the process says it had not started it
 //   setPermissionMode(mode)    change the running process's mode
 //   background(toolUseId)      optional: move the foreground task that call
 //                              started to the background (Ctrl+B); true when
 //                              the process says it found one
+//   stopTask(taskId)           optional: end one background task; resolves
+//                              once the process has taken the request
 //
 // **Exits and the rest.**
 //
@@ -990,7 +996,24 @@ class ClaudeAdapter {
 
     // `cancel_queued` takes anything the CLI was holding for the next turn with
     // it: stopping means stopping, and the runner hands that text back.
-    interrupt() { return this.rpc('interrupt', { cancel_queued: true }); }
+    //
+    // Background subagents and commands are a separate question, and the CLI
+    // answers it by failing closed: an interrupt ends every one of them unless
+    // the client says it can stop them another way, so that a runaway one is
+    // never left with no stop at all. `spare_background_tasks` says so for this
+    // request alone, as Esc in the terminal does; the stop for each task is
+    // `stopTask`. Not the `perTaskStopAffordance` declaration at `initialize`,
+    // which would spare them on every interrupt this process ever gets, the
+    // orchestrator's and an archive's included, which mean "halt". A build
+    // that does not read the field ignores it and ends them, as before.
+    //
+    // Left as it is: `cancel_queued` also drops a task notification already
+    // queued, so a subagent finishing in the instant before a steer can lose
+    // its report notice. The steer needs `cancel_queued` to reclaim what it
+    // handed over, in order (Runner#_steer).
+    interrupt({ spareBackground = false } = {}) {
+        return this.rpc('interrupt', { cancel_queued: true, ...(spareBackground && { spare_background_tasks: true }) });
+    }
 
     async withdraw(uuid) {
         const r = await this.rpc('cancel_async_message', { message_uuid: uuid });
@@ -1006,6 +1029,13 @@ class ClaudeAdapter {
     async background(toolUseId) {
         const r = await this.rpc('background_tasks', { tool_use_id: toolUseId });
         return !!(r && r.backgrounded);
+    }
+
+    // The CLI's per-task stop. Its task ends with a `task_notification` whose
+    // status is `killed`, which is how the runner learns it is gone.
+    async stopTask(taskId) {
+        await this.rpc('stop_task', { task_id: taskId });
+        return true;
     }
 
     classifyExit(stderr, code) { return classifyError(stderr, code); }

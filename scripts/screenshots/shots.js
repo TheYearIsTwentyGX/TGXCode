@@ -517,6 +517,25 @@ const shots = [
         },
     },
 
+    // Background work outliving Stop and Steer now: the status line's count
+    // and its own stop. Not in the README; made for review.
+    {
+        name: 'background-stop',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openSession(page, 'Hourly forecast chart', { after: 1500 });
+            const r = await ctx.api(`/api/sessions/${ctx.world.id.hourly}/send`, { method: 'POST', body: {
+                text: 'Check the bars against the provider\'s hourly data while the tests run.' } });
+            if (r.status !== 200) throw new Error(`could not start the hourly session: ${r.status} ${r.raw}`);
+            await page.getByRole('button', { name: 'Stop them' }).waitFor({ timeout: 10_000 });
+            await settle(page, 600);
+            const png = await page.screenshot();
+            // Idle again, so the shots after this one show the project as before.
+            await ctx.api(`/api/sessions/${ctx.world.id.hourly}/stop`, { method: 'POST', body: { hard: true } });
+            return png;
+        },
+    },
+
     // Ctrl+K.
     {
         name: 'palette',

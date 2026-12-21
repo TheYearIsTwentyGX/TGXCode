@@ -1214,10 +1214,12 @@ it expected a report. A foreground *command* in a script is left alone, as the C
 it alone for a message, and so is a subagent the model called itself (the CLI moves that
 one for a queued message on its own).
 
-Steer now does not do this. Its interrupt ends the script, and **an interrupt in Claude
-Code 2.1.337 kills every running subagent of the session** — one a script waits on, one
-moved to the background, and one started with `run_in_background` — reported as a task
-notification with `status: "killed"`. To keep a subagent running, send rather than steer.
+**Steer now moves them too, before it interrupts**, and its interrupt spares background
+work, so the subagent outlives the steer and reports later (§*Steer now*). A plain
+interrupt in Claude Code kills every running subagent of the session — one a script waits
+on, one moved to the background, and one started with `run_in_background` — reported as a
+task notification with `status: "killed"`; Steer now never sends one, and Stop sends one
+only when the client does not ask to spare them (`spareBackground` on `POST …/stop`).
 
 Counts — `toolCalls` on a summary and a Live board card, the tool tally in a worker's
 digest — are the calls scripts made, never the script or `Poll` around them.
@@ -6121,7 +6123,19 @@ inside the running turn* under the `runner-status` fields), so during a long too
 waits. A steer ends the turn the way `POST …/stop` does, with the soft interrupt — a
 running tool is cancelled, the process is kept — and then sends the message as the next
 turn. **Unlike Stop, the queue is not handed back**: everything else stays queued
-behind the steering message, in order. The interrupted turn is never sent again. Same
+behind the steering message, in order. The interrupted turn is never sent again.
+
+**Background work survives a steer** (since December 2026; before, it did not). The
+interrupt asks Claude Code to spare background tasks (`spare_background_tasks`), so a
+subagent or command started with `run_in_background`, or by an earlier turn, keeps
+running, `runner-status` `background` keeps counting it, and its report arrives later as
+a task notification, which starts a turn of its own. A subagent a Code Mode script is
+waiting on (`foreground[]`) is moved to the background first, as `POST …/background`
+does, and then spared the same way; no `notice` is sent for that move. What a steer
+does end is the turn's current step: the model's reply, and a foreground tool call such
+as a command it is waiting on. An older bridge killed every background task on a steer.
+If the interrupt does not land and the process is killed
+(`steered: "killed"`), background work ends with it. On Codex nothing changes. Same
 validation as any send (the mode refusal, attachments, read-only); the capability is
 `steerNow`. The phone may steer exactly as it sends.
 
@@ -9174,7 +9188,8 @@ mode but `ask` only reads.
 
 | Route | Body | Notes |
 |---|---|---|
-| `POST /api/sessions/:id/stop` | `{hard?}` | `{ok, how, dropped[]}` — see below |
+| `POST /api/sessions/:id/stop` | `{hard?: boolean, spareBackground?: boolean}` | `{ok, how, dropped[]}` — see below |
+| `POST /api/sessions/:id/background/stop` | `{taskId?: string}` | **Stop background tasks** — the per-task stop that lets Stop and Steer now leave them running: every task counted in `runner-status` `background`, or the one whose `taskId` is given (the `taskId` of an `agent-done`, Claude Code's `task_id`). Each gets the CLI's `stop_task`. Answers `{stopped: number}`, how many stops the process took; the tasks then end with `agent-done` `status: "killed"`, and `background` drops as each does, so do not decrement it yourself. The turn, if one is running, carries on. `404 {error}` with no live process; `409 {error}` when no such task is running, and for a runtime that cannot do it (Codex). Open to a remote caller, like `/stop`. The desktop shows it on the status line as "N background tasks · Stop them" whenever `background` is above zero, idle or busy; a phone that offers Stop with `spareBackground: true` should offer this beside it |
 | `POST /api/sessions/:id/background` | `{taskId?}` | **Move a Code Mode script's foreground subagent to the background** (§*Code Mode*): every entry of `runner-status` `foreground[]`, or the one whose `taskId` is given. Answers `{moved: number}`, how many Claude Code said it moved; `0` is possible when the subagent ended during the call. `404 {error}` with no live process; `409 {error}` when no such subagent is waiting in the foreground, and for a runtime that cannot do it (Codex). The script gets a launch receipt and the report comes later as a task notification; nothing is stopped, so unlike `/stop` this never loses work. No `notice` is sent for a move asked for here. Open to a remote caller, like `/stop` |
 | `POST /api/sessions/:id/restart` | `{force?}` | `{ok, restarted, status}` — replace the live process with a fresh `--resume`; see below |
 | `GET/DELETE /api/sessions/:id/queue[/:qid]` | | inspect, drop one, clear. Dropping one answers `{ok, removed, status}`, or `409` if the message has already been sent — including a `handed` one the running turn read first. Clearing answers `{ok, dropped[]}` with only what was actually dropped, so a handed message that lost that race stays out of the list |
@@ -9195,7 +9210,13 @@ values are not interchangeable:
 
 - `soft` — the CLI was asked to interrupt itself. The turn stops, the process stays
   alive, and the session is resumable. Escalate by posting again with `hard: true`.
-- `hard` — SIGTERM then SIGKILL, possibly mid-tool-call.
+  **Background tasks** (`runner-status` `background`) end with the turn unless the body
+  has `spareBackground: true`, in which case they keep running and report later; end
+  them with `POST …/background/stop`. Without the field a Stop ends everything, as it
+  always did, which is what the bridge's own stops (an orchestrator stopping a worker,
+  an archive) use. The desktop's Stop button sends `spareBackground: true`.
+- `hard` — SIGTERM then SIGKILL, possibly mid-tool-call. Ends the process, and every
+  background task with it, whatever `spareBackground` says.
 - `null` with `ok: false` — **there was no process to stop.** Not an error: the
   session's process had already gone, and a client should say so rather than
   claiming a kill. It still matters, because `dropped` can be non-empty here.
