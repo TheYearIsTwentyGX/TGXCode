@@ -74,7 +74,7 @@
     --text:   #e3e3e3;
     --text-2: #c4c7c5;
     --text-3: #9aa0a6;
-    --text-4: #878d92;   /* 4.7:1 on --s2; #6f7579 was 3.5:1 */
+    --text-4: #8c9297;   /* 5.1:1 on --s2, 4.6:1 on --s3; #6f7579 was 3.5:1 */
 
     --blue:      #a8c7fa;
     --blue-deep: #0b57d0;
@@ -243,14 +243,14 @@
     --text:   #1d1c1a;
     --text-2: #3d3a35;
     --text-3: #5f5b53;
-    --text-4: #736e65;
+    --text-4: #6d685f;   /* 4.6:1 on --s3, where #736e65 was 4.2 */
 
     --blue:      #1a56c4;
     --blue-deep: #14469f;
     --blue-cont: #dbe6fb;
     --blue-tint: #edf2fc;
 
-    --green:  #1e7a3e;
+    --green:  #1c783c;   /* AA on --s3 too: #1e7a3e was 4.43 */
     --yellow: #7a5600;
     --red:    #b3261e;
     --purple: #6b4fbb;
@@ -305,8 +305,8 @@
     --inverse-ok-bg:   #133d22;  --inverse-ok-fg:   #e3f3e6;
     --inverse-warn-bg: #4a3500;  --inverse-warn-fg: #fbefc9;
 
-    /* A shade under --text-4 and --green, because code sits on --s3 here
-       and those two fall just short of AA on it. */
+    /* A shade deeper than --text-4 and --green, which now clear AA on --s3
+       only just: code is read at length there. */
     --syn-comment: #6b665d;
     --syn-punct:   #5f5b53;
     --syn-string:  #1b7038;
@@ -356,6 +356,429 @@
     --term-bright-magenta: #8456d0;
     --term-bright-cyan:    #0f8088;
     --term-bright-white:   #a39d91;
+}
+
+/* Midnight — true black for OLED. Raised surfaces step up from #000 in a cool
+   blue-grey, and the accent is teal (--blue keeps its name).
+
+   - Teal sits close to --green, "live". A selected row therefore always wears
+     its filled container (--blue-cont, a dark teal), never the hue alone, and
+     the two never share a row: the green dot is a dot, the teal is a ground.
+   - Shadows are black on black, so they cannot lift anything; the surface
+     ramp and --outline-soft do that work, and --shadow-pop is as dark as it
+     gets.
+   - Every text and status colour is checked at 4.5:1 or better on --bg, --s1,
+     --s2 and --s3, and each -cont ground against its --on-* text. */
+:root[data-theme="midnight"], [data-swatch="midnight"] {
+    --theme-id: midnight;
+    --scheme: dark;
+    --bw: 0px;
+
+    --bg:      #000000;
+    --s1:      #0b0d10;
+    --s2:      #12151a;
+    --s3:      #1a1e25;
+    --s4:      #232831;
+    --s5:      #303642;
+    --s6:      #444c5b;
+
+    --outline:      #3a414d;
+    --outline-soft: #1c2027;
+
+    --text:   #e6e9ef;
+    --text-2: #c3c8d2;
+    --text-3: #9ba3b2;
+    --text-4: #7e8696;   /* 4.6:1 on --s3 */
+
+    /* Teal, under the name every rule already reads. */
+    --blue:      #5eead4;
+    --blue-deep: #0f766e;
+    --blue-cont: #0f3a36;
+    --blue-tint: #0a2523;
+
+    --green:  #7ee2a0;
+    --yellow: #fcd34d;
+    --red:    #fb8b8b;
+    --purple: #c4b5fd;
+    --peach:  #f4a98c;
+
+    --blue-cont-hover:  #14483f;
+    --blue-cont-active: #1a5a50;
+    --on-blue:          #042f2a;
+    --on-blue-deep:     #ffffff;
+    --on-blue-cont:     #c9f7ef;
+    --on-blue-cont-2:   #a3dfd5;
+    --on-blue-cont-3:   #9ad6cc;
+
+    --red-cont:       #2e1416;
+    --red-cont-hover: #3d1a1d;
+    --red-soft:       #fca5a5;
+    --on-red:         #4a0d09;
+
+    --yellow-tint:          #15120a;
+    --yellow-cont:          #2a2410;
+    --yellow-cont-hover:    #38301a;
+    --yellow-cont-strong:   #4a3f1d;
+    --on-yellow:            #241f07;
+    --amber-cont:           #3d3010;
+
+    --orange:             #fdba74;
+    --orange-tint:        #1d130a;
+    --orange-cont:        #3a2410;
+    --orange-cont-hover:  #4a2e14;
+    --on-orange:          #2e1600;
+
+    --green-tint: #0a1a10;
+    --green-edge: #2f6b48;
+
+    --mark-bg: #4d3f10;
+    --mark-fg: #f6e3ab;
+
+    --selection: #134e4a;
+    --on-selection: #ffffff;
+    --scrim:        #000000b3;
+    --scrim-strong: #000000d9;
+    --recess: #00000066;
+    --scroll-thumb:       var(--s5);
+    --scroll-thumb-hover: var(--s6);
+
+    --toast-bg:    var(--s4);
+    --toast-hover: var(--s5);
+
+    --inverse-bg: #e6e9ef;
+    --inverse-fg: #12151a;
+    --inverse-err-bg:  #f9dedc;  --inverse-err-fg:  #410e0b;
+    --inverse-ok-bg:   #c4eed0;  --inverse-ok-fg:   #0a2e18;
+    --inverse-warn-bg: #fde9c4;  --inverse-warn-fg: #3a2503;
+
+    --syn-comment: var(--text-4);
+    --syn-punct:   #8a92a1;
+    --syn-string:  #8fe0ad;
+    --syn-regex:   #7ee0d2;
+    --syn-number:  #fdba74;
+    --syn-keyword: #c4b5fd;
+    --syn-builtin: var(--blue);
+    --syn-fn:      #7dd3fc;
+    --syn-type:    #6fd8cb;
+    --syn-var:     #f9a98b;
+    --syn-flag:    #b9a8f5;
+    --syn-add:     #a6ecc0;
+    --syn-del:     #f6b4b4;
+
+    --diff-add-bg:   #0b2016;
+    --diff-add-fg:   #8fe0ad;
+    --diff-add-hl:   #174a31;
+    --diff-add-edge: #12301f;
+    --diff-del-bg:   #2a1012;
+    --diff-del-fg:   #f2a3a3;
+    --diff-del-hl:   #5a2226;
+    --diff-del-edge: #3d1a1c;
+    --diff-change-bg: #221c0a;
+
+    --shadow-1:      0 1px 3px #0008;
+    --shadow-toast:  0 4px 14px #000b;
+    --shadow-pop:    0 12px 36px #000;
+    --shadow-float:  0 6px 22px #000c, 0 0 0 1px var(--outline-soft);
+    --shadow-dialog: 0 24px 64px #000;
+
+    --focus-colour: var(--blue);
+
+    --scrim-image:  #000000d9;
+    --scrim-danger: color-mix(in oklab, var(--red-cont) 70%, var(--bg));
+
+    --term-black:          var(--s1);
+    --term-white:          var(--text-2);
+    --term-cyan:           #67d8e8;
+    --term-bright-black:   var(--text-4);
+    --term-bright-red:     #fda4a4;
+    --term-bright-green:   #9ff0bb;
+    --term-bright-yellow:  #fde68a;
+    --term-bright-blue:    #93c5fd;
+    --term-bright-magenta: #ddd6fe;
+    --term-bright-cyan:    #99f6e4;
+    --term-bright-white:   #ffffff;
+}
+
+/* Ember — a warm dark: brown surfaces the colour of a low fire, an amber
+   accent (--blue keeps its name), and text the cream of old paper.
+
+   - Amber is the accent, so the two status colours that would otherwise be
+     read as it are moved off it in hue *and* lightness: "needs you" is a
+     lemon (--yellow, greener and paler than the accent) and the sudo colour
+     is a red-orange (--orange, redder and darker). Neither is within a
+     hair of --blue in L* or hue, so a row of dots stays readable in
+     greyscale too.
+   - --amber-cont, the dev badge's ground, is an olive rather than the amber
+     of --blue-cont, so the badge is not mistaken for a selected row.
+   - Text is checked at 4.5:1 on --bg, --s1, --s2 and --s3, and each -cont
+     ground against its --on-* text. */
+:root[data-theme="ember"], [data-swatch="ember"] {
+    --theme-id: ember;
+    --scheme: dark;
+    --bw: 0px;
+
+    --bg:      #17130f;
+    --s1:      #1f1a15;
+    --s2:      #26201a;
+    --s3:      #2f2820;
+    --s4:      #3a3128;
+    --s5:      #483d31;
+    --s6:      #5e5040;
+
+    --outline:      #52463a;
+    --outline-soft: #342c23;
+
+    --text:   #ede4d8;
+    --text-2: #d2c6b6;
+    --text-3: #a99b89;
+    --text-4: #9c8f7f;   /* 4.6:1 on --s3 */
+
+    /* Amber, under the name every rule already reads. */
+    --blue:      #f2b366;
+    --blue-deep: #9a5a0a;
+    --blue-cont: #4a3318;
+    --blue-tint: #2c2113;
+
+    --green:  #9bd38a;
+    --yellow: #eee27a;
+    --red:    #f0907f;
+    --purple: #d3b6f0;
+    --peach:  #e8a58c;
+
+    --blue-cont-hover:  #573b1c;
+    --blue-cont-active: #664622;
+    --on-blue:          #2e1a02;
+    --on-blue-deep:     #ffffff;
+    --on-blue-cont:     #fbe3c2;
+    --on-blue-cont-2:   #e6c99d;
+    --on-blue-cont-3:   #ddbf92;
+
+    --red-cont:       #3a1c18;
+    --red-cont-hover: #4a241f;
+    --red-soft:       #f4a99b;
+    --on-red:         #3f0d06;
+
+    --yellow-tint:          #25230f;
+    --yellow-cont:          #2e2a14;
+    --yellow-cont-hover:    #3b3619;
+    --yellow-cont-strong:   #4d4620;
+    --on-yellow:            #231f05;
+    --amber-cont:           #433f18;   /* olive, so the dev badge is not the accent's ground */
+
+    --orange:             #ff7d45;
+    --orange-tint:        #2c160c;
+    --orange-cont:        #4a2210;
+    --orange-cont-hover:  #5c2b14;
+    --on-orange:          #2e0f00;
+
+    --green-tint: #17210f;
+    --green-edge: #4f7a44;
+
+    --mark-bg: #4d3f10;
+    --mark-fg: #f6e3ab;
+
+    --selection: #5a4220;
+    --on-selection: #ffffff;
+    --scrim:        #0d0a0799;
+    --scrim-strong: #0d0a07c2;
+    --recess: #0000004d;
+    --scroll-thumb:       var(--s5);
+    --scroll-thumb-hover: var(--s6);
+
+    --toast-bg:    var(--s4);
+    --toast-hover: var(--s5);
+
+    --inverse-bg: #ede4d8;
+    --inverse-fg: #26201a;
+    --inverse-err-bg:  #f9dedc;  --inverse-err-fg:  #410e0b;
+    --inverse-ok-bg:   #c4eed0;  --inverse-ok-fg:   #0a2e18;
+    --inverse-warn-bg: #fde9c4;  --inverse-warn-fg: #3a2503;
+
+    --syn-comment: var(--text-4);
+    --syn-punct:   #a19484;
+    --syn-string:  #b2d9a0;
+    --syn-regex:   #8fd3c4;
+    --syn-number:  #f2b366;
+    --syn-keyword: #e3a1c8;
+    --syn-builtin: var(--blue);
+    --syn-fn:      #f2c98a;
+    --syn-type:    #8fd3c4;
+    --syn-var:     #f0a58a;
+    --syn-flag:    #d3b6f0;
+    --syn-add:     #c4e6b4;
+    --syn-del:     #f4b8aa;
+
+    --diff-add-bg:   #1a2414;
+    --diff-add-fg:   #b2d9a0;
+    --diff-add-hl:   #34502b;
+    --diff-add-edge: #2a3a22;
+    --diff-del-bg:   #2c1714;
+    --diff-del-fg:   #eeaa9c;
+    --diff-del-hl:   #5e2f27;
+    --diff-del-edge: #432622;
+    --diff-change-bg: #2c2514;
+
+    --shadow-1:      0 1px 3px #0007;
+    --shadow-toast:  0 4px 14px #0009;
+    --shadow-pop:    0 10px 30px #0009;
+    --shadow-float:  0 6px 22px #0009, 0 0 0 1px var(--outline-soft);
+    --shadow-dialog: 0 24px 64px #000a;
+
+    --focus-colour: var(--blue);
+
+    --scrim-image:  #000000d9;
+    --scrim-danger: color-mix(in oklab, var(--red-cont) 70%, var(--bg));
+
+    --term-black:          var(--s1);
+    --term-white:          var(--text-2);
+    --term-cyan:           #8fd3c4;
+    --term-bright-black:   var(--text-4);
+    --term-bright-red:     #f8aa9b;
+    --term-bright-green:   #b4e2a4;
+    --term-bright-yellow:  #f6ec9a;
+    --term-bright-blue:    #f8cf9a;
+    --term-bright-magenta: #e6d0f6;
+    --term-bright-cyan:    #aee3d6;
+    --term-bright-white:   #fff8ee;
+}
+
+/* High contrast — black, white, and a line round everything. The surfaces are
+   so close to each other (#000, #0a0a0a, #1a1a1a) that a step in lightness is
+   not a separator, so --bw is 1px here and every tonally separated surface
+   draws a border of --outline-soft (#8a8a8a, 3:1 or better against the page,
+   the WCAG floor for a component's edge) in its place. --shadow-pop is a
+   ring, not a drop.
+
+   Every pair is checked at 7:1 or better where the theme's own values allow
+   it, and never below AA (4.5:1). */
+:root[data-theme="contrast"], [data-swatch="contrast"] {
+    --theme-id: contrast;
+    --scheme: dark;
+    --bw: 1px;
+
+    --bg:      #000000;
+    --s1:      #000000;
+    --s2:      #0a0a0a;
+    --s3:      #1a1a1a;
+    --s4:      #262626;
+    --s5:      #3a3a3a;
+    --s6:      #555555;
+
+    --outline:      #bdbdbd;
+    --outline-soft: #8a8a8a;
+
+    --text:   #ffffff;
+    --text-2: #f0f0f0;
+    --text-3: #d0d0d0;
+    --text-4: #b0b0b0;
+
+    --blue:      #7cc4ff;
+    --blue-deep: #1a63d6;
+    --blue-cont: #00315c;
+    --blue-tint: #001d38;
+
+    --green:  #5dff8f;
+    --yellow: #ffe14d;
+    --red:    #ff7a7a;
+    --purple: #d9b8ff;
+    --peach:  #ffb08a;
+
+    --blue-cont-hover:  #003f78;
+    --blue-cont-active: #004c91;
+    --on-blue:          #000000;
+    --on-blue-deep:     #ffffff;
+    --on-blue-cont:     #ffffff;
+    --on-blue-cont-2:   #e6f2ff;
+    --on-blue-cont-3:   #d2e7ff;
+
+    --red-cont:       #4d0000;
+    --red-cont-hover: #660000;
+    --red-soft:       #ffb3b3;
+    --on-red:         #000000;
+
+    --yellow-tint:          #1f1a00;
+    --yellow-cont:          #332b00;
+    --yellow-cont-hover:    #473c00;
+    --yellow-cont-strong:   #5c4e00;
+    --on-yellow:            #000000;
+    --amber-cont:           #4d3d00;
+
+    --orange:             #ffa64d;
+    --orange-tint:        #261400;
+    --orange-cont:        #4d2600;
+    --orange-cont-hover:  #663300;
+    --on-orange:          #000000;
+
+    --green-tint: #002610;
+    --green-edge: #5dff8f;
+
+    --mark-bg: #ffe14d;
+    --mark-fg: #000000;
+
+    --selection: #0a4f99;
+    --on-selection: #ffffff;
+    --scrim:        #000000cc;
+    --scrim-strong: #000000e6;
+    --recess: #00000099;
+    --scroll-thumb:       var(--s6);
+    --scroll-thumb-hover: var(--outline);
+
+    --toast-bg:    var(--s2);
+    --toast-hover: var(--s4);
+
+    --inverse-bg: #ffffff;
+    --inverse-fg: #000000;
+    --inverse-err-bg:  #ffd6d6;  --inverse-err-fg:  #000000;
+    --inverse-ok-bg:   #c7ffd9;  --inverse-ok-fg:   #000000;
+    --inverse-warn-bg: #fff0a8;  --inverse-warn-fg: #000000;
+
+    --syn-comment: var(--text-4);
+    --syn-punct:   #d0d0d0;
+    --syn-string:  #9dffbb;
+    --syn-regex:   #7dffe6;
+    --syn-number:  #ffc680;
+    --syn-keyword: #d9b8ff;
+    --syn-builtin: var(--blue);
+    --syn-fn:      #9fd6ff;
+    --syn-type:    #7dffe6;
+    --syn-var:     #ffb08a;
+    --syn-flag:    #e6ccff;
+    --syn-add:     #b8ffcf;
+    --syn-del:     #ffc2c2;
+
+    --diff-add-bg:   #00290f;
+    --diff-add-fg:   #9dffbb;
+    --diff-add-hl:   #006626;
+    --diff-add-edge: #00a040;
+    --diff-del-bg:   #3a0000;
+    --diff-del-fg:   #ffb3b3;
+    --diff-del-hl:   #7a0000;
+    --diff-del-edge: #b30000;
+    --diff-change-bg: #332b00;
+
+    /* A ring in place of a drop: a shadow is invisible on black. */
+    --shadow-1:      0 0 0 1px var(--outline-soft);
+    --shadow-toast:  0 0 0 1px #fff;
+    --shadow-pop:    0 0 0 1px #fff;
+    --shadow-float:  0 0 0 1px #fff;
+    --shadow-dialog: 0 0 0 1px #fff;
+
+    --focus-colour: var(--blue);
+
+    --scrim-image:  #000000e6;
+    --scrim-danger: color-mix(in oklab, var(--red-cont) 70%, var(--bg));
+
+    --term-black:          var(--s1);
+    --term-white:          #f0f0f0;
+    --term-cyan:           #7dffe6;
+    --term-bright-black:   var(--text-4);
+    --term-bright-red:     #ff9d9d;
+    --term-bright-green:   #8dffb0;
+    --term-bright-yellow:  #fff08a;
+    --term-bright-blue:    #a8d8ff;
+    --term-bright-magenta: #ecd6ff;
+    --term-bright-cyan:    #a8fff0;
+    --term-bright-white:   #ffffff;
 }
 
 :root {
