@@ -255,6 +255,40 @@ function bridge(holdMs) {
         ok('a phone polling with a viewer lease drops the deadline the same way');
     }
 
+    // --- a tool deny can carry the user's note to the model ------------------
+    {
+        reset();
+        const r = runner(400);
+        r.send('ASK note');
+        await until(() => r.pendingPermission, 5000, 'the ask');
+        r.hasViewer = () => true;
+        assert.deepStrictEqual(r.answerPermission(r.pendingPermission.id, 'deny',
+            { feedback: '  use Edit instead  ' }), { ok: true });
+        await until(() => r.lastResultText === 'answered:deny', 3000, 'the answer');
+        assert.deepStrictEqual(answers().map(a => a.message),
+            ['Denied from TGXCode. The user says: use Edit instead']);
+        await r.stop({ hard: true });
+
+        reset();
+        const r2 = runner(400);
+        r2.send('ASK blank');
+        await until(() => r2.pendingPermission, 5000, 'the ask');
+        r2.answerPermission(r2.pendingPermission.id, 'deny', { feedback: '   ' });
+        await until(() => r2.lastResultText === 'answered:deny', 3000, 'the answer');
+        assert.deepStrictEqual(answers().map(a => a.message), ['Denied from TGXCode.'], 'blank feedback: the old words');
+        await r2.stop({ hard: true });
+
+        reset();
+        const r3 = runner(400);
+        r3.send('ASK long');
+        await until(() => r3.pendingPermission, 5000, 'the ask');
+        r3.answerPermission(r3.pendingPermission.id, 'deny', { feedback: 'x'.repeat(5000) });
+        await until(() => r3.lastResultText === 'answered:deny', 3000, 'the answer');
+        assert.strictEqual(answers()[0].message, 'Denied from TGXCode. The user says: ' + 'x'.repeat(2000), 'capped at 2000');
+        await r3.stop({ hard: true });
+        ok('feedback on a tool deny reaches the model, trimmed and capped');
+    }
+
     // --- a worker's ask is its orchestrator's -------------------------------
     {
         reset();
