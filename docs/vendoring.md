@@ -71,8 +71,9 @@ builds DOM by hand with `el()`.
   state a piece genuinely owns.
 - **Key every list child** by something stable (`sessionId`, a group key). Keys
   are what keep a node, with its hover, focus, animation and in-flight click,
-  across an update. Electron 31 is Chromium 126, which has no `moveBefore`, so a
-  node that actually moves can still lose focus.
+  across an update. Electron 45 is Chromium 156, which has `moveBefore`, but the
+  vendored Preact 10 does not call it, so a node that actually moves can still
+  lose focus.
 - **Do not touch rendered DOM by hand.** No `setAttribute`, `classList` or
   `insertBefore` on nodes Preact owns: it diffs against its last vnode, not the
   DOM, so a hand edit is undone later or never. Put the fact in `state` and

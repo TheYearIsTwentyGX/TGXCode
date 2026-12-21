@@ -24,8 +24,8 @@
   },
   "dependencies": {},
   "devDependencies": {
-    "electron": "^31.2.0",
-    "electron-builder": "^24.13.3"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.tgxcode.desktop",
@@ -61,7 +61,9 @@
       "category": "Development",
       "synopsis": "Manage Claude Code sessions",
       "desktop": {
-        "StartupWMClass": "TGXCode"
+        "entry": {
+          "StartupWMClass": "TGXCode"
+        }
       }
     }
   }

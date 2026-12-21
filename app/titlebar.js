@@ -274,8 +274,8 @@ function attach({ win, ipcMain, screen, fromShell, custom, userData, platform })
     registerIpc(ipcMain, fromShell, userData);
 
     // A reload or navigation mid-drag leaves no page to send drag-end.
-    // Electron 31 puts the details on the event and still passes them
-    // positionally (deprecated); read whichever is there.
+    // The details are on the event, and Electron (through 45 at least) still
+    // passes them positionally as well, deprecated; read whichever is there.
     win.webContents.on('did-start-navigation', (e, _url, inPlace, isMain) => {
         const main = typeof e?.isMainFrame === 'boolean' ? e.isMainFrame : isMain;
         const same = typeof e?.isSameDocument === 'boolean' ? e.isSameDocument : inPlace;

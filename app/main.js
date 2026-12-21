@@ -20,7 +20,9 @@
 // port-reclaim logic, the window, the single-instance lock — is the same on
 // both and does not know which it is on.
 
-const { app, BrowserWindow, shell, Menu, screen, ipcMain, clipboard, webContents, session, net, dialog } = require('electron');
+const {
+    app, BrowserWindow, shell, Menu, screen, ipcMain, clipboard, ClipboardItem, webContents, session, net, dialog,
+} = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -622,7 +624,8 @@ function createWindow() {
         shell.openExternal(url);
         return { action: 'deny' };
     });
-    mainWindow.webContents.on('will-navigate', (event, url) => {
+    mainWindow.webContents.on('will-navigate', (event, urlArg) => {
+        const { url } = navDetails(event, urlArg);
         if (!url.startsWith(ORIGIN)) {
             event.preventDefault();
             shell.openExternal(url);
@@ -658,7 +661,7 @@ function createWindow() {
 // installed application a notification belongs to — is done by the .desktop file
 // instead. The name matters there in the same way and for the same reason: the
 // notification daemon matches on the desktop entry's basename, so
-// `build.linux.desktop.StartupWMClass` and `app.getName()` have to agree with
+// `build.linux.desktop.entry.StartupWMClass` and `app.getName()` have to agree with
 // what electron-builder installs, or clicks land nowhere. That is the Linux
 // spelling of the bug this comment records, and it is worth checking on the
 // first real Linux build rather than assuming.
@@ -862,14 +865,26 @@ function popupWindowOptions(features) {
 
 const webOrBlank = (url) => url === 'about:blank' || Boolean(originOf(url));
 
+// will-navigate and will-redirect carry their details on the event; the
+// positional url and isMainFrame after it are deprecated, and still passed as of
+// Electron 45. Read the event's, and fall back to the arguments.
+function navDetails(event, url, isMainFrame) {
+    return {
+        url: typeof event?.url === 'string' ? event.url : String(url || ''),
+        isMainFrame: typeof event?.isMainFrame === 'boolean' ? event.isMainFrame : Boolean(isMainFrame),
+    };
+}
+
 function openPreviewPopup(guest, win) {
     const wc = win.webContents;
     previewPopups.add(wc);
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-    wc.on('will-navigate', (event, url) => { if (!webOrBlank(url)) event.preventDefault(); });
-    wc.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
-        const main = typeof event.isMainFrame === 'boolean' ? event.isMainFrame : isMainFrame;
-        if (main && !webOrBlank(url)) event.preventDefault();
+    wc.on('will-navigate', (event, urlArg) => {
+        if (!webOrBlank(navDetails(event, urlArg).url)) event.preventDefault();
+    });
+    wc.on('will-redirect', (event, urlArg, _inPlace, isMainFrameArg) => {
+        const { url, isMainFrame } = navDetails(event, urlArg, isMainFrameArg);
+        if (isMainFrame && !webOrBlank(url)) event.preventDefault();
     });
     // Google refusing to sign in an embedded browser is a dead end in a window
     // the page cannot see. Close it, and have the preview say why and what to do
@@ -923,9 +938,10 @@ app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() !== 'webview') return;
 
     // Electron registers its own will-frame-navigate forwarder right after this
-    // event returns, in the same tick, and on Electron 31 that forwarder throws
+    // event returns, in the same tick, and before 33.1 that forwarder throws
     // "Render frame was disposed" for an iframe whose cross-site navigation never
-    // committed. app/frame-guard.js has the whole story.
+    // committed. A no-op on the Electron this ships with; app/frame-guard.js has
+    // the whole story.
     process.nextTick(() => guardWillFrameNavigate(contents, process.versions.electron));
 
     // A link that leaves loopback, or the site a chat link opened, is somewhere
@@ -951,7 +967,8 @@ app.on('web-contents-created', (_event, contents) => {
         return { action: 'deny' };
     });
     contents.on('did-create-window', (win) => openPreviewPopup(contents, win));
-    contents.on('will-navigate', (event, url) => {
+    contents.on('will-navigate', (event, urlArg) => {
+        const { url } = navDetails(event, urlArg);
         const d = grants.linkDecision(url, agentDriven(contents));
         if (d === 'allow') return;
         event.preventDefault();
@@ -959,9 +976,9 @@ app.on('web-contents-created', (_event, contents) => {
     });
     // A server redirect is not a will-navigate. Left alone with nobody driving,
     // as it always was; stopped with somebody driving, for the reason above.
-    contents.on('will-redirect', (event, url, _inPlace, isMainFrame) => {
-        const main = typeof event.isMainFrame === 'boolean' ? event.isMainFrame : isMainFrame;
-        if (grants.redirectDecision(url, agentDriven(contents), main) === 'blocked') event.preventDefault();
+    contents.on('will-redirect', (event, urlArg, _inPlace, isMainFrameArg) => {
+        const { url, isMainFrame } = navDetails(event, urlArg, isMainFrameArg);
+        if (grants.redirectDecision(url, agentDriven(contents), isMainFrame) === 'blocked') event.preventDefault();
     });
 
     // Tell the endpoint, so an agent with auto-attach on sees a page appear,
@@ -999,7 +1016,11 @@ ipcMain.handle('preview-capture', async (event, id) => {
     try {
         const image = await target.capturePage();
         if (image.isEmpty()) return { ok: false, error: 'empty' };
-        clipboard.writeImage(image);
+        // Electron 44 made the clipboard the W3C one: writeImage is gone, and an
+        // image is a PNG Blob in a ClipboardItem, written asynchronously.
+        await clipboard.write([new ClipboardItem({
+            'image/png': new Blob([image.toPNG()], { type: 'image/png' }),
+        })]);
         const { width, height } = image.getSize();
         return { ok: true, width, height };
     } catch (e) {
@@ -1076,9 +1097,13 @@ ipcMain.handle('preview-agent-session-gone', (event, sessionId) => {
     return { ok: true };
 });
 
-ipcMain.handle('preview-copy-text', (event, text) => {
+ipcMain.handle('preview-copy-text', async (event, text) => {
     if (!fromShell(event) || typeof text !== 'string' || !text) return { ok: false, error: 'refused' };
-    clipboard.writeText(text.slice(0, MAX_COPY_TEXT));
+    try {
+        await clipboard.writeText(text.slice(0, MAX_COPY_TEXT));
+    } catch (e) {
+        return { ok: false, error: e.message };
+    }
     return { ok: true };
 });
 

@@ -18,8 +18,11 @@
 // Any dev page with an iframe can do this: an auth or payment iframe, a widget,
 // an iframe that HMR re-points.
 //
-// Electron fixed it in 33 (electron/electron#43473): the forwarder reads the ids
-// the event carries rather than the frame. The ids are already here in 31, as
+// Electron fixed it in 33.1.0 (electron/electron#43473 on main, backported to
+// 33-x-y as #44209 after 33.0.0 had shipped): the forwarder reads the ids the
+// event carries rather than the frame. The packaged shell is on a later major,
+// where all of this is inert; it stays for a shell built before the upgrade.
+// The ids are already here in 31, as
 // the emit's fifth and sixth arguments, so `guardWillFrameNavigate` gives
 // Electron's listener an event whose `frame` is just those two numbers. That is
 // exactly what the forwarder needs, and never reading the real getter means
@@ -32,12 +35,17 @@
 // Pure, so a test can drive it with stand-ins for a WebContents and `process`.
 
 const DISPOSED = 'Render frame was disposed before WebFrameMain could be accessed';
-const FIXED_IN = 33;   // electron/electron#43473
+// electron/electron#43473 on main, #44209 on 33-x-y: in 33.1.0, not 33.0.0.
+const FIXED_IN = [33, 1];
 
 const isDisposedFrameError = (err) => Boolean(err && typeof err.message === 'string'
     && err.message.includes(DISPOSED));
 
-const electronMajor = (version) => parseInt(String(version || '').split('.')[0], 10) || 0;
+/** Whether `version` (`process.versions.electron`) has the forwarder fixed. */
+function hasUpstreamFix(version) {
+    const [major, minor] = String(version || '').split('.').map(n => parseInt(n, 10) || 0);
+    return major > FIXED_IN[0] || (major === FIXED_IN[0] && minor >= FIXED_IN[1]);
+}
 
 /**
  * Give a guest's `will-frame-navigate` listeners an event whose `frame` is the
@@ -46,11 +54,11 @@ const electronMajor = (version) => parseInt(String(version || '').split('.')[0],
  * Call it once Electron has registered its own listener, which it does right
  * after `web-contents-created` returns, in the same tick: `process.nextTick` from
  * there is late enough. Only listeners present at the call are wrapped, and
- * those are Electron's: ours never listen for this event. A no-op on Electron 33
- * and later, and for a call whose ids are not numbers.
+ * those are Electron's: ours never listen for this event. A no-op on Electron
+ * 33.1.0 and later, and for a call whose ids are not numbers.
  */
 function guardWillFrameNavigate(contents, electronVersion) {
-    if (electronMajor(electronVersion) >= FIXED_IN) return 0;
+    if (hasUpstreamFix(electronVersion)) return 0;
     if (!contents || (contents.isDestroyed && contents.isDestroyed())) return 0;
     const listeners = contents.listeners('will-frame-navigate');
     for (const fn of listeners) {
@@ -99,4 +107,4 @@ function installBackstop({ proc = process, log, showErrorBox }) {
     return handler;
 }
 
-module.exports = { guardWillFrameNavigate, installBackstop, isDisposedFrameError, DISPOSED };
+module.exports = { guardWillFrameNavigate, installBackstop, isDisposedFrameError, hasUpstreamFix, DISPOSED };
