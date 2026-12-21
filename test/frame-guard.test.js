@@ -13,7 +13,7 @@
 
 const assert = require('assert');
 const { EventEmitter } = require('events');
-const { guardWillFrameNavigate, installBackstop, isDisposedFrameError, DISPOSED } = require('../app/frame-guard');
+const { guardWillFrameNavigate, installBackstop, isDisposedFrameError, hasUpstreamFix, DISPOSED } = require('../app/frame-guard');
 
 let pass = 0;
 const ok = (name) => { pass++; console.log(`  ok  ${name}`); };
@@ -82,9 +82,19 @@ function electronsForwarder(sent) {
     const guest = new EventEmitter();
     const sent = [];
     guest.on('will-frame-navigate', electronsForwarder(sent));
-    assert.strictEqual(guardWillFrameNavigate(guest, '33.0.0'), 0);
+    assert.strictEqual(guardWillFrameNavigate(guest, '33.1.0'), 0);
     assert.throws(() => emitNav(guest, navEvent()), /disposed/);
-    ok('a no-op from Electron 33, which fixed the forwarder itself');
+    ok('a no-op from Electron 33.1.0, which fixed the forwarder itself');
+}
+
+{
+    // #44209 reached 33-x-y after 33.0.0 shipped, so 33.0.x still has the bug.
+    for (const v of ['31.7.7', '32.3.3', '33.0.0', '33.0.2']) assert.ok(!hasUpstreamFix(v), v);
+    for (const v of ['33.1.0', '33.4.11', '34.0.0', '45.8.2']) assert.ok(hasUpstreamFix(v), v);
+    const guest = new EventEmitter();
+    guest.on('will-frame-navigate', () => {});
+    assert.strictEqual(guardWillFrameNavigate(guest, '33.0.2'), 1);
+    ok('still on for 33.0.x, which shipped before the backport');
 }
 
 {
