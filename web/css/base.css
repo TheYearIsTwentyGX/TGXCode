@@ -1072,6 +1072,7 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
 
 /* Pace, under a popover row: an estimate, so quieter than the reading above
    it, and amber only when it says the window runs out before it resets. */
+.q-resets { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .q-pace { margin-top: 2px; font-size: var(--fs-sm); color: var(--text-3); }
 .q-pace.warn { color: var(--yellow); }
 .q-pace .q-est {
