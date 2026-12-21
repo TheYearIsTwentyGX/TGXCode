@@ -59,7 +59,16 @@ select.settings-select, #set-scope, #set-project, #set-notes, #new-scrim select,
    `.bar-btn` and already above. */
 .app[data-layout="activity"] .bar, .app[data-layout="activity"] .rail, .side, .side-empty,
 .crumb-k, .srv-pill, .app[data-layout="activity"] .conv-sub > .pr, .rail-chip[aria-pressed="true"], .rail-chip:hover,
-.app[data-layout="activity"] #quota-pill:hover, .layout-sketch i
+.app[data-layout="activity"] #quota-pill:hover, .layout-sketch i,
+/* The card layout (cards.css): every card on the page ground — the bar, the
+   rail, the Overview and its strip, the conversation, the side cards and the
+   Live Board beside them, and a board or the preview given the row — the
+   header's pressed toggles, and what the cards step up to inside. */
+.app:not([data-layout="activity"]) > :is(.bar, .rail),
+.app:not([data-layout="activity"]) .main > :is(.conv, .orch-page, .over-strip, .preview, .dash, .live, .notes,
+    .taskboard, .drafts, .sx, .sched, .settings, .empty),
+.side-cards > *, .os-icon, .os-badge, .os-pr, .live-count, .ch-scope,
+.app:not([data-layout="activity"]) .conv-seg .icon-btn.on
 ) {
     outline: var(--bw) solid var(--outline-soft);
     outline-offset: calc(-1 * var(--bw));

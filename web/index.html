@@ -541,6 +541,12 @@
   </nav>
 
   <main class="main">
+    <!-- The card layout's Overview collapsed: a 56px strip beside the
+         conversation when the row has no room for the orchestrator's page
+         (web/cards.js decides; web/orchestrator-page.js draws it). A click opens
+         the page. #orch-page itself is moved to just after it in that layout. -->
+    <div id="over-strip" class="over-strip" hidden role="button" tabindex="0"
+         aria-expanded="false" aria-controls="orch-page"></div>
     <div id="conv" class="conv" hidden>
       <div class="conv-head">
         <button id="btn-back" class="crumb" type="button" hidden>

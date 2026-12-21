@@ -58,6 +58,30 @@ export function openSideCards() {
 let overWant = () => 'none';
 export function setOverviewWant(fn) { overWant = fn; layoutCards(); }
 
+// The strip clicked: the page opens even where the row has no room for it, and
+// stays open until the row changes — another card opened or closed, the board,
+// another session. Kept as the row it was asked for in, so nothing has to
+// remember to reset it.
+let insisted = '';
+const rowKey = (open, live) => `${state.current ? state.current.sessionId : ''}|${open.map(n => n.id).join(',')}|${live ? 1 : 0}`;
+const liveDocked = () => !dom.live.hidden && dom.live.dataset.mode === 'dock';
+
+/** Open the Overview from its strip, and take focus to it if the strip had it. */
+export function expandOverview() {
+    const had = document.activeElement === dom.overStrip;
+    insisted = rowKey(openSideCards(), liveDocked());
+    layoutCards();
+    if (had) {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            if (dom.orchPage.hidden) return;
+            dom.orchPage.tabIndex = -1;
+            dom.orchPage.focus({ preventScroll: true });
+        }));
+    }
+}
+
+const convHead = dom.conv ? dom.conv.querySelector('.conv-head') : null;
+
 let frame = 0;
 /** Repaint the row on the next frame; any number of calls in one frame are one. */
 export function layoutCards() {
@@ -82,12 +106,17 @@ function paintRow() {
     }
     const open = openSideCards();
     const conv = !dom.conv.hidden;
-    const live = !dom.live.hidden && dom.live.dataset.mode === 'dock';
+    const live = liveDocked();
     dom.sideCards.hidden = !open.length;
+    // How tall the conversation's header is, for a narrow window, where the
+    // side cards lie over the conversation below it (cards.css).
+    if (conv && convHead) main.style.setProperty('--conv-head-h', `${convHead.offsetHeight}px`);
 
     let plan;
     if (conv) {
-        plan = planRow({ width: main.clientWidth, sides: open.length, live, over: conv ? overWant() : 'none' });
+        let over = overWant();
+        if (over === 'auto' && insisted && insisted === rowKey(open, live)) over = 'open';
+        plan = planRow({ width: main.clientWidth, sides: open.length, live, over });
     } else {
         // No conversation on screen — a preview opened with no session, or
         // made the whole window. What is open takes the row.
@@ -100,11 +129,6 @@ function paintRow() {
     main.dataset.conv = plan.conv;
     main.dataset.over = plan.over;
     main.style.setProperty('--side-n', String(open.length));
-}
-
-/** The arrangement the row was last painted in, for the Overview strip. */
-export function rowOver() {
-    return dom.main ? dom.main.dataset.over || 'none' : 'none';
 }
 
 // ── the header's toggles ─────────────────────────────────────────────────
@@ -149,7 +173,11 @@ export function wireCards() {
     for (const k of SIDE_ORDER) if (dom[k]) watch.observe(dom[k], attrs);
     watch.observe(dom.conv, { attributes: true, attributeFilter: ['hidden'] });
     watch.observe(dom.live, { attributes: true, attributeFilter: ['hidden', 'data-mode'] });
-    if (typeof ResizeObserver === 'function') new ResizeObserver(layoutCards).observe(dom.main);
+    if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(layoutCards);
+        ro.observe(dom.main);
+        if (convHead) ro.observe(convHead);
+    }
     else window.addEventListener('resize', layoutCards);
 
     // A count changing is a label changing.

@@ -51,6 +51,7 @@ import { togglePalette } from './palette.js';
 import { showServers } from './servers-pill.js';
 import { hasPreviewPages, openPreviewPages, renderRail, showPreview } from './app.js';
 import { SIDE_ORDER, cardsOn, layoutCards, paintToggles } from './cards.js';
+import { paintOrchPage } from './orchestrator-page.js';
 
 const app = document.querySelector('.app');
 
@@ -80,6 +81,10 @@ export function applyLayout() {
     place(dom.searchWrap, b ? { parent: dom.railSearchSlot, before: null } : null);
     place(dom.convSeg, b ? { parent: dom.sideHead, before: null } : null);
     place(dom.convActions, b ? { parent: dom.convSubRow, before: null } : null);
+    // An orchestrator's Overview is a card of its own before the conversation,
+    // and its switch is the first of the header's toggles.
+    place(dom.orchPage, b ? null : { parent: dom.main, before: dom.conv });
+    place(dom.orchSeg, b ? null : { parent: dom.convSeg, before: dom.btnChanges });
     if (b) {
         for (const k of SIDE_ORDER) place(dom[k], null);
         place(dom.changes, { parent: dom.sideBody, before: dom.sideEmpty });
@@ -98,6 +103,9 @@ export function applyLayout() {
     }
     paintCrumbKey();
     paintToggles();
+    // The Overview's switch is a segmented control in one layout and a toggle
+    // in the other, and only this one has a strip.
+    if (want !== was) paintOrchPage();
     layoutCards();
     if (want !== was) renderRail();
 }
