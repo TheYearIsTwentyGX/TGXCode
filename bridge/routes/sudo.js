@@ -25,6 +25,11 @@
 //                                   in the header, a one-time code back. This
 //                                   machine only, `allowRemote` on.
 //   POST /api/sudo/devices/claim    {code, label} — the phone redeeming that code.
+//                                   Refused to a remote caller over plain HTTP:
+//                                   its response carries the key.
+//   POST /api/sudo/devices/:id/check  does the key in the header open this
+//                                   device? Opens nothing for anyone, and counts
+//                                   a wrong key exactly as approve does.
 //   DELETE /api/sudo/devices[/:id]  forget one device, or all. From anywhere.
 //
 // A password is read from a request body only on this machine, and handed to the
@@ -84,7 +89,7 @@ function devices() {
 
 /** What `GET /api/sudo` and the `sudo-devices` event carry about the vault. */
 function vaultState() {
-    return { saved: !!(vault && vault.saved), devices: devices(),
+    return { version: vault ? vault.version : 0, saved: !!(vault && vault.saved), devices: devices(),
         linkPending: vault ? vault.linkPending() : null };
 }
 
@@ -172,7 +177,7 @@ function keyRefused(id) {
     const n = wrongKeys.fail(id);
     console.log(`[tgxcode] sudo: refused a device key for ${id} (${n} in ten minutes)`);
     if (n === 5) console.log(`[tgxcode] sudo: device ${id} locked for ten minutes`);
-    if (vault) vault.emit('changed');
+    if (vault) vault.notify();
     return [401, { error: 'this device\'s key does not open a saved password — forget it here, and '
         + 'save or link again', device: 'unknown' }];
 }
@@ -218,13 +223,48 @@ async function handleDevices(req, res, seg, who) {
             return send(res, err.status || 500, { error: err.message });
         } finally { device.key.fill(0); }
         if (!link) return send(res, ...keyRefused(device.id));
-        vault.emit('changed');
+        vault.notify();
         return send(res, 200, link);
+    }
+
+    if (sub && seg[4] === 'check' && seg.length === 5) {
+        // A phone that has just linked asking whether the key it stored works,
+        // rather than finding out at the first real ask. The gate is approve's,
+        // so it tells a remote caller nothing approve would not; and a wrong key
+        // is counted against the same five-in-ten-minutes lock, so this is no
+        // cheaper a place to guess than approve is.
+        if (who.remote && !settings().allowRemote) {
+            return send(res, 403, { error: 'phone approval is off — Settings › Sudo › Let a linked phone '
+                + 'approve, on the computer', remote: true });
+        }
+        const { device, refusal } = deviceFrom(req);
+        if (refusal) return send(res, ...refusal);
+        if (device.id !== sub) {
+            device.key.fill(0);
+            return send(res, 400, { error: 'the key in the header is for another device', device: 'mismatch' });
+        }
+        const good = vault.check(device.id, device.key);
+        device.key.fill(0);
+        if (!good) return send(res, ...keyRefused(device.id));
+        return send(res, 200, { ok: true });
     }
 
     if (sub === 'claim' && seg.length === 4) {
         if (!settings().allowRemote) {
             return send(res, 403, { error: 'phone approval is off in Settings › Sudo on the computer' });
+        }
+        // The response carries the phone's key, so it does not go back over a
+        // connection that arrived unencrypted. The rule /api/secrets applies to a
+        // remote answer, and an accident guard like that one: `secure` is
+        // X-Forwarded-Proto or a *.ts.net host, which a client could fake to
+        // itself, not a handshake the bridge saw. Checked before the code is
+        // read, so a refused claim neither spends the code nor counts as wrong.
+        if (who.remote && !who.secure) {
+            return send(res, 403, {
+                error: 'this connection is not encrypted, so a device key cannot be sent over it — '
+                    + 'connect over HTTPS and claim the code again',
+                remote: true, secure: false,
+            });
         }
         let body;
         try { body = await readJson(req); } catch (err) { return send(res, 400, { error: err.message }); }
@@ -234,7 +274,7 @@ async function handleDevices(req, res, seg, who) {
             return send(res, 201, made);
         } catch (err) {
             console.log(`[tgxcode] sudo: a phone link code was refused${err.locked ? '; pending links voided' : ''}`);
-            if (err.locked) vault.emit('changed');
+            if (err.locked) vault.notify();
             return send(res, err.status || 403, { error: err.message, ...(err.locked ? { locked: true } : {}) });
         }
     }

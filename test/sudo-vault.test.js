@@ -165,6 +165,32 @@ const now = () => clock;
     ok('the vault: keys open only their own entry, nothing on disk opens it, linking is one-time');
 }
 
+// ── checking a key, and the version, on the store ─────────────────────────
+
+{
+    const file = path.join(TMP, 'unit-check', 'sudo', 'devices-1.json');
+    const v = new SudoVault({ file, now });
+    const v0 = v.version;
+    assert.strictEqual(typeof v0, 'number');
+    const a = v.addWindow(PASSWORD, 'Desk');
+    assert.ok(v.version > v0, 'a save raises it');
+    const v1 = v.version;
+    let heard = 0;
+    v.on('changed', () => { heard++; });
+    assert.strictEqual(v.check(a.device.id, keyBuf(a.key)), true);
+    assert.strictEqual(v.check(a.device.id, crypto.randomBytes(32)), false);
+    assert.strictEqual(v.check('nope', keyBuf(a.key)), false);
+    assert.strictEqual(v.get(a.device.id).lastUsedAt, null, 'checking is not using');
+    assert.deepStrictEqual([v.version, heard], [v1, 0], 'and is no change');
+    v.notify();
+    v.notify();
+    assert.ok(v.version > v1 + 1, 'every notify raises it, within one millisecond too');
+    // A restart: the next bridge's vault starts above the last one's.
+    clock += 1000;
+    assert.ok(new SudoVault({ file, now }).version > v.version, 'and it keeps rising across a restart');
+    ok('check opens nothing and changes nothing; the version rises on every change and across restarts');
+}
+
 // ── a fake /proc, as in test/sudo.test.js ─────────────────────────────────
 
 const UID = process.getuid();
@@ -209,7 +235,8 @@ function sudoTree(helperPid, sudoPid, key) {
 
     const server = http.createServer(async (req, res) => {
         const url = new URL(req.url, 'http://x');
-        const who = { remote: req.headers['x-test-remote'] === '1', ok: true };
+        const who = { remote: req.headers['x-test-remote'] === '1', secure: req.headers['x-test-secure'] === '1',
+            ok: true };
         if (url.pathname === '/api/sudo/ask') return routes.helperAsk(req, res, who);
         const seg = url.pathname.split('/').filter(Boolean);
         const out = await routes.handle(req, res, url, url.pathname, seg, who);
@@ -239,7 +266,9 @@ function sudoTree(helperPid, sudoPid, key) {
         req.on('error', reject);
         req.end(data);
     });
-    const remote = { 'X-Test-Remote': '1' };
+    // A phone through the tunnel, which arrives `secure`; and one on plain http://.
+    const remote = { 'X-Test-Remote': '1', 'X-Test-Secure': '1' };
+    const plain = { 'X-Test-Remote': '1' };
     const dev = (d, key) => ({ 'X-TGXCode-Sudo-Device': `${d.id}.${key}` });
 
     const sessionKey = sudo.sessionKey(auth.current(), 'sess-vault');
@@ -425,6 +454,87 @@ function sudoTree(helperPid, sudoPid, key) {
         ok('a phone approves only once linked from the computer, only while allowed, and never sends a password');
     }
 
+    // ── claiming over plain HTTP, the version, and checking a key ─────────
+    {
+        prefs.save({ scope: 'user', patch: { sudo: { allowRemote: true } } });
+        const start = (await call('GET', '/api/sudo')).body.version;
+        const link = await call('POST', '/api/sudo/devices/link', {}, dev(desk.device, desk.key));
+        assert.strictEqual(link.status, 200);
+        const count = vault.list().length;
+        const bare = await call('POST', '/api/sudo/devices/claim', { code: link.body.code, label: 'Plain' }, plain);
+        assert.deepStrictEqual([bare.status, bare.body.remote, bare.body.secure], [403, true, false]);
+        assert.ok(!bare.body.key, 'no key');
+        assert.strictEqual(vault.list().length, count, 'nothing was linked');
+        assert.ok((await call('GET', '/api/sudo')).body.linkPending, 'and the code was not spent');
+        const phone = await call('POST', '/api/sudo/devices/claim', { code: link.body.code, label: 'Tunnel' },
+            remote, { mints: true });
+        assert.strictEqual(phone.status, 201, 'the same code, over HTTPS');
+        // Loopback is not remote, so it is not asked whether it is encrypted.
+        const link2 = await call('POST', '/api/sudo/devices/link', {}, dev(desk.device, desk.key));
+        const local = await call('POST', '/api/sudo/devices/claim', { code: link2.body.code, label: 'Here' },
+            {}, { mints: true });
+        assert.strictEqual(local.status, 201, 'loopback over http is allowed');
+        ok('a remote claim over plain HTTP is refused before the code is spent; HTTPS and loopback are not');
+
+        // Every snapshot carries a version, and each change raises it.
+        const g = (await call('GET', '/api/sudo')).body;
+        assert.ok(g.version > start, 'the links and claims raised it');
+        const events = broadcasts.filter(([e]) => e === 'sudo-devices').map(([, p]) => p);
+        assert.ok(events.every(p => typeof p.version === 'number'));
+        for (let i = 1; i < events.length; i++) {
+            assert.ok(events[i].version > events[i - 1].version, 'strictly rising, event by event');
+        }
+        assert.strictEqual(events[events.length - 1].version, g.version, 'a GET after the last event has its version');
+        ok('GET /api/sudo and sudo-devices carry a version that rises with every change');
+
+        // Check: the key opens its device, and nothing happens.
+        const pd = phone.body.device;
+        const pkey = phone.body.key;
+        const quiet = broadcasts.length;
+        const good = await call('POST', `/api/sudo/devices/${pd.id}/check`, undefined, { ...dev(pd, pkey), ...remote });
+        assert.deepStrictEqual([good.status, good.body], [200, { ok: true }]);
+        assert.strictEqual(broadcasts.length, quiet, 'no event');
+        assert.strictEqual(vault.get(pd.id).lastUsedAt, null, 'not recorded as a use');
+        assert.strictEqual((await call('GET', '/api/sudo')).body.version, g.version, 'no change');
+        assert.strictEqual((await call('POST', `/api/sudo/devices/${pd.id}/check`, undefined, remote)).body.device,
+            'missing');
+        const mismatch = await call('POST', `/api/sudo/devices/${desk.device.id}/check`, undefined, dev(pd, pkey));
+        assert.deepStrictEqual([mismatch.status, mismatch.body.device], [400, 'mismatch']);
+
+        // A wrong key is counted on the lock approve counts on: three checks and
+        // two approves are five, and the right key is then refused by both.
+        clock += 10 * 60_000 + 1;
+        const wrong = () => ({ ...dev(pd, crypto.randomBytes(32).toString('base64url')), ...remote });
+        for (let i = 0; i < 3; i++) {
+            const r = await call('POST', `/api/sudo/devices/${pd.id}/check`, undefined, wrong());
+            assert.deepStrictEqual([r.status, r.body.device], [401, 'unknown']);
+        }
+        const { h, ask } = await raise();
+        for (let i = 0; i < 2; i++) {
+            assert.strictEqual((await call('POST', `/api/sudo/${ask.id}/approve`, {}, wrong())).status, 401);
+        }
+        const lockedCheck = await call('POST', `/api/sudo/devices/${pd.id}/check`, undefined, { ...dev(pd, pkey), ...remote });
+        assert.deepStrictEqual([lockedCheck.status, lockedCheck.body.device], [429, 'locked']);
+        assert.strictEqual((await call('POST', `/api/sudo/${ask.id}/approve`, {}, { ...dev(pd, pkey), ...remote })).status,
+            429, 'approve is locked by the checks too');
+        assert.strictEqual(routes.vaultState().devices.find(d => d.id === pd.id).refusedKeys, 5);
+        assert.strictEqual(h.stdout, '', 'nothing was released');
+        clock += 10 * 60_000 + 1;
+        assert.strictEqual((await call('POST', `/api/sudo/devices/${pd.id}/check`, undefined,
+            { ...dev(pd, pkey), ...remote })).status, 200, 'and the window passes');
+        assert.strictEqual(h.stdout, '', 'a good check releases nothing to a waiting ask either');
+
+        // The gate is approve's: off, a phone may not check; the desk still may.
+        prefs.save({ scope: 'user', patch: { sudo: { allowRemote: null } } });
+        const off = await call('POST', `/api/sudo/devices/${pd.id}/check`, undefined, { ...dev(pd, pkey), ...remote });
+        assert.deepStrictEqual([off.status, off.body.remote], [403, true]);
+        assert.strictEqual((await call('POST', `/api/sudo/devices/${desk.device.id}/check`, undefined,
+            dev(desk.device, desk.key))).status, 200);
+        assert.strictEqual((await call('POST', `/api/sudo/${ask.id}/deny`, {})).status, 200);
+        assert.strictEqual(await h.done, 1);
+        ok('check: 200 for the right key and no side effect; wrong keys share approve\'s lock; approve\'s gate');
+    }
+
     // ── forgetting ────────────────────────────────────────────────────────
     {
         const g = (await call('GET', '/api/sudo')).body;
@@ -432,8 +542,9 @@ function sudoTree(helperPid, sudoPid, key) {
         assert.strictEqual((await call('DELETE', `/api/sudo/devices/${phone.id}`, undefined, remote)).status, 200,
             'forgetting grants nothing, so a phone may forget itself');
         assert.strictEqual((await call('DELETE', '/api/sudo/devices/nope')).status, 404);
+        const left = vault.list().length;
         const all = await call('DELETE', '/api/sudo/devices');
-        assert.deepStrictEqual([all.status, all.body.dropped], [200, 1]);
+        assert.deepStrictEqual([all.status, all.body.dropped], [200, left]);
         assert.strictEqual((await call('GET', '/api/sudo')).body.saved, false);
         ok('one device or all can be forgotten');
     }
