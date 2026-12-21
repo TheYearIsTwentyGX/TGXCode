@@ -262,6 +262,11 @@ async function main() {
         // `claude`, as a script that runs the stub with the node that is running us.
         const bin = path.join(root, 'bin', 'claude');
         fs.writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${path.join(__dirname, 'stub-claude.js')}" "$@"\n`, { mode: 0o755 });
+        // `sudo`, for Settings › Sudo's check of a saved password: it reads the
+        // line it is given and says yes. No real sudo is ever run, and no real
+        // password typed — the shots type a made-up one.
+        const sudoBin = path.join(root, 'bin', 'sudo');
+        fs.writeFileSync(sudoBin, '#!/bin/sh\ncat >/dev/null\nexit 0\n', { mode: 0o755 });
 
         // -- the bridge ----------------------------------------------------
         // Settings for the demo user. DevBrowser is a second app this machine may
@@ -271,6 +276,8 @@ async function main() {
         fs.writeFileSync(path.join(root, 'prefs', 'settings.json'), JSON.stringify({
             devbrowser: { show: false },
             standing: { mode: 'extract' },
+            // For the sudo pictures: the card, and Settings › Sudo with a phone.
+            sudo: { enabled: true, allowRemote: true },
         }, null, 2));
         const port = await freePort();
         const env = {
@@ -281,6 +288,7 @@ async function main() {
             TGXCODE_ROOTS: home,
             TGXCODE_PREFS_DIR: path.join(root, 'prefs'),
             TGXCODE_CLAUDE_BIN: bin,
+            TGXCODE_SUDO_BIN: sudoBin,
             TGXCODE_STUB_SCRIPT: path.join(root, 'stub.json'),
             TGXCODE_NO_HOST: '1',
             TGXCODE_HOST_KIND: 'linux',

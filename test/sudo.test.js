@@ -314,18 +314,23 @@ function sudoTree(helperPid, sudoPid, key, { argv = ['sudo', '-A', 'apt', 'updat
         ok('a phone cannot send the password while allowRemote is off; the desk can, once');
     }
 
-    // With allowRemote on, the phone can.
+    // Even with allowRemote on, a password is never taken from off this machine:
+    // a phone approves with a linked key of its own (test/sudo-vault.test.js).
     {
         prefs.save({ scope: 'user', patch: { sudo: { allowRemote: true } } });
         const shown = nextAsk();
         const h = helper();
         const ask = await shown;
-        assert.strictEqual(ask.remoteAnswer, true);
+        assert.strictEqual(ask.remoteAnswer, false);
+        assert.strictEqual(ask.remoteApprove, true);
         const phone = await call('POST', `/api/sudo/${ask.id}/answer`, { password: PASSWORD }, { 'X-Test-Remote': '1' });
-        assert.strictEqual(phone.status, 200);
+        assert.strictEqual(phone.status, 403);
+        assert.strictEqual(phone.body.remote, true);
+        assert.ok(asks.get(ask.id), 'still waiting');
+        assert.strictEqual((await call('POST', `/api/sudo/${ask.id}/answer`, { password: PASSWORD })).status, 200);
         assert.strictEqual(await h.done, 0);
         prefs.save({ scope: 'user', patch: { sudo: { allowRemote: null } } });
-        ok('with allowRemote on, the phone may answer');
+        ok('with allowRemote on, the phone still cannot send a password');
     }
 
     // Deny, from the phone — refusing grants nothing, so it is allowed.
