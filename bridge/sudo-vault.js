@@ -145,6 +145,13 @@ class SudoVault extends EventEmitter {
         /** @type {Map<string, {entry: object, key: Buffer, expiresAt: number}>} */
         this.links = new Map();
         this.linkWrong = 0;
+        // What `GET /api/sudo` and `sudo-devices` carry as `version`, so a client
+        // holding two snapshots can tell which is newer. Raised by every notify():
+        // to now, or one past itself when now has not moved on. Starting it at
+        // the clock rather than 0 is what keeps it rising across a restart — a
+        // phone that held the last bridge's version must not drop the new one's
+        // first snapshot as older. It is an ordering, not a count.
+        this.version = this.now();
     }
 
     _load() {
@@ -191,6 +198,16 @@ class SudoVault extends EventEmitter {
 
     _changed() {
         this._save();
+        this.notify();
+    }
+
+    /**
+     * Announce a change to what `vaultState()` reports: the entries, a lock, a
+     * pending link. Every `changed` goes through here, so no snapshot is sent
+     * under a version an earlier, different one already had.
+     */
+    notify() {
+        this.version = Math.max(this.version + 1, this.now());
         this.emit('changed');
     }
 
@@ -259,6 +276,19 @@ class SudoVault extends EventEmitter {
         const password = unseal(entry, key);
         if (!password) return null;
         return { password, gen: entry.gen, kind: entry.kind };
+    }
+
+    /**
+     * Whether this key opens this entry, and nothing else: the plaintext GCM
+     * produces to check its tag is zeroed before this returns, and is never
+     * returned, logged or kept. No entry and a wrong key are not told apart,
+     * as in open(). `lastUsedAt` is not touched — checking is not using.
+     */
+    check(id, key) {
+        const opened = this.open(id, key);
+        if (!opened) return false;
+        opened.password.fill(0);
+        return true;
     }
 
     /** Note that an entry approved something. */
