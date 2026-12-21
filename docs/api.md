@@ -269,7 +269,8 @@ crosses the network); `POST /api/sudo/:id/approve` **unless `sudo.allowRemote` i
 (`POST /api/sudo/:id/deny`, `GET /api/sudo`, `DELETE /api/sudo/devices[/:id]` and, while
 `sudo.allowRemote` is on, `POST /api/sudo/devices/claim` stay open — §*Approving sudo*);
 everything under `/api/secrets` except `GET /api/secrets`, `POST /api/secrets/asks/:id/deny`, and `POST /api/secrets/asks/:id/answer` **while `secrets.allowRemote` is on** (§*Secrets*);
-`permissionMode` of `bypassPermissions` or `dontAsk` on create, on send, on
+`permissionMode` of `bypassPermissions` or `dontAsk` on create, on send (named, or
+resolved from `"keep"`), on
 **saving or starting a draft**, and on **saving a snippet**; all
 of `/api/terminals/*`; all of `/api/runs/*`; `POST /api/commands/run`; all of
 `/api/commands-config*`;
@@ -430,6 +431,7 @@ The only unauthenticated route. Counts, a pid, and:
 { "ok": true, "app": "tgxcode", "version": "1.0.0", "port": 45888, "dev": false,
   "remote": false, "authRequired": true,
   "permissionModes": ["auto","acceptEdits","plan","manual","dontAsk","bypassPermissions"],
+  "permissionModeKeep": true,
   "sessions": 120, "clients": 1, "pollingViewers": 0, "live": 4, "busy": 3, "atRisk": 0,
   "sessionHost": { "pid": 5031, "protocol": 1, "startedAt": 1790098455020, "attached": 3 },
   "keepAwake": { "enabled": true, "holding": true, "since": 1790098460000,
@@ -477,6 +479,11 @@ its own, so two bridges may both hold a lock for one terminal session; that is h
 `root` and `home` are included only for local callers. Read `permissionModes` rather
 than hardcoding the list; a remote client should drop `bypassPermissions` and
 `dontAsk` from what it offers, because the bridge will refuse them.
+
+`permissionModeKeep` is **`true`, or absent** on a bridge from before it: whether
+`POST /api/sessions/:id/send` accepts `permissionMode: "keep"` (§*`POST
+/api/sessions/:id/send`*). It is not one of `permissionModes`, and is not accepted
+anywhere that list is.
 
 `todoTools` is a boolean: whether this bridge sets `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`
 on the sessions it starts (`TGXCODE_TODO_TOOLS=0` in front of the bridge turns
@@ -5629,6 +5636,10 @@ each Claude attempt and is ignored for a Codex one. Claude Code may still refuse
 the session then runs with the ordinary tools, a `notice` of kind `code_mode` says why,
 and the session's `codeMode` goes back to `false`. Allowed from a remote caller.
 
+**`permissionMode: "keep"` means nothing here**: a new session has no mode to keep, so it
+is read like any other string that is not one of the six — the session starts in `auto`.
+`"keep"` is for `POST /api/sessions/:id/send`.
+
 With **`attempts`** the same call starts one prompt several ways and answers with a
 group instead — see *Several ways at once* below.
 
@@ -6112,23 +6123,54 @@ unknown session. **Refused remotely** (`403 {error, remote: true}`).
 `status` is a whole runner status object, not a word. With **`steer: true`** the answer
 also carries `steered`, `merged` and `held` — see §*Steer now* below.
 
-**Always send `permissionMode`; there is no way to say "keep the current one".** The
-field is not tri-state like `effort` below. `permissionMode` absent, `null`, `""`, or any
-string that is not one of the six (`auto`, `acceptEdits`, `plan`, `manual`, `dontAsk`,
-`bypassPermissions`) is **normalised to `auto`** — not refused, and not read as "as you
-were" — and the send then **sets the session to `auto`**. A client that omits it drops a
-session out of `acceptEdits`, `plan` or `bypassPermissions` on every message, and a typo
-does the same. (`POST /api/sessions` normalises the same way. `POST /api/sessions/:id/handoff` is
-different: its absent `permissionMode` means `inherit`, and only its own refusals
-apply.)
+**`permissionMode` is a string: one of the six modes (`auto`, `acceptEdits`, `plan`,
+`manual`, `dontAsk`, `bypassPermissions`), or the word `"keep"`.** It is not tri-state like
+`effort` below, and **absent does not mean keep**:
 
-A client that wants the session to stay as it is therefore **reads the current mode and
-echoes it**:
+| Sent | The send runs in | And the session |
+|---|---|---|
+| one of the six | that mode | is set to it |
+| **`"keep"`** — exactly that string, lowercase | the mode the session is in **now**, resolved by the bridge at the moment it handles the send (below) | is left as it was |
+| absent, `null`, `""`, or any other string (`"Keep"` included) | `auto` — **normalised, not refused** | is set to `auto` |
+
+The last row is the old behaviour and stays, so a client from before `"keep"` changes
+nothing: one that omits the field still drops a session out of `acceptEdits`, `plan` or
+`bypassPermissions` on every message, and a typo does the same. (`POST /api/sessions`
+normalises the same way. `POST /api/sessions/:id/handoff` is different: its absent
+`permissionMode` means `inherit`, and only its own refusals apply.)
+
+**Check `GET /api/health`'s `permissionModeKeep: true` before sending `"keep"`.** A bridge
+without that field predates it and reads `"keep"` as an unknown string — `auto`, the
+exact change you meant to avoid. Against such a bridge, read the mode and echo it (below).
+
+**What `"keep"` resolves to**, in order: the live process's mode (`runner.permissionMode`,
+which moves when a plan is approved or a mode is picked in a window); with no process, the
+mode of the last message sent, read from the transcript (`summary.permissionMode`); with
+neither, `auto`. It is read and used inside one request, so nothing can change the mode
+between the read and the send — the race the read-then-echo below cannot avoid. Every
+other field (`model`, `effort`, `fork`, `steer`, attachments) works as it does with a
+named mode; with `fork: true` the copy starts in the original's mode.
+
+**Remote callers: `"keep"` is held to the rule a named mode is.** `bypassPermissions` and
+`dontAsk` are refused to remote callers on send (`403 {error, remote: true}`, §*Local vs
+remote*), and keeping one of them is running a remote turn in it, so **a remote `"keep"`
+on a session whose resolved mode is `bypassPermissions` or `dontAsk` is the same
+`403 {error: string, remote: true}`**. A phone looking at a session the desk put in one of
+those still cannot message it without changing its mode: draw the session read-only for
+sending, or tell the person to continue at the desk; do not quietly downgrade. The order
+of checks differs, because `"keep"` needs the session:
+
+- a **named** mode is refused **before the session is looked up**, so its `403` does not
+  depend on whether the id exists;
+- **`"keep"` is resolved after the lookup**: an unknown id is `404 {error: "session not
+  found"}`, and only a real session can produce the keep `403`.
+
+**Without `"keep"` — an older bridge — a client that wants the session to stay as it is
+reads the current mode and echoes it:**
 
 1. Prefer **`runner.permissionMode`** — on `GET /api/sessions/:id`, the `runner-status`
    event (`permissionMode`), or the `status` any write returns. It is the mode the
-   process is *actually in*, and it moves when the mode is changed in place (a plan
-   approved, a mode picked in a window). A `GET /api/overview` card also carries `permissionMode`
+   process is *actually in*. A `GET /api/overview` card also carries `permissionMode`
    (the runner's, else the transcript's); `GET /api/sessions` rows carry only the
    transcript's, below.
 2. With no process (`runner` is null), fall back to **`summary.permissionMode`**, which
@@ -6141,16 +6183,8 @@ echoes it**:
    (from a desktop window, or by a plan being approved) is overwritten by the value you
    echo. Re-read from the latest `runner-status` you hold rather than a stored copy, and
    accept the narrow window.
-4. **A remote client cannot echo every mode.** `bypassPermissions` and `dontAsk` are
-   refused to remote callers on send (`403 {error, remote: true}`, §*Local vs remote*),
-   and the refusal is on the *value sent*, so a phone looking at a session the desk put in
-   `bypassPermissions` **cannot send it a message without changing its mode** — the
-   choice is `403`, or sending another mode (which does change it). Draw the session
-   read-only for sending, or tell the person to continue at the desk; do not quietly
-   downgrade. Checked before the session is looked up, so the `403` does not depend on
-   whether the id exists.
-
-`"keep"` (or an honest tri-state) would remove the read-then-send; it does not exist.
+4. **A remote client cannot echo `bypassPermissions` or `dontAsk`**: the echo is a named
+   mode, refused `403` before the lookup.
 
 A model, effort or mode change replaces the process; queued messages carry across. `queued`
 tells you whether the text is still recoverable on this side.
@@ -6518,6 +6552,12 @@ single mode that cannot work when nobody is watching and making it the silent de
 would mean a feature that fails only at night. See *`permissionMode` is the feature*
 under `GET /api/later`.
 
+**`"keep"` is refused here** (`400 {error}`, on this route and on `PATCH /api/later/:id`),
+although `/send` takes it. Keeping would put off choosing the mode until delivery, when
+there is no caller left to refuse — a phone could schedule into a session the desk later
+moved to `bypassPermissions` — and reading it as `auto`, as an unknown word is elsewhere,
+would be the silent change `"keep"` exists to prevent. Name the mode.
+
 `at` is epoch ms, must be **in the future** and **within 30 days** — the upper bound is
 what makes a typo'd year a refusal rather than a row that sits in the file forever.
 
@@ -6528,7 +6568,7 @@ is `[{path, relPath?, mediaType?}]`, at most five, naming files already uploaded
 `test` is **not** a field here: it is copied off the session.
 
 `400` for a missing or past `at`, an `at` too far out, an empty message with no
-attachment, or a missing `permissionMode`; `403` for a `permissionMode` a remote caller
+attachment, or a missing or `"keep"` `permissionMode`; `403` for a `permissionMode` a remote caller
 may not ask for — `bypassPermissions` and `dontAsk`, the same pair refused everywhere
 else, and **checked before the session is looked up**, so a refusal is a `403` whether or
 not the id is real; `404` for an unknown session; `409` past **20 pending messages for

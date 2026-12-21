@@ -100,6 +100,18 @@ function laterFields(body, who, { partial }) {
                 status: 400,
             };
         }
+        // `/send` takes `"keep"`; a scheduled message does not. Keeping would put
+        // off choosing the mode until delivery, when there is no caller left to
+        // refuse — a phone could schedule into a session the desk later moved to
+        // bypassPermissions. And normalising it to `auto` would be the silent
+        // mode change `"keep"` exists to prevent, so it is refused by name.
+        if (body.permissionMode === 'keep') {
+            return {
+                error: 'permissionMode "keep" is for sending now; a message sent later needs the '
+                    + 'mode it will run in, chosen when it is scheduled',
+                status: 400,
+            };
+        }
         const mode = normalizeMode(body.permissionMode);
         const refusal = modeRefusal(mode, who);
         if (refusal) return { error: refusal, status: 403, remote: true };
