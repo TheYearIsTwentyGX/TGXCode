@@ -90,10 +90,20 @@
     .settings-toc-link { flex: none; background: var(--s2); }
     .settings-toc-link.on { background: var(--blue-cont); }
     .settings-toc-link::before { display: none; }
-    /* The strip is one row of chips; a category label in it would be a chip
-       that goes nowhere useful. The headings are still in the body. */
-    .settings-toc-cat { display: none; }
-    .settings-toc-cat + .settings-toc-link, .settings-toc-link + .settings-toc-link { padding-left: 11px; }
+    /* The strip is one row of chips, and the categories are what it is for:
+       they are how a category is chosen, and the body draws only that one. The
+       chosen category's groups are a scroll away in the body, so they are left
+       out of the strip rather than crowding the choice. */
+    .settings-toc-cat {
+        flex: none;
+        margin: 0;
+        padding: var(--sp-4) 11px;
+        font: 400 var(--fs-md) var(--sans);
+        color: var(--text-3);
+        background: var(--s2);
+    }
+    .settings-toc-cat.on { color: var(--text); background: var(--blue-cont); }
+    .settings-toc-link { display: none; }
     .settings-key-row { flex-wrap: wrap; }
     .settings-key-label { flex-basis: 100%; }
     .settings-key-combo, .settings-key-recording { width: auto; min-width: 110px; }
