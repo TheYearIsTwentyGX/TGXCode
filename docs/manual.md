@@ -644,6 +644,12 @@ rule and ↯, and the line above the chips says *Interrupting Claude to send thi
 next…* until it goes. When it is idle there is nothing to interrupt, and Steer now
 is Send.
 
+**Steer now stops running subagents.** Claude Code's interrupt ends every subagent the
+session has running, background ones included; each reports back as *killed*. When one
+is doing work you want, send instead of steering: the message reaches the agent at its
+next step, and in Code Mode a subagent the script waits on is moved to the background for
+it (§*Code Mode*).
+
 The cases that are not just "interrupt and send":
 
 - **A card waiting on you.** Claude is blocked on the answer, so the message *is*
@@ -1072,6 +1078,17 @@ script has no call of its own in flight, and the call's name while one is. Claud
 stream never mentions the script itself, so TGXCode reads it from the transcript, and
 the label can trail it by a second. The Live board's tool count, and the tally an
 orchestrator reads about a worker, count the calls a script made, not the script.
+
+**A subagent the script waits on holds the whole turn.** Outside Code Mode, Claude Code
+moves a subagent to the background when you write to it; inside a script it does not, so
+TGXCode does. Send a message while one runs and the subagent is moved to the background
+(the CLI's Ctrl+B): the script gets a launch receipt instead of the report, the agent
+reads your message at once, and the report arrives later on its own. A notice says so, and
+the status line keeps a note until the report is in. To get the session back without
+writing anything, use **Move subagent to background** on the status line. The agent's
+brief also asks it to start subagents in the background, so this is needed less often.
+**Steer now still stops them**: its interrupt ends every running subagent of the
+session, moved or not, so to keep one running, send instead of steering.
 
 **Secrets in Code Mode.** The secrets hook wraps each Bash command that names a secret,
 and in the ask modes that works inside a script as it does anywhere. In auto mode Claude

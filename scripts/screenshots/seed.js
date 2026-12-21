@@ -715,6 +715,18 @@ The hourly chart will add \`GET /forecast/hourly\`, at about 0.4s, so a cold pag
             input: { command: 'git push --force-with-lease origin worktree-keyboard-shortcuts-9d20c4', description: 'Push the rebased branch' } },
     };
 
+    // A Code Mode script waiting on two subagents, which hold the turn: the
+    // status line offers to move them to the background. The background shot
+    // sends it a message.
+    stubPlan[id.audit] = { kind: 'working', tool: 'REPL', toolUseId: 'toolu_demo_audit_script',
+        text: 'Two subagents are reading the providers\' rate-limit docs; I will compare them when both are back.',
+        input: { description: 'Read both providers\' rate-limit docs',
+            code: 'const [a, b] = await Promise.all([tools.Agent({ description: \'Primary provider limits\', prompt: \'…\', run_in_background: false }), tools.Agent({ description: \'Fallback provider limits\', prompt: \'…\', run_in_background: false })]);' },
+        tasks: [
+            { task_id: 'demo-agent-a', task_type: 'local_agent', tool_use_id: 'toolu_cc_demo_agent_a', is_backgrounded: false },
+            { task_id: 'demo-agent-b', task_type: 'local_agent', tool_use_id: 'toolu_cc_demo_agent_b', is_backgrounded: false },
+        ] };
+
     // An MCP server asking for input in the conversation the README leads with —
     // the elicitation shot sends it a message, and the stub asks.
     stubPlan[id.dueDates] = { kind: 'elicitation', request: {

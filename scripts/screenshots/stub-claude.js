@@ -8,7 +8,9 @@
 // variable points at for the run. It speaks only as much of the stream-json
 // protocol as it takes to put a session into a state the UI can draw:
 //
-//   working     a turn that has started a tool call and not finished it
+//   working     a turn that has started a tool call and not finished it; with
+//               `tasks`, the `task_started` events that call reports (a Code
+//               Mode script's foreground subagents)
 //   permission  a turn blocked on a `can_use_tool` request (the approval card)
 //   plan        the same, for ExitPlanMode (a plan waiting for approval)
 //   question    the same, for AskUserQuestion
@@ -72,8 +74,10 @@ function turn() {
     }
     if (mine.kind === 'working') {
         if (mine.text) assistant([{ type: 'text', text: mine.text }]);
-        return assistant([{ type: 'tool_use', id: mine.toolUseId || 'toolu_demo_work',
+        assistant([{ type: 'tool_use', id: mine.toolUseId || 'toolu_demo_work',
             name: mine.tool || 'Bash', input: mine.input || {} }]);
+        for (const t of mine.tasks || []) out({ type: 'system', subtype: 'task_started', session_id: sessionId, ...t });
+        return;
     }
     if (mine.kind === 'permission') return ask(mine.tool, mine.input, mine.toolUseId);
     if (mine.kind === 'plan') return ask('ExitPlanMode', { plan: mine.plan }, mine.toolUseId);

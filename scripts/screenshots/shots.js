@@ -358,6 +358,25 @@ const shots = [
         },
     },
 
+    // A Code Mode script waiting on its subagents: the status line's button
+    // that moves them to the background. Not in the README; made for review.
+    {
+        name: 'code-mode-background',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openSession(page, 'Audit the forecast API calls', { after: 1500 });
+            const r = await ctx.api(`/api/sessions/${ctx.world.id.audit}/send`, { method: 'POST', body: {
+                text: 'Now check both providers\' rate limits.' } });
+            if (r.status !== 200) throw new Error(`could not start the audit session: ${r.status} ${r.raw}`);
+            await page.getByRole('button', { name: /Move 2 subagents to background/ }).waitFor({ timeout: 10_000 });
+            await settle(page, 600);
+            const png = await page.screenshot();
+            // Idle again, so the shots after this one show the project as before.
+            await ctx.api(`/api/sessions/${ctx.world.id.audit}/stop`, { method: 'POST', body: { hard: true } });
+            return png;
+        },
+    },
+
     // Ctrl+K.
     {
         name: 'palette',
