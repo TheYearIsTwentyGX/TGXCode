@@ -29,6 +29,25 @@
 // was built for it; a runtime that lacks one says false, and the UI never offers
 // it. docs/api.md §*`runtime` and `capabilities`* is the contract for clients.
 //
+// **Everything else the bridge used to decide by `runtime === 'codex'`** is a
+// field here too (docs/plans/27-gemini.md, D1), so that a third runtime is one
+// more entry rather than forty more branches, and a runtime that leaves a field
+// out gets "not offered", never the Claude or the Codex answer:
+//
+//   budgetUnit    what a budget on this runtime counts: `usd` (API-equivalent
+//                 dollars, which only Claude's pricing gives) or `tokens`.
+//                 Absent: the runtime takes no budget.
+//   modes         the permission modes its chip offers, when not all six.
+//   models        `async (opts) => body` for `GET /api/models?runtime=`.
+//   palette       `(cwd, ctx) => rows` for `GET /api/slash-commands`.
+//   ownsFile      `(file) => bool`, whether a transcript file is this runtime's,
+//                 for the indexes that only have a file. The default runtime
+//                 owns every file no other runtime claims (`runtimeOfFile`).
+//
+// The live instances a runtime has on this bridge — a version check, a quota
+// meter — are built in server.js, which has their dependencies, and handed to
+// routes keyed by runtime name.
+//
 // `adapter` and `reader` are getters so that requiring this registry stays cheap
 // and acyclic: bridge/changes.js wants the tool tables, and the process adapter
 // pulls in bridge/attachments.js, which pulls in bridge/transcript.js, which is
@@ -147,6 +166,11 @@ const RUNTIMES = {
         name: 'claude',
         agent: CLAUDE_AGENT,
         capabilities: CLAUDE_CAPABILITIES,
+        budgetUnit: 'usd',
+        // The bridge's own list (bridge/models.js), not asked of the CLI.
+        models: async () => require('../models').payload(),
+        // What the running processes reported, per directory (bridge/slash-commands.js).
+        palette: (cwd, ctx) => ctx.slashCommands.for(cwd),
         tools: {
             asks: claudeTools.ASKS,
             edits: claudeTools.EDITS,
@@ -164,6 +188,13 @@ const RUNTIMES = {
         // with is a placeholder until its `init` says `minted`. The create route
         // waits for that rather than answering with the placeholder.
         mintsId: true,
+        budgetUnit: 'tokens',
+        // Asked of Codex itself (`model/list`, cached): its models depend on the
+        // account and move between versions (bridge/codex/models.js).
+        models: async (opts) => ({ runtime: 'codex', ...(await require('../codex/models').list(opts)) }),
+        // Its skills (`skills/list`); Codex has no other slash commands.
+        palette: (cwd) => require('../codex/skills').list(cwd),
+        ownsFile: (file) => require('./codex/transcript').isRollout(file),
         tools: {
             asks: codexTools.ASKS,
             edits: codexTools.EDITS,
@@ -234,7 +265,63 @@ function mintsId(name) {
     return !!get(name).mintsId;
 }
 
+/** Every runtime this bridge can read, run ones first, the default first of all. */
+function names() {
+    return [...Object.keys(RUNTIMES), ...Object.keys(READ_ONLY)];
+}
+
+/** `usd`, `tokens`, or null for a runtime that takes no budget or is not known. */
+function budgetUnitOf(name) {
+    const r = lookup(name);
+    return (r && r.budgetUnit) || null;
+}
+
+/**
+ * The permission modes a runtime's sessions can be put in, or null when it
+ * offers all of them (`PERMISSION_MODES` in bridge/runner.js). Clients get it as
+ * `modes` beside `capabilities`, and only when it is not null.
+ */
+function modesOf(name) {
+    const r = lookup(name);
+    return (r && Array.isArray(r.modes)) ? r.modes : null;
+}
+
+/**
+ * Which runtime wrote a transcript file, by its path alone: the first runtime
+ * whose `ownsFile` claims it, else the default, whose files are every other
+ * `.jsonl` the indexes are handed.
+ */
+function runtimeOfFile(file) {
+    for (const n of names()) {
+        const r = lookup(n);
+        if (n !== DEFAULT && typeof r.ownsFile === 'function' && r.ownsFile(file)) return n;
+    }
+    return DEFAULT;
+}
+
+/**
+ * `a`, `a or b`, `a, b or c`: names in a sentence, for the refusals and tool
+ * descriptions that list the runtimes rather than naming two.
+ */
+function orList(items) {
+    return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
+/** What `GET /api/runtimes` says of one runtime, less what only server.js knows. */
+function summaryOf(name) {
+    const modes = modesOf(name);
+    return {
+        runtime: name,
+        agent: agentOf(name),
+        capabilities: capabilitiesOf(name),
+        ...(modes && { modes }),
+        budgetUnit: budgetUnitOf(name),
+        readOnly: !known(name),
+    };
+}
+
 module.exports = {
     DEFAULT, RUNTIMES, READ_ONLY, get, known, readable, describe, capabilitiesOf, toolsOf, mintsId, agentOf,
+    lookup, names, budgetUnitOf, modesOf, runtimeOfFile, summaryOf, orList,
     CLAUDE_CAPABILITIES, CODEX_CAPABILITIES,
 };

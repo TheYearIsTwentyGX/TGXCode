@@ -391,6 +391,10 @@ const AGENT_MODES = ['plan', 'auto', 'acceptEdits', 'dontAsk'];
 // own: this process is spawned by every `claude` the bridge starts and loads
 // nothing it does not need.
 const models = require('./models');
+// The runtimes a session can run on, for the enums and the text that name them.
+// Cheap to require: tool tables and names, never a process adapter.
+const runtimes = require('./runtimes');
+const RUNNABLE = Object.keys(runtimes.RUNTIMES);
 const { EFFORTS } = models;
 // Another leaf: dependencies between tasks, and the prompt a started one gets.
 const taskDeps = require('./task-deps');
@@ -832,7 +836,7 @@ const CREATE_PROJECT = {
                 },
             },
             allowNested: { type: 'boolean', description: 'Allow a project inside another repository. Only if the user asked.' },
-            runtime: { type: 'string', enum: ['claude', 'codex'], description: 'Default claude.' },
+            runtime: { type: 'string', enum: RUNNABLE, description: `Default ${runtimes.DEFAULT}.` },
             model: { type: 'string', description: 'Model for the new session. Omit for the default.' },
             permissionMode: {
                 type: 'string',
@@ -903,22 +907,25 @@ function modelHelp(settings) {
 }
 
 function spawnWorkerTool(settings = null, runtime = null) {
-    // A Codex orchestrator's workers run on Codex unless it says otherwise, and
-    // Codex's model ids are Codex's (`model/list`), so the Claude enum would refuse
-    // every one of them before the bridge could check it. The bridge checks either.
-    const codex = runtime === 'codex' || (!runtime && SESSION_FROM_CALL);
+    // An orchestrator on another runtime runs its workers there unless it says
+    // otherwise, and that runtime's model ids are its own (Codex's `model/list`),
+    // so the Claude enum would refuse every one of them before the bridge could
+    // check it. The bridge checks either. `--session-from-call` is Codex's.
+    const own = runtime || (SESSION_FROM_CALL ? 'codex' : null);
+    const other = !!own && own !== runtimes.DEFAULT && runtimes.readable(own);
+    const name = other ? runtimes.agentOf(own).name : null;
     return { ...SPAWN_WORKER,
         description: [SPAWN_WORKER.description, '', ...modelHelp(settings),
-            ...(codex ? ['', 'You run on Codex, so a worker does too unless you pass runtime: "claude".',
-                'A Codex worker\'s model is one of Codex\'s own ids (your brief lists them); the',
+            ...(other ? ['', `You run on ${name}, so a worker does too unless you pass runtime: "${runtimes.DEFAULT}".`,
+                `A ${name} worker's model is one of ${name}'s own ids (your brief lists them); the`,
                 'Claude names above are for a Claude worker.'] : [])].join('\n'),
         inputSchema: { ...SPAWN_WORKER.inputSchema, properties: { ...SPAWN_WORKER.inputSchema.properties,
-            model: codex
+            model: other
                 ? { type: 'string', description: 'Which model the worker runs: a Claude name above for a Claude '
-                    + 'worker, a Codex id for a Codex one. Left out, the default.' }
+                    + `worker, a ${name} id for a ${name} one. Left out, the default.` }
                 : { type: 'string', enum: [...models.MODEL_IDS],
                     description: 'Which model the worker runs. See the list above.' },
-            ...(codex ? { effort: { type: 'string', description: 'How hard the worker thinks: low, medium '
+            ...(other ? { effort: { type: 'string', description: 'How hard the worker thinks: low, medium '
                 + 'or high, and more on some models.' } } : {}),
         } } };
 }
@@ -961,8 +968,9 @@ const SPAWN_WORKER = {
             model: { type: 'string' },
             effort: { type: 'string', enum: EFFORTS, description: 'How hard the worker thinks.' },
             runtime: {
-                type: 'string', enum: ['claude', 'codex'],
-                description: 'Which agent the worker runs on: claude (Claude Code) or codex (Codex). '
+                type: 'string', enum: RUNNABLE,
+                description: `Which agent the worker runs on: ${runtimes.orList(RUNNABLE
+                    .map(n => `${n} (${runtimes.agentOf(n).product})`))}. `
                     + 'Defaults to the one you run on. A task keeps the user\'s pick.',
             },
             codeMode: {
@@ -2004,7 +2012,8 @@ async function callSpawnWorker(id, args) {
         ...(typeof args.codeMode === 'boolean' ? { codeMode: args.codeMode } : {}),
     });
     if (failed) return failed;
-    const runsAt = `${body.runtime && body.runtime !== 'claude' ? `on ${body.runtime === 'codex' ? 'Codex' : body.runtime}, ` : ''}${modelLine(body)}`;
+    const runsAt = `${body.runtime && body.runtime !== runtimes.DEFAULT
+        ? `on ${runtimes.readable(body.runtime) ? runtimes.agentOf(body.runtime).name : body.runtime}, ` : ''}${modelLine(body)}`;
     const cm = body.codeMode && body.codeMode.text ? [`    ${body.codeMode.text}`] : [];
     if (body.queued) {
         return say(id, [`Queued: ${body.running} of ${body.maxRunning} workers are already running, so `

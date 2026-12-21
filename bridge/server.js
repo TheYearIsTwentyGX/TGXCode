@@ -983,7 +983,14 @@ const requested = createRequested({
     exists: (id) => !!index.summary(id),
 });
 
+// Per runtime: what reports its installed version, and its quota meter where it
+// has one besides Claude's beacon. Keyed by runtime name, so a route asks
+// `runtimeMeters[runtime]` rather than branching on `'codex'`.
+const runtimeVersions = { claude: claudeVersion, codex: codexVersion };
+const runtimeMeters = { codex: codexQuota };
+
 const ROUTE_DEPS = {
+    runtimeVersions, runtimeMeters,
     index, spend, searchWarmer, pool, registry, flags, prefs, claudeConfig, claudeDocs, codexConfig,
     hookScripts, hookSources,
     spinner, suggestions,
@@ -1504,14 +1511,21 @@ pool.on('quota', (info) => {
     if (usage.noteRateLimitEvent(info)) broadcast('quota', quotaPayload());
 });
 
-// Codex's windows, pushed by its live processes and read from a short-lived
-// app-server otherwise. Both land on the same `quota` event as Claude's.
-pool.on('limits', (limits) => codexQuota.notePush(limits));
-codexQuota.on('changed', () => broadcast('quota', quotaPayload()));
-// The cutoff of an orchestration that runs anything on Codex reads Codex's windows
-// (bridge/orchestration.js, `windowsFor`), so a new Codex reading is a moment to
-// check it, as a Claude one is.
-codexQuota.on('changed', () => orchestration.checkUsage());
+// Another runtime's windows, pushed by its live processes and, for Codex, read
+// from a short-lived app-server otherwise. Each lands on its own runtime's meter,
+// and all of them on the same `quota` event as Claude's. A runtime with no meter
+// here has its pushes dropped rather than filed under somebody else's.
+pool.on('limits', (limits, runtime) => {
+    const meter = runtimeMeters[runtime];
+    if (meter) meter.notePush(limits);
+});
+for (const meter of Object.values(runtimeMeters)) {
+    meter.on('changed', () => broadcast('quota', quotaPayload()));
+    // The cutoff of an orchestration that runs anything on that runtime reads its
+    // windows (bridge/orchestration.js, `windowsFor`), so a new reading is a
+    // moment to check it, as a Claude one is.
+    meter.on('changed', () => orchestration.checkUsage());
+}
 // A process that found Codex signed out knows before the timer does.
 pool.on('failed', (f) => { if (f.kind === 'codex-signed-out') codexQuota.refresh(); });
 
@@ -1563,14 +1577,18 @@ function quotaPayload() {
     // Meters for other runtimes, keyed by runtime. A key is absent when there is
     // nothing to say, which is every machine without that CLI.
     snap.runtimes = {};
-    const codex = codexQuota.snapshot();
-    if (codex) snap.runtimes.codex = codex;
+    for (const [name, meter] of Object.entries(runtimeMeters)) {
+        const m = meter.snapshot();
+        if (m) snap.runtimes[name] = m;
+    }
     // Pace and time to limit, from the readings this bridge has seen —
     // bridge/quota-pace.js. Every window gets the field, null when there is
     // nothing honest to say yet.
     const nowSecs = snap.now;
     for (const w of snap.windows) w.pace = paceRing.paceFor(`claude:${w.type}`, w, nowSecs);
-    if (codex) for (const w of codex.windows) w.pace = paceRing.paceFor(`codex:${w.type}`, w, nowSecs);
+    for (const [name, m] of Object.entries(snap.runtimes)) {
+        for (const w of m.windows || []) w.pace = paceRing.paceFor(`${name}:${w.type}`, w, nowSecs);
+    }
     return snap;
 }
 
@@ -1580,7 +1598,8 @@ function quotaPayload() {
 let quotaSaid = '';
 function observeQuota() {
     const p = quotaPayload();
-    const text = JSON.stringify({ w: p.windows, c: p.runtimes.codex ? p.runtimes.codex.windows : null });
+    const text = JSON.stringify({ w: p.windows,
+        r: Object.entries(p.runtimes).map(([name, m]) => [name, m.windows || null]) });
     if (quotaSaid && text !== quotaSaid) broadcast('quota', p);
     quotaSaid = text;
 }

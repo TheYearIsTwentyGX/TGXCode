@@ -44,6 +44,7 @@ const git = require('./git');
 const github = require('./github');
 const { folderProblem } = require('./github-clone');
 const { MODE_RANK } = require('./handoff-mode');
+const runtimes = require('./runtimes');
 
 const { Refusal } = github;
 
@@ -219,7 +220,7 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '');
 async function plan(body = {}, ctx = {}) {
     const account = ctx.account || github.account;
     const nameTaken = ctx.nameTaken || github.nameTaken;
-    const knownRuntime = ctx.knownRuntime || ((r) => r === 'claude' || r === 'codex');
+    const knownRuntime = ctx.knownRuntime || runtimes.known;
     const cleanTitle = ctx.cleanTitle || ((t) => (str(t) ? str(t).slice(0, 120) : null));
 
     const allowNested = body.allowNested === true || body.allow_nested === true;

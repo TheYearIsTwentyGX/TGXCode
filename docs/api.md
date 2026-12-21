@@ -785,7 +785,9 @@ life of a session. Two values exist:
   do yet is `false` in its capabilities (see the table's last rule).
 
 These two fields are how a client stays correct across both without asking which one
-it is looking at.
+it is looking at. **Take the list of runtimes from `GET /api/runtimes`**, not from a
+list of your own: a third is planned (Gemini, `docs/plans/27-gemini.md`), and a client
+that reads that route offers it the day the bridge does.
 
 **`capabilities`** is an object of booleans saying which features a session on that
 runtime supports. **Hide a control whose capability is false; do not branch on
@@ -860,6 +862,14 @@ written today, as long as the client reads the flags.
   directory it is run in. Added after `name` and `product`: an `agent` object
   without it means no resume command is known. Absent from an older bridge: then
   it is Claude's, `{name: "Claude", product: "Claude Code", resume: ["claude", "--resume"]}`.
+- **`modes`** — **string[] or absent**, beside `capabilities` wherever that is sent
+  except the narrow `runner` of `GET /api/sessions` and `GET /api/dashboard` rows: the
+  permission modes (`permissionMode` values) a session on this runtime can be put in,
+  **present only when that is fewer than all six**. Absent means every mode. Draw only
+  these in a mode picker. It is a list rather than a capability because a capability
+  is a boolean whose absence means true. Neither `"claude"` nor `"codex"` sends it
+  today; a runtime with no reviewer will leave out `"auto"`. Like `capabilities`, the
+  same for every session on one runtime.
 - **Codex's version rides in `runner.claudeVersion`**, the field that has always
   meant "the version of the CLI running this process". `GET /api/claude-version`'s
   `staleSessions` counts Claude runners only, and `GET /api/codex-version`'s counts
@@ -2325,8 +2335,9 @@ drawn before a model is chosen. Send any of these strings as `effort` on a Codex
 session; the bridge passes a Codex effort through rather than checking it against
 Claude's five. `error` is present, with `models` and `efforts` empty, when Codex
 could not be asked — not installed, not on PATH, or refusing; say it rather than
-showing an empty picker. `?runtime=claude` (or none) is the response above;
-anything else is `400`.
+showing an empty picker. `?runtime=claude` (or none) is the response above. A
+runtime `GET /api/runtimes` does not list, or one with no model list, is
+`400 {error: "unknown runtime: …"}`.
 
 ### `GET /api/prefs?cwd=<path>&files=1`
 
@@ -5009,7 +5020,8 @@ after the last time it was read.
     sessions: number,             // `totals` they are. Already counted everywhere above:
     costUsd: number,              // never add it again
     tokens: number },
-  codex: null | {                 // Codex sessions, in tokens only. See below
+  codex: null | {                 // Codex sessions, in tokens only. See below. One such
+                                  // key per runtime other than Claude (GET /api/runtimes)
     totals: Totals, allTime: Totals,
     daily: [...], projects: [...], sessions: [...], models: [...],
     frozen: null | {...} } }      // shaped as above
@@ -5050,7 +5062,8 @@ Totals = { input, output, cacheRead, cacheWrite, tokens, messages, costUsd, unpr
   by `tokens`. In every one of those `Totals`, `costUsd` is `0` and `unpricedTokens`
   equals `tokens`. **Show the tokens and no money**: that `0` is "not priced", not free.
   `codex` is `null` when no Codex session has used a token, and absent from an older
-  bridge, which counted none.
+  bridge, which counted none. **Every runtime other than `"claude"` gets a key like
+  it, named by its `runtime`**, in tokens only; there is one, `codex`, today.
 - **Codex's tokens** come from the `token_usage_record` lines of its rollouts, which
   Codex 0.172.0 writes; a rollout from an older Codex counts nothing. `input` is Codex's
   `input_tokens` less the cached and cache-written ones, so `tokens` is Codex's input
@@ -5078,6 +5091,41 @@ means nothing then. (An older bridge answered `404` for a Codex session.)
 
 Returns `404 {error}` for a session the index does not hold. A session created a moment
 ago (see `POST /api/sessions`) 404s here until its transcript appears.
+
+### `GET /api/runtimes`
+
+Every runtime a session on this bridge can be on, **in the order to offer them**, the
+default first. Build the Agent picker, the skills and MCP tabs, and a budget field from
+this rather than from a list of your own.
+
+```
+200 {
+  default: string,              // the runtime a session gets when none is named: "claude"
+  runtimes: [{
+    runtime: string,            // "claude", "codex"; the value POST /api/sessions takes
+    agent: { name: string, product: string, resume: [string] | null },
+                                // as on a session (§`runtime` and `capabilities`)
+    capabilities: object,       // the same object every session on it carries
+    modes?: [string],           // present only when not all six modes are offered
+    budgetUnit: "usd" | "tokens" | null,
+                                // what a budget on it counts: `budget.usd` (API-equivalent
+                                // dollars) or `budget.tokens`; null: it takes no budget
+    installed: string | null,   // its `--version`, cached as the version routes cache it;
+                                // null where the CLI is not on this machine
+    readOnly: boolean           // true: sessions on it are read and never started here
+  }]
+}
+```
+
+- **`installed: null` means do not offer it** for a new session: draw it disabled, and
+  say how to install it. Existing sessions on it are still listed and readable.
+- **`readOnly: true`** is a runtime the bridge can show but not start (its
+  `capabilities.send` is then `false` too); leave it out of a Start dialog.
+- `capabilities`, `agent` and `modes` are the same objects a session on the runtime
+  carries, so a client may key a cache by `runtime` from here.
+- **Open to remote callers.** It names installed programs and their versions, as
+  `GET /api/claude-version` does, and nothing about any session or file. Absent from
+  an older bridge (`404`); there the runtimes are `"claude"` and `"codex"`.
 
 ### `GET /api/claude-version[?refresh=1]`
 
@@ -7904,6 +7952,10 @@ Each becomes:
 a value on an edit, send the masked object back as you got it** (or `{keep: true}`) in
 the same place; the bridge puts the stored value there. A kept value with nothing stored
 behind it is `400 invalid`.
+
+A `runtime` not in the table above is **`400 invalid`** (`unknown runtime "…"`) on every
+write, import included, and nothing is written. An absent, `null` or empty `runtime` is
+`claude`.
 
 Errors carry `{error, code}` and use the Skills table's codes and statuses, plus `cli`
 → **502** (`claude mcp` refused; `error` is its output with the entry's secrets
@@ -11313,7 +11365,9 @@ BudgetStatus = { limit: {usd: number} | {tokens: integer},
   dollar budget must say so. `hint` is a sentence that does. A Codex session is
   measured in **`tokens`**, because Codex is never priced. A `Budget` may carry both
   keys; the one matching the session's runtime applies. A budget with no key for the
-  runtime is refused `400` wherever it is set.
+  runtime is refused `400` wherever it is set. Which key a runtime takes is its
+  `budgetUnit` on `GET /api/runtimes`; a runtime whose `budgetUnit` is `null` takes no
+  budget, and any budget for it is refused `400` the same way.
 - **Not a quota percentage.** The five-hour and weekly windows are account-wide, so
   one session's share of them cannot be measured. The account-wide brake is the
   orchestrator's `usageStop`.

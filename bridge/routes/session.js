@@ -37,7 +37,7 @@ const { blockedBody } = require('./suggestions');
 const tasks = require('../tasks');
 // Written here, read back by transcript.js. One format, and the two halves of it
 // live in one file so they cannot drift apart.
-const { branchPoint, handoffEnvelope } = require('../transcript');
+const { handoffEnvelope } = require('../transcript');
 const { boundaries } = require('../turn-index');
 const {
     attachmentPath, attachmentRefused, receiveAttachment, resolveAttachments,
@@ -125,7 +125,9 @@ const handoffLimit = new HandoffLimit();
  */
 function runtimeFields(st, summary = null) {
     const runtime = (st && st.runtime) || (summary && summary.runtime) || runtimes.DEFAULT;
-    return { runtime, capabilities: runtimes.capabilitiesOf(runtime), agent: runtimes.agentOf(runtime) };
+    const modes = runtimes.modesOf(runtime);
+    return { runtime, capabilities: runtimes.capabilitiesOf(runtime), ...(modes && { modes }),
+        agent: runtimes.agentOf(runtime) };
 }
 
 /**
@@ -528,13 +530,10 @@ async function handle(req, res, url, pathname, seg, who) {
             // says so rather than guessing that that is what was meant.
             let branch = null;
             if (fromUuid) {
-                const rec = index.get(sessionId);
-                // A Codex fork's history is spread over its parents' rollouts, so
-                // the index reads it rather than one file. `parent` is then the
-                // turn to fork before, not a chain entry.
-                const at = summary.runtime === 'codex'
-                    ? index.codexBranchPoint(sessionId, fromUuid)
-                    : rec && rec.file ? branchPoint(rec.file, fromUuid) : null;
+                // Read by the session's own runtime (bridge/sessions.js). A Codex
+                // fork's history is spread over its parents' rollouts, and its
+                // `parent` is then the turn to fork before, not a chain entry.
+                const at = index.branchPointOf(sessionId, fromUuid);
                 if (!at) {
                     return send(res, 400, { error: 'no turn of yours with that id in this session' });
                 }
