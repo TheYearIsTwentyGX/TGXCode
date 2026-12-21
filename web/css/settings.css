@@ -1583,14 +1583,14 @@
 }
 .layout-sketch i { border-radius: var(--r-2xs); background: var(--s3); }
 .layout-sketch.classic {
-    grid-template-columns: 1fr 3fr;
+    grid-template-columns: 1fr 2fr 1fr;
     grid-template-rows: 10px 1fr;
-    grid-template-areas: "bar bar" "rail main";
+    grid-template-areas: "bar bar bar" "rail main side";
 }
 .layout-sketch.classic i:nth-child(1) { grid-area: bar; background: var(--s4); }
 .layout-sketch.classic i:nth-child(2) { grid-area: rail; }
-.layout-sketch.classic i:nth-child(3) { grid-area: main; background: var(--s1); }
-.layout-sketch.classic i:nth-child(4) { display: none; }
+.layout-sketch.classic i:nth-child(3) { grid-area: main; background: var(--s4); }
+.layout-sketch.classic i:nth-child(4) { grid-area: side; background: var(--blue-cont); }
 .layout-sketch.activity { grid-template-columns: 10px 1fr 2fr 1fr; }
 .layout-sketch.activity i:nth-child(1) { background: var(--s4); }
 .layout-sketch.activity i:nth-child(3) { background: var(--s1); }

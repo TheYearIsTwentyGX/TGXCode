@@ -1617,11 +1617,44 @@ it always sat.
 Like the keys, this is kept in your own settings file only, as `toolbar.items`,
 and a project's file cannot change it.
 
+#### The card layout
+
+Settings › Appearance › *Layout* has two cards. **Cards**, the default, is the
+bar above, and every section of the window is a card of its own on the page
+ground: the bar, the rail, an orchestrator's Overview, the conversation, and
+whatever is open beside it. In High contrast each card has a line round it.
+
+The conversation has the row to itself until something opens beside it; then it
+is 600px wide, and its prose keeps to about 760px while tool rows, diffs and the
+composer use the card's width. Beside it, in this order whatever order you open
+them in: **Changes**, **Reviews**, **Suggested**, the checklist, images,
+**Terminal** and **Preview**. Several can be open; they share the rest of the row
+equally, at least 240px each. When they cannot all have that, the conversation
+gives up to 80px, and after that they stack top and bottom in one column. The
+toggles beside the conversation's title open and close them, Changes, Reviews,
+Suggested (a lightbulb), Terminal, Preview, each with its count; each card's ×
+closes it too. **Live** in the bar opens the Live Board as a 300px card pinned
+at the right, with a ring on Live while Sessions stays the current view.
+
+An orchestrator's **Overview** is a card between the rail and the conversation
+and takes whatever the row leaves. When side cards are open and there is no
+room for it, it folds to a 56px strip: what needs you, a dot per worker, the
+tasks done and the merge order. Click the strip to open the Overview anyway; it
+folds again when the row changes. The Overview toggle, first among the
+conversation's toggles, hides it and brings it back.
+
+In a window 980px wide or less the side cards lie over the conversation's right
+side, below its header, instead of narrowing it. In the desktop app, the bar
+card stops short of the window's own buttons, and the gap above the cards
+drags the window like the bar does.
+
+The value kept is still `appearance.layout: "classic"`, so settings files from
+before the cards keep meaning the default.
+
 #### The activity layout
 
-Settings › Appearance › *Layout* has two cards. **Classic** is the bar above.
-**Activity bar** moves the same buttons into a 60px column down the left edge,
-as icons: Sessions, Tasks, Live, Dashboard, Schedules, Skills and MCP, then ⋯
+**Activity bar**, the other card under *Layout*, moves the same buttons into a
+60px column down the left edge, as icons: Sessions, Tasks, Live, Dashboard, Schedules, Skills and MCP, then ⋯
 for the rest, with the quota as a ring and Settings at the foot. Each button
 keeps its tooltip, its shortcut and its count on the corner. The *Toolbar*
 settings apply to the column too; Skills and MCP start in it rather than in
@@ -1653,9 +1686,11 @@ saved.
 
 The *Conversation toolbar* group, right after *Toolbar*, covers the buttons at
 the top right of an open conversation. Changes and Terminal sit beside the title
-as one segmented control, with Preview after them; the rest are rows of the ⋯ menu after it, in three
-groups: Orchestrator, Pin and Restart process, then Checklist, Reviews, Images
-and Open folder, then Archive and Delete. Each row has **Shown** or **Hidden**, and ↑/↓ moves a button within
+as one segmented control, with Preview after them (in the card layout the
+toggles are Changes, Reviews, Suggested, Terminal and Preview, after the Overview
+on an orchestrator, and Reviews leaves the menu); the rest are rows of the ⋯ menu
+after it, in three groups: Orchestrator, Pin and Restart process, then Checklist,
+Reviews, Images and Open folder, then Archive and Delete. Each row has **Shown** or **Hidden**, and ↑/↓ moves a button within
 its own group (never into another one). Hiding is applied after the usual rules,
 so a shown Restart still appears only while the session has a process, and a
 shown Orchestrator still never appears on a worker. When every button in a group
