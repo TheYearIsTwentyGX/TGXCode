@@ -226,9 +226,11 @@ settings files, Codex's `config.toml`, and the memory files (`CLAUDE.md`,
 **Themes.** Graphite, the dark default; Paper, a light one; Midnight, true black
 with a teal accent; Ember, warm browns with amber; or High contrast, black and
 white with a line round every surface. Under Settings › Appearance, beside the
-**layout**: the classic one with the views along a top bar, or an activity bar
-with the views as icons down the left, a breadcrumb strip over the conversation
-and a side panel for Changes, Terminal and Preview.
+**layout**: cards, the default, where every section is a card of its own and
+Changes, Reviews, Suggested, Terminal and Preview open as cards beside the
+conversation; or an activity bar with the views as icons down the left, a
+breadcrumb strip over the conversation and a side panel for Changes, Terminal and
+Preview.
 
 **Snippets, templates and project commands.** Canned messages with
 `{{placeholders}}`, sessions kept for reuse, and the buttons a project declares in
@@ -895,7 +897,9 @@ Two rules worth knowing before you send a patch:
 | `web/mcp/page.js` | The MCP page — the rail by runtime and scope with status dots, the server form with masked values kept, the on/off switch, Import JSON with its preview, Check status |
 | `web/subagents/page.js` | The Subagents page — the form (name, description, tools, model, system prompt), the Source view, stamp and 409, New, copy a plugin's, delete to trash |
 | `web/settings/appearance.js` | The Appearance group's theme cards (`appearance.theme`), each drawn in its own theme through `data-swatch`, and only for the themes whose colour block `web/css/base.css` has; and the layout cards (`appearance.layout`) |
-| `web/layout.js` | The window's arrangement, classic or activity (`appearance.layout`): the attribute on `.app`, and the four nodes that change parent between the two (the search box, the panes' control, the Changes list, the header's actions); the rail chips and the Preview tab |
+| `web/layout.js` | The window's arrangement, cards (`classic`) or activity (`appearance.layout`): the attribute on `.app`, and the nodes that change parent between the two (the search box, the panes' control, the header's actions, the side cards, the Overview and its switch); the rail chips and the Preview tab |
+| `web/cards.js` | The card layout's row: which side cards are open, the attributes on `.main` that size the conversation, the side cards, the Overview and the Live Board, the strip's click-to-open, and the header's card toggles (counts, `aria-pressed`, labels). Watches the cards rather than being called |
+| `web/card-plan.js` | `planRow()`: how the card layout's row is shared — the conversation fills it, 600px beside cards, 520 at least; side cards 240 at least, else stacked; the Overview a card or a 56px strip. Pure, so `test/card-plan.test.js` loads it under node |
 | `web/settings/window.js` | The Window group: *Use system titlebar*, kept by the shell rather than in `settings.json`, and drawn only in the desktop app |
 | `web/settings/updates.js` | The Updates group — where the shell looks for a build, what it found, Restart to update, and Build update |
 | `web/settings/memory.js` | The Memory group — the CLAUDE.md and AGENTS.md files — and the full-height dialog on the same file |
@@ -993,13 +997,14 @@ Two rules worth knowing before you send a patch:
 | `web/palette.js` | The command palette (Ctrl+K), in Preact on web/rail.js's pattern: sessions, views and actions in one fuzzy-matched list, keyboard first. Answers Escape itself, from a capture listener, so the panel behind it stays up |
 | `web/palette/` | The palette's parts: `score.js` the fuzzy scorer (pure, tested by `palette-score`), `registry.js` the list any module can add an action to with `registerAction()`, `builtin.js` the entries that ship — each calls the function, or presses the button, that already does the thing |
 | `web/orch-picker.js` | Send to orchestrator: the picker over `GET /api/orchestrators` (live ones first, running and queued counts) and the call that hands a draft, or the Start dialog's fields, to one as a `task` inbox item. Used by the Drafts board, the draft editor, the Start dialog and Ctrl+K — whose row is offered only when that same list is non-empty |
-| `web/orchestrator-page.js` | The orchestrator page, what an orchestrator opens onto: goal, progress and usage; what needs you (its open decisions, answerable there); tasks you handed it that it has not started, with Take back; a stage matrix of the workers; the merge order; a drawer per worker with its ask, steps and progress; and a resizable split with the real conversation beside it |
+| `web/orchestrator-page.js` | The orchestrator page, what an orchestrator opens onto: goal, progress and usage; what needs you (its open decisions, answerable there); tasks you handed it that it has not started, with Take back; a stage matrix of the workers; the merge order; a drawer per worker with its ask, steps and progress; and a resizable split with the real conversation beside it — in the card layout a card of its own instead, folding to a 56px strip when the row has no room |
 | `web/orchestrator-model.js` | What the page says, worked out from the payload — each worker's stage and what it is doing, the progress strip, Needs you, the merge order, the usage meters: pure, and tested by `test/orchestrator-view.test.js` and `test/orchestrator-page.test.js` |
 | `web/rail-nav.js` | The pure half of the rail's Collapse/Expand all and the keyboard walks (next or previous session or turn), which stop at the ends rather than wrap |
 | `web/rail.js` | The sessions rail, drawn with Preact — keyed by session and by group, so an update keeps the rows it did not change. The first surface moved off `app.js`'s rebuild-everything rendering, and the pattern for the next |
 | `web/css/` | The stylesheets, by area — once one `styles.css`, split along its section headers so a surface can be worked on without loading the rest. `index.html` links them in the order below, which *is* the cascade: in that order they concatenate back to the old file section for section, so moving a rule between files moves it in the cascade too |
 | `web/css/base.css` | The `:root` tokens (palette, radii, fonts, timings), the resets, the top bar and its menus, and the quota pill. First, because every other file reads its variables |
 | `web/css/activity.css` | The activity layout, all under `.app[data-layout="activity"]`: the bar as a 60px icon column, the rail on `--s1` with its chips, the breadcrumb strip, and the side panel; below 1100px the panel folds to its tabs |
+| `web/css/cards.css` | The card layout (`classic`), all under `.app:not([data-layout="activity"])` so the activity layout is untouched: cards on the page ground, the row's flex rules from `web/cards.js`'s attributes, side-card heads, the Overview strip, the bar as a titlebar, and the narrow-window rule (side cards over the conversation). Linked last |
 | `web/css/contrast.css` | The one rule that gives High contrast its line (`--bw`, an outline in `--outline-soft`) round every surface a theme would otherwise tell apart by a tonal step. A list of selectors, 0px in every other theme |
 | `web/css/rail.css` | The sessions rail, and the pull-request vocabulary its rows share with the rest of the app |
 | `web/css/transcript.css` | The main pane and the conversation: header, log, loading skeleton, suggested follow-ups, what this session changed, the task list, the turn rail, find |

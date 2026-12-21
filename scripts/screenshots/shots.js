@@ -216,7 +216,10 @@ const shots = [
             await boot(page, ctx);
             await openSession(page, 'Add due dates to tasks');
             await page.click('#btn-changes');
-            await page.click('#tasks-collapse');   // the suggestion can wait; the log wants the width
+            // The suggestion can wait; the log wants the width. The card layout
+            // keeps Suggested closed until asked, so there is only something to
+            // put away in the activity layout.
+            if (await page.locator('#tasks-collapse').isVisible()) await page.click('#tasks-collapse');
             await settle(page, 1200);
             await openRun(page);
             const edit = page.locator('.tool', { hasText: 'src/tasks.js' }).filter({ hasText: 'Edit' }).first();

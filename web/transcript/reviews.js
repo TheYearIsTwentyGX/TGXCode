@@ -110,6 +110,7 @@ export function resetReviews() {
     state.reviews.sessionId = null;
     state.reviews.at = 0;
     state.reviews.error = null;
+    paintReviewsTab();
 }
 
 export async function loadReviews() {
@@ -140,9 +141,22 @@ export async function loadReviews() {
     }
 }
 
+/**
+ * The count on the Reviews toggle (card layout): how many reviews this session
+ * ran, once the pane has asked — never a guess, the way the Changes toggle's is.
+ */
+function paintReviewsTab() {
+    const d = state.reviews.data;
+    const mine = !!d && !!state.current && state.reviews.sessionId === state.current.sessionId;
+    const n = mine ? (d.reviews || []).length : 0;
+    dom.reviewsTabCount.hidden = !n;
+    dom.reviewsTabCount.textContent = n ? String(n) : '';
+}
+
 export function renderReviews() {
     const present = !!state.reviews.on && !!state.current;
     slidePane(dom.reviews, present);
+    paintReviewsTab();
     if (!present) return;
 
     const d = state.reviews.data;

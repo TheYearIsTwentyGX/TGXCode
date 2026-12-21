@@ -43,6 +43,14 @@
 // localStorage. `Conversation` in the header puts the plain conversation back,
 // with a one-line strip in `#orch-dock` for the way back.
 //
+// **In the card layout** (web/cards.js) the page is a card of its own between
+// the rail and the conversation, and the conversation card is the real one, so
+// there is no splitter. The header switch is one toggle, Overview, the first of
+// the card toggles. When the row has no room for the page beside the side
+// cards, the page folds to a 56px strip (`#over-strip`, drawn here) with what
+// needs you, a dot per worker and how far the tasks and the merge order have
+// got; a click on it opens the page anyway until the row changes.
+//
 // Drawn with Preact from `state.orch` (the `orchestrator` event), the rail's copy
 // of each worker's runner status, `state.railPrs` and the quota reading. What a
 // row says is worked out in web/orchestrator-model.js, which is pure and tested.
@@ -58,6 +66,7 @@ import { enter, isUp, present, settle } from './motion.js';
 import { answerAskFor } from './transcript/approvals.js';
 import { acceptanceList, firstLine as taskLine, openTaskDialog, waitingLine, waitingOn } from './transcript/suggestions.js';
 import { holdPaneInsets, releasePaneInsets } from './transcript/layout.js';
+import { cardsOn, expandOverview, layoutCards, setOverviewWant } from './cards.js';
 import { toolSummary } from './transcript/tools.js';
 import { toolDisplayName } from './tool-name.js';
 import { sendMessage } from './composer/send.js';
@@ -179,8 +188,13 @@ export function paintOrchPage() {
     main.toggleAttribute('data-orch-page', on);
     page.hidden = !on;
     node('orch-split').hidden = !on;
+    // The row's arrangement depends on whether there is an Overview at all.
+    layoutCards();
+    const strip = dom.overStrip;
+    if (strip) strip.hidden = !on || !cardsOn();
     if (!on) {
         render(null, page);
+        if (strip) render(null, strip);
         dropPeek();
         clearInterval(tick);
         tick = 0;
@@ -199,6 +213,7 @@ export function paintOrchPage() {
 
     const p = state.orch && state.orch.orchestratorId === s.sessionId ? state.orch : null;
     render(p ? pageTree(p) : loadingTree(), page);
+    if (strip && !strip.hidden) paintStrip(strip, p);
     paintPeek(p);
 }
 
@@ -222,6 +237,15 @@ function paintSeg(s) {
     slot.hidden = false;
     const mode = orchPageMode(s.sessionId);
     const pick = (m) => () => setOrchPageMode(s.sessionId, m);
+    if (cardsOn()) {
+        // One toggle among the card toggles: pressed while the Overview is up,
+        // as a card or folded to its strip.
+        const on = mode === 'overview';
+        render(html`<button type="button" class=${`icon-btn${on ? ' on' : ''}`} aria-pressed=${String(on)}
+            aria-label="Overview" title=${on ? 'Hide the Overview' : 'Show the Overview'}
+            onClick=${pick(on ? 'conversation' : 'overview')}>${overviewGlyph(17)}</button>`, slot);
+        return;
+    }
     render(html`<span class="op-seg" role="group" aria-label="Show">
         <button type="button" aria-pressed=${String(mode === 'overview')} onClick=${pick('overview')}
             title="The orchestrator's overview, with the conversation beside it">Overview</button>
@@ -229,6 +253,83 @@ function paintSeg(s) {
             title="Just the conversation, full width">Conversation</button>
     </span>`, slot);
 }
+
+/** The Overview's icon: the page beside a column of lines. */
+const overviewGlyph = (size) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="3.5" y="5" width="6.5" height="14" rx="1.6" stroke="currentColor" stroke-width="1.7"/>
+    <path d="M13.5 7.5h7M13.5 12h7M13.5 16.5h4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+</svg>`;
+
+// ── the strip ──────────────────────────────────────────────────────────────
+//
+// The Overview with no room: the same readings as the page's head, stood on
+// end. One element with role=button rather than a column of buttons, since a
+// click anywhere on it means the same thing; its name says what it shows.
+
+const MERGE_TONE = {
+    merged: 'done', approved: 'ok', open: 'open', draft: 'open', 'checks-pending': 'wait',
+    'checks-failed': 'fail', changes: 'fail', conflicting: 'fail', closed: 'idle', unknown: 'open',
+};
+
+function stripFacts(p) {
+    if (!p) return null;
+    const asks = needsYou(p, { orchRunner: state.runner }).filter(n => !(n.decision && n.decision.answeredAt)).length;
+    const live = p.workers.filter(w => !w.closedAt).slice().sort((a, b) => (a.spawnedAt || 0) - (b.spawnedAt || 0));
+    const dots = live.map((w) => {
+        const r = rowOf(w.id);
+        const stage = workerStage(w, p.inbox, { prStatus: freshPr(w.id), mode: r && r.permissionMode, decision: openDecisionFor(p, w.id) });
+        return { id: w.id, s: DOT[stage.tone] || 'idle', title: w.title || 'untitled worker' };
+    });
+    const g = progress(p, { prStatusOf: freshPr });
+    const m = mergeOrder(p, { prStatusOf: freshPr });
+    const merged = m.rows.filter(r => r.status === 'merged').length;
+    return { asks, dots, g, m, merged };
+}
+
+function paintStrip(strip, p) {
+    const f = stripFacts(p);
+    const said = !f ? 'Overview, loading' : [
+        'Overview',
+        f.asks ? `${f.asks} ${f.asks === 1 ? 'needs' : 'need'} you` : 'nothing needs you',
+        `${f.dots.length} ${f.dots.length === 1 ? 'worker' : 'workers'} open`,
+        f.g.total ? `${f.g.finished} of ${f.g.total} tasks finished` : null,
+        f.m.rows.length ? `${f.merged} of ${f.m.rows.length} merged` : null,
+    ].filter(Boolean).join(', ');
+    strip.setAttribute('aria-label', `${said}. Show the Overview`);
+    strip.title = `Show the Overview — ${said.replace(/^Overview, /, '')}`;
+    render(html`<div class="os" aria-hidden="true">
+        <span class="os-icon">${overviewGlyph(16)}</span>
+        <span class="os-label">Overview</span>
+        ${f ? html`
+            <span class="os-sec"><span class="os-h">Ask</span>
+                <b class="os-badge" data-n=${String(f.asks)}>${f.asks}</b></span>
+            ${f.dots.length ? html`<span class="os-sec"><span class="os-h">Work</span>
+                ${f.dots.map(d => html`<span key=${d.id} class="op-dot" data-s=${d.s}></span>`)}</span>` : null}
+            ${f.g.total ? html`<span class="os-sec"><span class="os-h">Tasks</span>
+                <span class="op-strip os-bars">${f.g.segments.map(x => html`<i key=${x.id} data-s=${x.s}></i>`)}</span>
+                <span class="os-n">${`${f.g.finished}/${f.g.total}`}</span></span>` : null}
+            ${f.m.rows.length ? html`<span class="os-sec"><span class="os-h">Merge</span>
+                ${f.m.rows.map(r => html`<span key=${r.key} class="os-pr" data-tone=${MERGE_TONE[r.status] || 'open'}>${
+                    r.status === 'merged' ? '✓' : r.n}</span>`)}</span>` : null}` : null}
+        <span class="os-more"><svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+            <path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    </div>`, strip);
+}
+
+function wireStrip() {
+    const strip = dom.overStrip;
+    if (!strip || strip.dataset.wired) return;
+    strip.dataset.wired = '1';
+    strip.addEventListener('click', () => expandOverview());
+    strip.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        expandOverview();
+    });
+}
+wireStrip();
+// The row asks this whenever it is laid out: an Overview to place, or none.
+setOverviewWant(() => (orchPageUp() ? 'auto' : 'none'));
 
 function loadingTree() {
     return html`<div class="op op-loading" role="status" aria-label="Loading the orchestrator">

@@ -22,6 +22,19 @@
 //     title into the end of the breadcrumb strip, the title being part of the
 //     breadcrumb there.
 //
+// The card layout (classic, Layout A — web/cards.js, web/css/cards.css) moves
+// nodes too, from the same served page:
+//
+//   - the conversation's panes — Changes, Reviews, Suggested, Checklist,
+//     Images, the terminal and the preview — into `#side-cards`, in that order,
+//     which is the order the cards sit in whatever order they were opened in.
+//     Out of #conv-body they are no longer columns syncPaneInsets() insets the
+//     composer for, which is right: each is a card of its own beside the
+//     conversation's.
+//
+// Only what is out of place is moved: a moved <iframe> reloads, and the
+// preview's pages are iframes.
+//
 // The bridge stamps the attribute on `.app` as it serves the page (layoutHtml
 // in bridge/prefs.js), so the grid is right at the first paint. The moves run
 // when this module does, a frame or so later; until then B's stylesheet hides
@@ -36,7 +49,9 @@ import { state } from './state.js';
 import * as keys from './keys.js';
 import { togglePalette } from './palette.js';
 import { showServers } from './servers-pill.js';
-import { hasPreviewPages, openPreviewPages, renderRail } from './app.js';
+import { hasPreviewPages, openPreviewPages, renderRail, showPreview } from './app.js';
+import { SIDE_ORDER, cardsOn, layoutCards, paintToggles } from './cards.js';
+import { paintOrchPage } from './orchestrator-page.js';
 
 const app = document.querySelector('.app');
 
@@ -65,10 +80,55 @@ export function applyLayout() {
     const b = want === 'activity';
     place(dom.searchWrap, b ? { parent: dom.railSearchSlot, before: null } : null);
     place(dom.convSeg, b ? { parent: dom.sideHead, before: null } : null);
-    place(dom.changes, b ? { parent: dom.sideBody, before: dom.sideEmpty } : null);
     place(dom.convActions, b ? { parent: dom.convSubRow, before: null } : null);
+    // An orchestrator's Overview is a card of its own before the conversation,
+    // and its switch is the first of the header's toggles.
+    place(dom.orchPage, b ? null : { parent: dom.main, before: dom.conv });
+    place(dom.orchSeg, b ? null : { parent: dom.convSeg, before: dom.btnChanges });
+    if (b) {
+        for (const k of SIDE_ORDER) place(dom[k], null);
+        place(dom.changes, { parent: dom.sideBody, before: dom.sideEmpty });
+    } else {
+        for (const k of SIDE_ORDER) remember(dom[k]);
+        arrange(dom.sideCards, SIDE_ORDER.map(k => dom[k]));
+        unshut();
+    }
+    // The drawer's own word in each layout: a side card is named the way its
+    // toggle is, the activity layout's panel says what the list holds.
+    dom.changes.querySelector('.tasks-title').textContent = b ? 'Changed' : 'Changes';
+    for (const n of [dom.changesCollapse, dom.reviewsCollapse, dom.imagesCollapse, dom.checklistCollapse,
+        dom.tasksCollapse, dom.termClose]) {
+        if (b) n.removeAttribute('aria-label');
+        else n.setAttribute('aria-label', 'Close');
+    }
     paintCrumbKey();
+    paintToggles();
+    // The Overview's switch is a segmented control in one layout and a toggle
+    // in the other, and only this one has a strip.
+    if (want !== was) paintOrchPage();
+    layoutCards();
     if (want !== was) renderRail();
+}
+
+/** `nodes`, in order, as the last children of `parent`, moving only what is out of place. */
+function arrange(parent, nodes) {
+    let ref = null;
+    for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        if (n.parentNode !== parent || n.nextSibling !== ref) parent.insertBefore(n, ref);
+        ref = n;
+    }
+}
+
+/**
+ * A side card is open or closed; it has no strip. The activity layout's
+ * "collapsed to its strip" is left as it was saved, and only this window's copy
+ * of it is cleared, so switching back finds the strips where they were.
+ */
+function unshut() {
+    for (const k of ['changes', 'reviews', 'images', 'checklist']) {
+        if (state[k] && state[k].shut) state[k].shut = false;
+    }
 }
 
 function place(node, where) {
@@ -107,6 +167,8 @@ function chooseChip(chip) {
  * any, and otherwise opens the servers pill, which is where a port is chosen.
  */
 function openPreviewTab() {
+    // A side card in the card layout, so the button closes it as well.
+    if (cardsOn() && state.preview.open) { showPreview(false); return; }
     if (hasPreviewPages()) { openPreviewPages(); return; }
     if (!dom.srvWrap.hidden) { showServers(true); return; }
     toast('Nothing to preview yet. Once this session serves a port, it shows in the servers pill.', 'info');

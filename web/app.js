@@ -86,6 +86,7 @@ import { paintToolbar, showBarMore, showConvMore, wireToolbar } from './settings
 import { showServers, wireServers } from './servers-pill.js';
 import { initTitlebar } from './titlebar.js';
 import { applyLayout, wireLayout } from './layout.js';
+import { cardsOn, paintToggles, wireCards } from './cards.js';
 import {
     answerAsk, answerAskFor, ASK_HEAD, isTyping, openFeedback, refreshAsk, renderAsk,
     resolveAsk, setPlanAside,
@@ -127,7 +128,7 @@ import {
     agentRows, closeAgent, leaveAgent, loadAgents, openAgent,
 } from './transcript/subagents.js';
 import {
-    actOnSuggestion, closeTaskDialog, loadTasksSoon, openTaskDialog, renderTasks, showTasks,
+    actOnSuggestion, closeTaskDialog, loadTasksSoon, openTaskDialog, renderTasks, setSuggestedCard, showTasks,
     startSuggestion,
 } from './transcript/suggestions.js';
 import { toolSummary } from './transcript/tools.js';
@@ -1637,6 +1638,8 @@ export function paintLiveBadge() {
     dom.liveBadge.hidden = !waiting;
     dom.liveBadge.textContent = String(waiting);
     dom.liveBadge.classList.toggle('urgent', waiting > 0);
+    dom.liveCount.hidden = !waiting;
+    dom.liveCount.textContent = String(waiting);
     dom.btnLive.title = keys.hint(waiting
         ? `${waiting} session${waiting === 1 ? ' is' : 's are'} waiting for you`
         : 'Every session running right now', 'view.live');
@@ -1756,7 +1759,10 @@ function liveKeptOver() {
  * its setting fixes one, the dock toggle otherwise.
  */
 function liveDockNow() {
-    return liveKeptOver() || state.live.dock;
+    // The card layout's board is a card pinned at the right of the row: it has
+    // no strip under the conversation. A panel's own Live setting still decides
+    // over that panel.
+    return liveKeptOver() || (cardsOn() ? 'side' : state.live.dock);
 }
 
 /**
@@ -1823,7 +1829,11 @@ export function paintPanels() {
     // this preview was opened to go over the board (preview.overLive), and a
     // full-height board has nowhere to go but under it.
     const preview = state.preview.open && !covered;
-    const liveUnder = preview && (state.preview.overLive || !docked || state.preview.max);
+    // In the card layout the preview is a side card beside the conversation, so
+    // it covers neither that nor a docked board — unless it is maximized.
+    const cards = cardsOn();
+    const previewCovers = preview && (!cards || state.preview.max);
+    const liveUnder = preview && (cards ? state.preview.max : (state.preview.overLive || !docked || state.preview.max));
 
     // Every surface `main` can hold, as it stood before this paint — so whatever
     // this paint brings on screen can be played in. Only the arrival moves: the
@@ -1845,7 +1855,7 @@ export function paintPanels() {
     paintDockButton();
     // The conversation stays up under a docked board; a whole-screen panel
     // still covers it.
-    dom.conv.hidden = covered || preview || full || !state.current;
+    dom.conv.hidden = covered || previewCovers || full || !state.current;
     dom.placeholder.hidden = covered || preview || state.live.open || Boolean(state.current);
     // Maximize belongs to the preview being on screen, not to the preview
     // existing: opening Settings over it has to bring the rail back.
@@ -1867,10 +1877,18 @@ export function paintPanels() {
     }
     // Sessions, the first segment of the bar's views: lit while nothing covers
     // the conversation, which is what Ctrl+1 (and a click on it) brings back.
-    const bare = !covered && !state.live.open;
+    // In the card layout a board docked beside the conversation is a card in
+    // its row, not a view: Sessions stays the current view and Live wears a
+    // ring that says it is open beside it.
+    const beside = cards && docked && !kept && !dom.conv.hidden;
+    const bare = !covered && (!state.live.open || beside);
+    dom.btnLive.toggleAttribute('data-beside', beside);
+    if (beside) dom.btnLive.classList.remove('on');
     dom.btnSessions.classList.toggle('on', bare);
     dom.btnSessions.setAttribute('aria-pressed', String(bare));
     dom.btnSessions.title = keys.hint('The conversation — closes whichever view covers it', 'view.conversation');
+    // The Preview toggle is pressed while the preview is open.
+    paintToggles();
     // The conversation's box just changed height, and xterm only knows what it
     // is told.
     if (state.current && !dom.conv.hidden) termPane.refit();
@@ -3097,6 +3115,7 @@ initTitlebar();
 // The window's arrangement, classic or activity (web/layout.js). Before the
 // bar's first paint, which sorts its pills by the layout this settles.
 wireLayout();
+wireCards();
 
 // The Settings panel and everything it draws are in web/settings/. These two
 // wire listeners that used to be registered here, and run at the same point.
@@ -4443,12 +4462,15 @@ wireDigest();
 
 // Wrapped, not passed: openNew now takes an options bag, and a MouseEvent is
 // not one.
-dom.tasksCollapse.addEventListener('click', () => showTasks(false));
+// In the card layout a pane's Hide is its card's ×: it closes the card rather
+// than folding it to a strip, which that layout does not have.
+dom.tasksCollapse.addEventListener('click', () => (cardsOn() ? setSuggestedCard(false) : showTasks(false)));
+dom.btnSuggested.addEventListener('click', () => setSuggestedCard(!state.suggestedCard));
 dom.tasksStrip.addEventListener('click', () => showTasks(true));
 
-dom.changesCollapse.addEventListener('click', () => collapseChanges(true));
+dom.changesCollapse.addEventListener('click', () => (cardsOn() ? showChanges(false) : collapseChanges(true)));
 dom.changesStrip.addEventListener('click', () => collapseChanges(false));
-dom.checklistCollapse.addEventListener('click', () => collapseChecklist(true));
+dom.checklistCollapse.addEventListener('click', () => (cardsOn() ? showChecklist(false) : collapseChecklist(true)));
 dom.checklistStrip.addEventListener('click', () => collapseChecklist(false));
 // Refresh means "ask git again about this directory", and only this one — the
 // work-in-flight board's answers for forty other worktrees are not stale
@@ -4556,14 +4578,14 @@ dom.btnChanges.addEventListener('click', () => {
 dom.btnReviews.addEventListener('click', () => {
     if (state.current) showReviews(!state.reviews.on);
 });
-dom.reviewsCollapse.addEventListener('click', () => collapseReviews(true));
+dom.reviewsCollapse.addEventListener('click', () => (cardsOn() ? showReviews(false) : collapseReviews(true)));
 dom.reviewsStrip.addEventListener('click', () => collapseReviews(false));
 dom.reviewsRun.addEventListener('click', (e) => openRunMenu(e));
 
 dom.btnImages.addEventListener('click', () => {
     if (state.current) showImages(!state.images.on);
 });
-dom.imagesCollapse.addEventListener('click', () => collapseImages(true));
+dom.imagesCollapse.addEventListener('click', () => (cardsOn() ? showImages(false) : collapseImages(true)));
 dom.imagesStrip.addEventListener('click', () => collapseImages(false));
 
 dom.btnChecklist.addEventListener('click', () => {
@@ -5104,6 +5126,7 @@ dom.restartGo.addEventListener('click', () => {
 dom.btnLive.addEventListener('click', () => showLive(!state.live.open));
 dom.liveSide.addEventListener('click', () => setDockSide(state.live.dock !== 'side'));
 dom.liveFocus.addEventListener('click', () => setFocus(!state.focus));
+dom.liveClose.addEventListener('click', () => showLive(false));
 dom.focusExit.addEventListener('click', () => setFocus(false));
 dom.btnSessions.addEventListener('click', () => showView('view.conversation'));
 // The dock runs sideways and a mouse wheel only goes up and down.

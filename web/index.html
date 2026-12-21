@@ -53,6 +53,9 @@
 <link rel="stylesheet" href="./css/reviews.css">
 <link rel="stylesheet" href="./css/images.css">
 <link rel="stylesheet" href="./css/palette.css">
+<!-- The card layout (Layout A). Last, because it reshapes what the files above
+     draw; every rule is scoped to `.app` without `data-layout="activity"`. -->
+<link rel="stylesheet" href="./css/cards.css">
 </head>
 <body>
 
@@ -538,6 +541,12 @@
   </nav>
 
   <main class="main">
+    <!-- The card layout's Overview collapsed: a 56px strip beside the
+         conversation when the row has no room for the orchestrator's page
+         (web/cards.js decides; web/orchestrator-page.js draws it). A click opens
+         the page. #orch-page itself is moved to just after it in that layout. -->
+    <div id="over-strip" class="over-strip" hidden role="button" tabindex="0"
+         aria-expanded="false" aria-controls="orch-page"></div>
     <div id="conv" class="conv" hidden>
       <div class="conv-head">
         <button id="btn-back" class="crumb" type="button" hidden>
@@ -573,6 +582,18 @@
                 <!-- How many files this session changed, once the pane has
                      counted them (renderChanges in web/transcript/changes.js). -->
                 <span id="changes-tab-count" class="seg-count" hidden></span>
+              </button>
+              <!-- The Suggested side card (card layout only; web/cards.js shows it):
+                   the follow-ups this session offered, with how many are open. -->
+              <button id="btn-suggested" class="icon-btn" type="button" hidden
+                      title="Suggested follow-ups" aria-pressed="false">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M8.5 15.5a6.5 6.5 0 1 1 7 0V18h-7v-2.5Z" stroke="currentColor" stroke-width="1.7"
+                        stroke-linejoin="round"/>
+                  <path d="M10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+                <span class="act-label">Suggested</span>
+                <span id="tasks-tab-count" class="seg-count" hidden></span>
               </button>
               <button id="btn-term" class="icon-btn" type="button"
                       title="Open a terminal in the working directory" aria-pressed="false">
@@ -671,6 +692,8 @@
                             stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
                     <span class="act-label">Reviews</span>
+                    <!-- How many reviews ran, once the pane has asked (web/cards.js). -->
+                    <span id="reviews-tab-count" class="seg-count" hidden></span>
                   </button>
                   <button id="btn-images" class="icon-btn" type="button"
                           title="Every image in this chat" aria-pressed="false">
@@ -854,7 +877,7 @@
                 <!-- No refresh button: there is nothing to ask again. The list
                      is pushed on the same follow the transcript arrives on. -->
                 <button id="checklist-collapse" class="tasks-collapse" type="button"
-                        title="Put this to one side">Hide</button>
+                        title="Put this to one side"><span class="card-word">Hide</span><svg class="card-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
               </div>
               <div id="checklist-body" class="checklist-body"></div>
             </div>
@@ -886,7 +909,7 @@
                 <span class="tasks-title">Suggested</span>
                 <span id="tasks-count" class="tasks-count"></span>
                 <button id="tasks-collapse" class="tasks-collapse" type="button"
-                        title="Put these to one side">Hide</button>
+                        title="Put these to one side"><span class="card-word">Hide</span><svg class="card-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
               </div>
               <div id="tasks-list" class="tasks-list"></div>
             </div>
@@ -912,9 +935,9 @@
                 <span class="tasks-title">Changed</span>
                 <span id="changes-count" class="tasks-count"></span>
                 <button id="changes-refresh" class="tasks-collapse" type="button"
-                        title="Ask git again">Refresh</button>
+                        title="Ask git again"><span class="card-word">Refresh</span><svg class="card-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
                 <button id="changes-collapse" class="tasks-collapse changes-hide"
-                        type="button" title="Put this to one side">Hide</button>
+                        type="button" title="Put this to one side"><span class="card-word">Hide</span><svg class="card-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
               </div>
               <!-- tabindex so closeDiff can put focus back in here. -1 rather than 0:
            it should be reachable programmatically, not a stop on the way
@@ -935,9 +958,9 @@
                 <span class="tasks-title">Reviews</span>
                 <span id="reviews-count" class="tasks-count"></span>
                 <button id="reviews-run" class="tasks-collapse" type="button"
-                        title="Run one of your review types in this chat" aria-haspopup="menu">Run</button>
+                        title="Run one of your review types in this chat" aria-haspopup="menu"><span class="card-word">Run</span><svg class="card-glyph" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/></svg></button>
                 <button id="reviews-collapse" class="tasks-collapse" type="button"
-                        title="Put this to one side">Hide</button>
+                        title="Put this to one side"><span class="card-word">Hide</span><svg class="card-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
               </div>
               <div id="reviews-body" class="reviews-body" tabindex="-1"></div>
             </div>
@@ -955,7 +978,7 @@
                 <span class="tasks-title">Images</span>
                 <span id="images-count" class="tasks-count"></span>
                 <button id="images-collapse" class="tasks-collapse" type="button"
-                        title="Put this to one side">Hide</button>
+                        title="Put this to one side"><span class="card-word">Hide</span><svg class="card-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
               </div>
               <div id="images-body" class="images-body" tabindex="-1"></div>
             </div>
@@ -1282,7 +1305,7 @@
           <button id="term-restart" class="term-btn" type="button"
                   title="End this shell and start a new one">Restart</button>
           <button id="term-close" class="term-btn" type="button"
-                  title="Hide the terminal — the shell keeps running">Hide</button>
+                  title="Hide the terminal — the shell keeps running"><span class="card-word">Hide</span><svg class="card-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
         </div>
         <div id="term-body" class="term-body"></div>
       </section>
@@ -1299,6 +1322,13 @@
         </div>
       </aside>
     </div>
+
+    <!-- The card layout's side cards: whichever of the conversation's panes
+         are open, moved in here by web/layout.js in a fixed order (Changes,
+         Reviews, Suggested, Checklist, Images, Terminal, Preview) and laid out
+         by web/cards.js. Empty and hidden in the activity layout, whose panes
+         stay where this page puts them. -->
+    <div id="side-cards" class="side-cards" hidden></div>
 
     <!-- The browser preview: a dev server's page in the window. DevBrowser's
          toolbar, left to right, minus its OS-window presets — see
@@ -1471,6 +1501,9 @@
       <header class="live-head">
         <div>
           <h1 class="live-title">Live</h1>
+          <!-- The card layout's count beside the title: the sessions waiting on
+               you, as on the Live button (paintLiveBadge). -->
+          <span id="live-count" class="tasks-count live-count" hidden></span>
           <p id="live-sub" class="live-sub">Every session with a process, and what
             it is waiting on.</p>
         </div>
@@ -1498,6 +1531,14 @@
                   stroke-linejoin="round"/>
           </svg>
           <span>Focus</span>
+        </button>
+        <!-- The card layout's ×, on the board docked beside the conversation
+             as a card. Hidden anywhere else (web/css/cards.css). -->
+        <button id="live-close" class="live-btn live-close" type="button"
+                title="Close the Live Board" aria-label="Close the Live Board">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
         </button>
       </header>
       <div id="live-body" class="live-body"></div>

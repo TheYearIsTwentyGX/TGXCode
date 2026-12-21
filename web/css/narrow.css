@@ -11,6 +11,9 @@
  * web/styles.css, and concatenated in that order they reproduce it exactly, so
  * the cascade is unchanged. A rule that moves between these files moves in the
  * cascade too: check what it now comes before and after.
+ *
+ * The card layout's narrow rule (side cards over the conversation rather than
+ * beside it) is at the end of cards.css, which is linked after this file.
  */
 
 /* ── narrow windows ──────────────────────────────────────────────────── */

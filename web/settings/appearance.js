@@ -77,8 +77,10 @@ export function themePicker(value, disabled, save) {
 // order. The cards wear the window's own colours — a layout is not a palette —
 // and draw a sketch of where things go instead of a colour strip.
 export const LAYOUTS = [
-    { id: 'classic', name: 'Classic',
-        blurb: 'Views along a top bar; Changes and Terminal beside the title.' },
+    // `classic` is the stored value from before the cards; the name kept so
+    // every saved settings file still means the default.
+    { id: 'classic', name: 'Cards',
+        blurb: 'Every section a card; Changes, Reviews, Suggested, Terminal and Preview open beside the conversation.' },
     { id: 'activity', name: 'Activity bar',
         blurb: 'Views in a column down the left; a breadcrumb strip and a side panel for Changes, Terminal and Preview.' },
 ];

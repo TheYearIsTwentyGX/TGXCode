@@ -260,12 +260,18 @@ function changesTree(d) {
  */
 function scopeSwitch() {
     const on = state.changes.scope;
+    // Both wordings; a narrow side card (web/css/cards.css) shows the short one.
+    // Whichever is not shown is display: none, so it is not in the name either.
+    const words = (long, short) => [
+        html`<span class="ch-long">${long}</span>`,
+        html`<span class="ch-short">${short}</span>`,
+    ];
     const btn = (scope, label, tip) => html`<button type="button" class="diff-seg-btn"
             aria-pressed=${String(on === scope)} title=${tip}
             onClick=${() => setChangesScope(scope)}>${label}</button>`;
     return html`<div key="scope" class="ch-scope" role="group" aria-label="Which changes">
-        ${btn('session', 'Whole session', 'Every file this session changed')}
-        ${btn('turn', 'Since your last message', 'Only what changed after the last message that started a turn')}
+        ${btn('session', words('Whole session', 'Session'), 'Every file this session changed')}
+        ${btn('turn', words('Since your last message', 'Since last'), 'Only what changed after the last message that started a turn')}
     </div>`;
 }
 

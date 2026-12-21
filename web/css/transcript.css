@@ -1384,6 +1384,7 @@
     background: var(--s1);
 }
 .ch-scope .diff-seg-btn { height: 22px; padding: 0 var(--sp-5); font-size: var(--fs-xs); }
+.ch-scope .ch-short { display: none; }
 
 /* A Viewed box beside each edited file. A viewed row goes quiet rather than
    away: the count beside the heading is what says how far through you are. */
