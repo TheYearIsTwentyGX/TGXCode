@@ -40,9 +40,12 @@ const TOOLBAR = [
     { id: 'tasks', node: 'btnTaskboard', name: 'Tasks', icon: true },
     { id: 'live', node: 'btnLive', name: 'Live', icon: true },
     { id: 'dashboard', node: 'btnDash', name: 'Dashboard', icon: true },
-    { id: 'analytics', node: 'btnAnalytics', name: 'Analytics', icon: true },
-    { id: 'history', node: 'btnNotes', name: 'History', icon: true },
-    { id: 'drafts', node: 'btnDrafts', name: 'Drafts', icon: true },
+    // Analytics, History and Drafts start in More (Layout A): the bar's views
+    // are the four you watch, with their words, and these three are places you
+    // go now and then. Their counts still show, added up on More's own badge.
+    { id: 'analytics', node: 'btnAnalytics', name: 'Analytics', icon: true, start: 'more' },
+    { id: 'history', node: 'btnNotes', name: 'History', icon: true, start: 'more' },
+    { id: 'drafts', node: 'btnDrafts', name: 'Drafts', icon: true, start: 'more' },
     { id: 'schedules', node: 'btnSched', name: 'Schedules', icon: true },
     // In the More menu until somebody moves it: configuration you visit, not a
     // board you watch, and the bar is already full. `start` is where a layout
@@ -85,6 +88,11 @@ function toolbarLayout() {
 const toolbarItems = (layout) => layout.map(o => ({ id: o.def.id, place: o.place, label: o.label }));
 
 export function paintToolbar() {
+    // The chord that focuses the search box, on its right edge — rebound or
+    // unbound in the keyboard settings, which repaint the toolbar on save.
+    const chord = keys.label('rail.filter');
+    dom.searchKbd.textContent = chord;
+    dom.searchKbd.hidden = !chord;
     fit.prev = null;
     place([]);
     fitBar();
@@ -100,7 +108,6 @@ export function paintToolbar() {
  * paintBarMore()'s observer, no box changing size for fitBar()'s.
  */
 function place(spill) {
-    const bar = dom.barMoreWrap.parentElement;
     const onBar = [];
     const inMenu = [];
     const spilled = [];
@@ -135,7 +142,15 @@ function place(spill) {
             else node.setAttribute('aria-label', def.name);
         }
     }
-    arrange(bar, onBar, dom.barMoreWrap);
+    // Two groups on the bar (Layout A): the views as one segmented control,
+    // and after the spacer the window-state pills with Settings at the end.
+    // Order is kept within each; across them it no longer means anything,
+    // since a view and a pill do not share a row to be ordered on.
+    const views = onBar.filter(n => !isState(n) && n !== dom.btnSettings);
+    const states = onBar.filter(n => isState(n));
+    if (onBar.includes(dom.btnSettings)) states.push(dom.btnSettings);
+    arrange(dom.barNav, views, dom.barMoreWrap);
+    arrange(dom.barState, states, null);
     arrange(dom.barMoreMenu, [...spilled, ...inMenu], null);
     dockPhoneInstalls();
     paintBarMore();
@@ -159,12 +174,16 @@ function arrange(parent, nodes, before) {
 // every painter that lights one or hides it (Restart without a process, the
 // orchestrator button on a worker) goes on finding it by id.
 //
-// Two places, shown and hidden, and no More menu: the row is short enough not
-// to need one. Hidden is `data-bar-hidden` rather than `hidden`, which those
-// painters own — and which the palette reads, so a hidden button's entry is
-// still offered whenever the button would have been. `group` is which of the
-// three runs it sits in; a button moves within its run and not out of it, and
-// a run with nothing showing takes its divider with it (transcript.css).
+// Two places, shown and hidden. Hidden is `data-bar-hidden` rather than
+// `hidden`, which those painters own — and which the palette reads, so a hidden
+// button's entry is still offered whenever the button would have been.
+//
+// Shown means one of two spots (Layout A): Changes and Terminal, the panes you
+// flip between while reading, are a segmented control beside the title
+// (CONV_SEG), and every other button is a row of the ⋯ menu after it. `group`
+// is which of the menu's three runs a row sits in; a button moves within its
+// run and not out of it, and a run with nothing showing takes its divider with
+// it (transcript.css).
 const CONV_TOOLBAR = [
     { id: 'orchestrator', node: 'btnOrch', name: 'Orchestrator', group: 0,
         note: 'Not on a worker, which cannot be one.' },
@@ -185,11 +204,74 @@ function convLayout() {
     return inGroups(resolveLayout(CONV_TOOLBAR, BOOT_PREFS.toolbar && BOOT_PREFS.toolbar.conversation));
 }
 
+const CONV_SEG = new Set(['changes', 'terminal']);
+
 function paintConvToolbar() {
-    const groups = dom.btnOrch.closest('.conv-actions').querySelectorAll(':scope > .conv-act-group');
+    const groups = dom.convMoreMenu.querySelectorAll(':scope > .conv-act-group');
     const layout = convLayout();
-    groups.forEach((g, n) => arrange(g, layout.filter(o => o.def.group === n).map(o => dom[o.def.node]), null));
+    arrange(dom.convSeg, layout.filter(o => CONV_SEG.has(o.def.id)).map(o => dom[o.def.node]), null);
+    groups.forEach((g, n) => arrange(g, layout.filter(o => !CONV_SEG.has(o.def.id) && o.def.group === n)
+        .map(o => dom[o.def.node]), null));
     for (const { def, place: where } of layout) dom[def.node].toggleAttribute('data-bar-hidden', where === 'hidden');
+    paintConvMore();
+}
+
+// The ⋯ menu's rows: what is in it and showing. Restart and the orchestrator
+// button come and go with the session, so this is asked again on every change.
+const convMoreRows = () => [...dom.convMoreMenu.querySelectorAll('.conv-act-group > button')]
+    .filter(n => !n.hidden && !n.hasAttribute('data-bar-hidden'));
+
+function paintConvMore() {
+    const rows = convMoreRows();
+    dom.convMoreWrap.hidden = !rows.length;
+    if (!rows.length && !dom.convMoreMenu.hidden) showConvMore(false);
+    // Lit while something it holds is (the checklist or images pane open).
+    dom.convMore.classList.toggle('on', rows.some(n => n.classList.contains('on')
+        && n !== dom.btnPin && n !== dom.btnArchive && n !== dom.btnOrch));
+}
+
+export function showConvMore(on) {
+    if (on && dom.convMoreWrap.hidden) return;
+    if (on === isUp(dom.convMoreMenu)) return;
+    present(dom.convMoreMenu, on, { as: 'menu' });
+    dom.convMore.setAttribute('aria-expanded', String(on));
+}
+
+function wireConvMore() {
+    dom.convMore.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showConvMore(!isUp(dom.convMoreMenu));
+    });
+    dom.convMore.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        showConvMore(true);
+        const rows = convMoreRows();
+        (e.key === 'ArrowDown' ? rows[0] : rows[rows.length - 1])?.focus();
+    });
+    dom.convMoreWrap.addEventListener('keydown', (e) => {
+        if (dom.convMoreMenu.hidden) return;
+        const rows = convMoreRows();
+        const i = rows.indexOf(document.activeElement);
+        const go = (n) => { e.preventDefault(); rows[((n % rows.length) + rows.length) % rows.length].focus(); };
+        if (e.key === 'Escape') { e.stopPropagation(); showConvMore(false); dom.convMore.focus(); }
+        else if (i < 0) return;
+        else if (e.key === 'ArrowDown') go(i + 1);
+        else if (e.key === 'ArrowUp') go(i - 1);
+        else if (e.key === 'Home') go(0);
+        else if (e.key === 'End') go(-1);
+        else if (e.key === 'Tab') showConvMore(false);
+    });
+    // Choosing a row closes the menu; its own listener has already run.
+    dom.convMoreMenu.addEventListener('click', (e) => {
+        if (e.target.closest('button')) showConvMore(false);
+    });
+    document.addEventListener('click', (e) => {
+        if (!dom.convMoreMenu.hidden && !e.target.closest('.conv-more-wrap')) showConvMore(false);
+    });
+    new MutationObserver(paintConvMore).observe(dom.convMoreMenu, {
+        subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'data-bar-hidden'],
+    });
 }
 
 // ── fitting the bar to the window ────────────────────────────────────────
@@ -223,12 +305,11 @@ function fitBar() {
     // `hidden`, not isUp(): a menu playing its exit is still on screen.
     if (!dom.barMoreMenu.hidden) { fit.pending = true; return; }
     fit.pending = false;
-    const bar = dom.barMoreWrap.parentElement;
+    const bar = barOf();
     const focused = document.activeElement;
 
     place([]);
     bar.classList.remove('compact');
-    markGroups(bar);
     const full = measure(bar);
     bar.classList.add('compact');
     const compact = measure(bar);
@@ -247,7 +328,6 @@ function fitBar() {
     });
     bar.classList.toggle('compact', next.compact);
     place(next.spill);
-    markGroups(bar);
     fit.prev = next;
     fit.prevAvail = full.avail;
     if (focused && focused !== document.activeElement && focused.isConnected) focused.focus();
@@ -258,53 +338,66 @@ function scheduleFit() {
     fit.frame = requestAnimationFrame(() => { fit.frame = 0; fitBar(); });
 }
 
-/** Widths of everything on the bar, as planBar() wants them. */
+const barOf = () => dom.barNav.closest('.bar');
+
+/**
+ * Widths of everything on the bar, as planBar() wants them.
+ *
+ * The bar holds two groups (.bar-group: the views' segmented control and the
+ * state pills), and an item's cost is its width plus the gap after it in
+ * whichever row it sits. A group costs its own chrome — padding, border,
+ * margins and the bar's gap after it — less the one inner gap its last child
+ * does not have.
+ */
 function measure(bar) {
     const cs = getComputedStyle(bar);
-    const gap = parseFloat(cs.columnGap) || 0;
     const avail = bar.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const byNode = new Map(TOOLBAR.map(d => [dom[d.node], d]));
     const items = [];
     let fixed = 0;
     let more = 0;
-    let shown = 0;
     let reserve = 0;
-    for (const n of bar.children) {
-        if (!n.getClientRects().length) continue;
-        const st = getComputedStyle(n);
-        // Out of flow (the sr-only live region) takes no room and no gap.
-        if (st.position === 'absolute' || st.position === 'fixed') continue;
-        shown++;
-        // The spacer is the titlebar's drag strip (web/titlebar.js): its floor
-        // is reserved rather than measured, since it grows into whatever is
-        // left and its width is otherwise only the slack of this layout.
-        if (n.classList.contains('bar-spacer')) {
-            reserve = (parseFloat(st.minWidth) || 0) + gap;
-            continue;
+    const px = (st, ...k) => k.reduce((n, p) => n + (parseFloat(st[p]) || 0), 0);
+    const walk = (row, gap) => {
+        let shown = 0;
+        for (const n of row.children) {
+            if (!n.getClientRects().length) continue;
+            const st = getComputedStyle(n);
+            // Out of flow (the sr-only live region) takes no room and no gap.
+            if (st.position === 'absolute' || st.position === 'fixed') continue;
+            shown++;
+            // The spacer is the titlebar's drag strip (web/titlebar.js): its floor
+            // is reserved rather than measured, since it grows into whatever is
+            // left and its width is otherwise only the slack of this layout.
+            if (n.classList.contains('bar-spacer')) {
+                reserve = (parseFloat(st.minWidth) || 0) + gap;
+                continue;
+            }
+            const margins = px(st, 'marginLeft', 'marginRight');
+            if (n.classList.contains('bar-group')) {
+                const inner = parseFloat(st.columnGap) || 0;
+                const inside = walk(n, inner);
+                fixed += margins + gap + (inside ? -inner : 0)
+                    + px(st, 'paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth');
+                continue;
+            }
+            // The search box grows into whatever is left, so it costs only what it
+            // will not shrink below.
+            const w = (n.classList.contains('bar-search') ? parseFloat(st.minWidth) || 0 : n.getBoundingClientRect().width)
+                + margins + gap;
+            const def = byNode.get(n);
+            if (n === dom.barMoreWrap) more = w;
+            else if (def) items.push({ id: def.id, full: w, spillable: !def.places || def.places.includes('more') });
+            else fixed += w;
         }
-        // The search box grows into whatever is left, so it costs only what it
-        // will not shrink below.
-        const w = (n.classList.contains('bar-search') ? parseFloat(st.minWidth) || 0 : n.getBoundingClientRect().width)
-            + parseFloat(st.marginLeft) + parseFloat(st.marginRight) + gap;
-        const def = byNode.get(n);
-        if (n === dom.barMoreWrap) more = w;
-        else if (def) items.push({ id: def.id, full: w, spillable: !def.places || def.places.includes('more') });
-        else fixed += w;
-    }
-    // The More button is measured only while it shows; otherwise a square.
-    if (!more) more = 34 + gap;
-    return { avail: avail + (shown ? gap : 0), fixed, items, more, reserve };
-}
-
-/** Mark the first of each run of view buttons or state pills. */
-function markGroups(bar) {
-    let last = null;
-    for (const n of bar.querySelectorAll(':scope > :is(.bar-btn, .quota-wrap, .db-status, .bar-more-wrap)')) {
-        if (!n.getClientRects().length) { n.removeAttribute('data-group-start'); continue; }
-        const kind = isState(n) ? 'state' : 'view';
-        n.toggleAttribute('data-group-start', last !== null && kind !== last);
-        last = kind;
-    }
+        return shown;
+    };
+    const barGap = parseFloat(cs.columnGap) || 0;
+    const shown = walk(bar, barGap);
+    // The More button is measured only while it shows; otherwise its label's
+    // width, about what "More ▾" takes, with the views' gap.
+    if (!more) more = 72 + (parseFloat(getComputedStyle(dom.barNav).columnGap) || 0);
+    return { avail: avail + (shown ? barGap : 0), fixed, items, more, reserve };
 }
 
 /**
@@ -406,10 +499,11 @@ export function wireToolbar() {
         attributes: true, attributeFilter: ['hidden', 'class', 'data-bar-hidden'],
     });
 
+    wireConvMore();
     paintToolbar();
 
     const ro = new ResizeObserver(scheduleFit);
-    ro.observe(dom.barMoreWrap.parentElement);
+    ro.observe(barOf());
     for (const def of TOOLBAR) ro.observe(dom[def.node]);
     ro.observe(dom.cvWrap);
     ro.observe(dom.cxvWrap);

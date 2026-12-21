@@ -67,294 +67,348 @@
       <input id="search" type="search" placeholder="Filter sessions" autocomplete="off"
              aria-label="Filter sessions"
              title="Filter the rail by title — press Enter to search inside every transcript">
+      <!-- The chord that lands here (rail.filter), painted by web/settings/toolbar.js
+           from the keyboard settings; hidden while it is unbound. -->
+      <kbd id="search-kbd" class="bar-kbd" hidden></kbd>
     </label>
+
+    <!-- The views, as one segmented control (Layout A). Sessions is the
+         conversation itself: lit while no whole-screen view covers it, and a
+         click closes whichever one does. The rest are moved in and out of here,
+         and into More, by paintToolbar() in web/settings/toolbar.js; nothing
+         reaches them by position. -->
+    <nav id="bar-nav" class="bar-nav bar-group" aria-label="Views">
+      <button id="btn-sessions" class="bar-btn" type="button" aria-pressed="true"
+              title="The open conversation — closes whichever view covers it">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z"
+                stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        </svg>
+        <span>Sessions</span>
+      </button>
+
+      <!-- Everything outstanding at once: open tasks beside every session that is
+           not archived, in a column per state. The widest of the four views, and
+           so the first of them. -->
+      <button id="btn-taskboard" class="bar-btn" type="button" aria-pressed="false"
+              title="Everything outstanding, by state">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3.2" y="4.2" width="5.2" height="15.6" rx="1.8"
+                stroke="currentColor" stroke-width="1.7"/>
+          <rect x="9.9" y="4.2" width="5.2" height="10.4" rx="1.8"
+                stroke="currentColor" stroke-width="1.7"/>
+          <rect x="16.6" y="4.2" width="4.2" height="6.6" rx="1.8"
+                stroke="currentColor" stroke-width="1.7"/>
+        </svg>
+        <span>Tasks</span>
+        <span id="tb-badge" class="bar-badge" hidden></span>
+      </button>
+
+      <!-- Every session that is running right now, on one screen. The rail is one
+           conversation at a time by design; this is the view for the afternoon
+           when five agents are working and one of them is stuck. -->
+      <button id="btn-live" class="bar-btn" type="button" aria-pressed="false"
+              title="Every session running right now">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.1" fill="currentColor"/>
+          <path d="M6.6 17.4a7.6 7.6 0 0 1 0-10.8M17.4 6.6a7.6 7.6 0 0 1 0 10.8"
+                stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <span>Live</span>
+        <span id="live-badge" class="bar-badge" hidden></span>
+      </button>
+
+      <!-- The way back. Focus mode hides the board's own header along with
+           everything else, so the button that turned it on goes with it — this is
+           the one piece of chrome that has to survive. Escape does it too. -->
+      <button id="focus-exit" class="bar-btn" type="button"
+              title="Leave focus mode (Esc)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
+                stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+                stroke-linejoin="round"/>
+        </svg>
+        <span>Exit focus</span>
+      </button>
+
+      <!-- Work that is finished with the conversation but not with you: changes
+           nobody committed, pull requests nobody merged. -->
+      <button id="btn-dash" class="bar-btn" type="button" aria-pressed="false"
+              title="Uncommitted changes and open pull requests, by project">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3.2" y="4.2" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.7"/>
+          <rect x="13.8" y="4.2" width="7" height="11.5" rx="2" stroke="currentColor" stroke-width="1.7"/>
+          <rect x="3.2" y="14" width="7" height="5.8" rx="2" stroke="currentColor" stroke-width="1.7"/>
+        </svg>
+        <span>Dashboard</span>
+        <span id="dash-badge" class="bar-badge" hidden></span>
+      </button>
+
+      <!-- Tokens, and what they would have cost on the API, by day and project.
+           API-equivalent: on a subscription nobody is billed this figure. -->
+      <button id="btn-analytics" class="bar-btn" type="button" aria-pressed="false"
+              title="Tokens and API-equivalent cost, by day and project">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 20h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <rect x="5.5" y="11" width="3" height="6" rx="1" stroke="currentColor" stroke-width="1.6"/>
+          <rect x="10.5" y="6" width="3" height="11" rx="1" stroke="currentColor" stroke-width="1.6"/>
+          <rect x="15.5" y="9" width="3" height="8" rx="1" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+        <span>Analytics</span>
+      </button>
+
+      <!-- Every hook that can run in a project, and the editor for them. Starts in
+           the More menu (see TOOLBAR in web/settings/toolbar.js): it is a page
+           you visit to configure, not one you watch. -->
+      <button id="btn-hooks" class="bar-btn" type="button" aria-pressed="false"
+              title="Hooks — what runs when, from every file, plugin and skill">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M7 4v7a5 5 0 0 0 10 0V8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <path d="M14 10.5l3-3 3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="7" cy="4" r="1.6" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M5 20h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <span>Hooks</span>
+      </button>
+
+      <!-- Every skill Claude Code and Codex can load, and the importer. In the
+           More menu beside Hooks, for the same reason. -->
+      <button id="btn-skills" class="bar-btn" type="button" aria-pressed="false"
+              title="Skills — Claude Code’s and Codex’s, edit them or import new ones">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        </svg>
+        <span>Skills</span>
+      </button>
+
+      <!-- The MCP servers both runtimes load, and Claude Code's subagents: files you
+           visit to configure, in the More menu beside Skills. -->
+      <button id="btn-mcp" class="bar-btn" type="button" aria-pressed="false"
+              title="MCP servers — Claude Code’s and Codex’s: add, edit, switch off, import, check">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+          <rect x="3" y="14" width="18" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
+          <circle cx="7" cy="7" r="1" fill="currentColor"/><circle cx="7" cy="17" r="1" fill="currentColor"/>
+        </svg>
+        <span>MCP</span>
+      </button>
+      <button id="btn-subagents" class="bar-btn" type="button" aria-pressed="false"
+              title="Subagents — Claude Code’s .claude/agents: create and edit them">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+        <span>Subagents</span>
+      </button>
+
+      <!-- What already reached you, after the fact. A toast is gone the moment
+           Windows decides it is, and then there is nothing anywhere that says what
+           it was — so the bridge writes every one of these down and this is where
+           you read them back. -->
+      <button id="btn-notes" class="bar-btn" type="button" aria-pressed="false"
+              title="Everything that has reached out to you">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="5" cy="6.5" r="1.5" fill="currentColor"/>
+          <circle cx="5" cy="12" r="1.5" fill="currentColor"/>
+          <circle cx="5" cy="17.5" r="1.5" fill="currentColor"/>
+          <path d="M10 6.5h10M10 12h10M10 17.5h6.5" stroke="currentColor"
+                stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <span>History</span>
+        <span id="notes-badge" class="bar-badge" hidden></span>
+      </button>
+
+      <!-- Work set up but not started: a whole first message, with its directory,
+           model and permission mode already chosen, waiting for a merge or for
+           quota. Last in the bar and last on the Ctrl ladder, which is the same
+           ordering the rest of it follows — most demanding to least, and a draft
+           demands nothing yet. -->
+      <button id="btn-drafts" class="bar-btn" type="button" aria-pressed="false"
+              title="Sessions set up but not started">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M5.5 3.7h8.2l4.8 4.8v11.8a1.8 1.8 0 0 1-1.8 1.8H5.5a1.8 1.8 0 0 1-1.8-1.8V5.5a1.8 1.8 0 0 1 1.8-1.8Z"
+                stroke="currentColor" stroke-width="1.7"/>
+          <path d="M13.4 3.9v4.7h4.7" stroke="currentColor" stroke-width="1.7"/>
+          <path d="M7.6 13.2h7M7.6 16.8h4.4" stroke="currentColor"
+                stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <span>Drafts</span>
+        <span id="dr-badge" class="bar-badge" hidden></span>
+      </button>
+
+      <!-- Sessions that start on a clock. After Drafts on the ladder because it is
+           the least demanding thing here by the same measure: a draft is waiting
+           for you, and a schedule is not waiting for anything. The badge counts
+           what is armed, not what is stored — a paused schedule is not news. -->
+      <button id="btn-sched" class="bar-btn" type="button" aria-pressed="false"
+              title="Sessions that start on a clock">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="13" r="8.3" stroke="currentColor" stroke-width="1.7"/>
+          <path d="M12 9.1V13l2.8 1.8" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M8.6 2.9 6.2 4.7M15.4 2.9l2.4 1.8" stroke="currentColor"
+                stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <span>Schedules</span>
+        <span id="sched-badge" class="bar-badge" hidden></span>
+      </button>
+
+      <!-- What the Toolbar settings put away rather than hid. Everything above,
+           from Tasks to DevBrowser, is moved by paintToolbar() rather than drawn
+           by it — into this menu, back onto the bar in the order you chose, or
+           out of sight — so each button keeps its listeners, its badge and its
+           id wherever it ends up. Last in the bar and hidden while it holds
+           nothing; its own badge adds up the counts it is hiding. -->
+      <div class="bar-more-wrap" id="bar-more-wrap" hidden>
+        <button id="bar-more" class="bar-btn" type="button"
+                aria-expanded="false" aria-controls="bar-more-menu" title="More">
+          <svg class="more-dots" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="5.5" cy="12" r="1.7" fill="currentColor"/>
+            <circle cx="12" cy="12" r="1.7" fill="currentColor"/>
+            <circle cx="18.5" cy="12" r="1.7" fill="currentColor"/>
+          </svg>
+          <span>More</span>
+          <svg class="more-chev" width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.4"
+                  stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span id="bar-more-badge" class="bar-badge" hidden></span>
+        </button>
+        <div id="bar-more-menu" class="bar-more-menu" role="group" aria-label="More" hidden></div>
+      </div>
+    </nav>
 
     <span class="bar-spacer"></span>
 
-    <!-- Everything outstanding at once: open tasks beside every session that is
-         not archived, in a column per state. The widest of the four views, and
-         so the first of them. -->
-    <button id="btn-taskboard" class="bar-btn" type="button" aria-pressed="false"
-            title="Everything outstanding, by state">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="3.2" y="4.2" width="5.2" height="15.6" rx="1.8"
-              stroke="currentColor" stroke-width="1.7"/>
-        <rect x="9.9" y="4.2" width="5.2" height="10.4" rx="1.8"
-              stroke="currentColor" stroke-width="1.7"/>
-        <rect x="16.6" y="4.2" width="4.2" height="6.6" rx="1.8"
-              stroke="currentColor" stroke-width="1.7"/>
-      </svg>
-      <span>Tasks</span>
-      <span id="tb-badge" class="bar-badge" hidden></span>
-    </button>
+    <!-- What the machine is doing rather than a place to go: the version and
+         phone pills, quota, DevBrowser, and Settings last. paintToolbar() keeps
+         them here in the order Settings gave them, Settings at the end. -->
+    <div id="bar-state" class="bar-state bar-group">
+      <!-- How much of the 5-hour window and the week are gone. Beside DevBrowser
+           because it is the same kind of thing: the state of the machine rather
+           than a place to go.
 
-    <!-- Every session that is running right now, on one screen. The rail is one
-         conversation at a time by design; this is the view for the afternoon
-         when five agents are working and one of them is stuck. -->
-    <button id="btn-live" class="bar-btn" type="button" aria-pressed="false"
-            title="Every session running right now">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="3.1" fill="currentColor"/>
-        <path d="M6.6 17.4a7.6 7.6 0 0 1 0-10.8M17.4 6.6a7.6 7.6 0 0 1 0 10.8"
-              stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-      </svg>
-      <span>Live</span>
-      <span id="live-badge" class="bar-badge" hidden></span>
-    </button>
-
-    <!-- The way back. Focus mode hides the board's own header along with
-         everything else, so the button that turned it on goes with it — this is
-         the one piece of chrome that has to survive. Escape does it too. -->
-    <button id="focus-exit" class="bar-btn" type="button"
-            title="Leave focus mode (Esc)">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
-              stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-              stroke-linejoin="round"/>
-      </svg>
-      <span>Exit focus</span>
-    </button>
-
-    <!-- Work that is finished with the conversation but not with you: changes
-         nobody committed, pull requests nobody merged. -->
-    <button id="btn-dash" class="bar-btn" type="button" aria-pressed="false"
-            title="Uncommitted changes and open pull requests, by project">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="3.2" y="4.2" width="7" height="7" rx="2" stroke="currentColor" stroke-width="1.7"/>
-        <rect x="13.8" y="4.2" width="7" height="11.5" rx="2" stroke="currentColor" stroke-width="1.7"/>
-        <rect x="3.2" y="14" width="7" height="5.8" rx="2" stroke="currentColor" stroke-width="1.7"/>
-      </svg>
-      <span>Dashboard</span>
-      <span id="dash-badge" class="bar-badge" hidden></span>
-    </button>
-
-    <!-- Tokens, and what they would have cost on the API, by day and project.
-         API-equivalent: on a subscription nobody is billed this figure. -->
-    <button id="btn-analytics" class="bar-btn" type="button" aria-pressed="false"
-            title="Tokens and API-equivalent cost, by day and project">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M4 20h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-        <rect x="5.5" y="11" width="3" height="6" rx="1" stroke="currentColor" stroke-width="1.6"/>
-        <rect x="10.5" y="6" width="3" height="11" rx="1" stroke="currentColor" stroke-width="1.6"/>
-        <rect x="15.5" y="9" width="3" height="8" rx="1" stroke="currentColor" stroke-width="1.6"/>
-      </svg>
-      <span>Analytics</span>
-    </button>
-
-    <!-- Every hook that can run in a project, and the editor for them. Starts in
-         the More menu (see TOOLBAR in web/settings/toolbar.js): it is a page
-         you visit to configure, not one you watch. -->
-    <button id="btn-hooks" class="bar-btn" type="button" aria-pressed="false"
-            title="Hooks — what runs when, from every file, plugin and skill">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M7 4v7a5 5 0 0 0 10 0V8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-        <path d="M14 10.5l3-3 3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="7" cy="4" r="1.6" stroke="currentColor" stroke-width="1.5"/>
-        <path d="M5 20h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-      </svg>
-      <span>Hooks</span>
-    </button>
-
-    <!-- Every skill Claude Code and Codex can load, and the importer. In the
-         More menu beside Hooks, for the same reason. -->
-    <button id="btn-skills" class="bar-btn" type="button" aria-pressed="false"
-            title="Skills — Claude Code’s and Codex’s, edit them or import new ones">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-      </svg>
-      <span>Skills</span>
-    </button>
-
-    <!-- The MCP servers both runtimes load, and Claude Code's subagents: files you
-         visit to configure, in the More menu beside Skills. -->
-    <button id="btn-mcp" class="bar-btn" type="button" aria-pressed="false"
-            title="MCP servers — Claude Code’s and Codex’s: add, edit, switch off, import, check">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="3" y="4" width="18" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
-        <rect x="3" y="14" width="18" height="6" rx="1.5" stroke="currentColor" stroke-width="1.6"/>
-        <circle cx="7" cy="7" r="1" fill="currentColor"/><circle cx="7" cy="17" r="1" fill="currentColor"/>
-      </svg>
-      <span>MCP</span>
-    </button>
-    <button id="btn-subagents" class="bar-btn" type="button" aria-pressed="false"
-            title="Subagents — Claude Code’s .claude/agents: create and edit them">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="1.6"/>
-        <path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-      </svg>
-      <span>Subagents</span>
-    </button>
-
-    <!-- What already reached you, after the fact. A toast is gone the moment
-         Windows decides it is, and then there is nothing anywhere that says what
-         it was — so the bridge writes every one of these down and this is where
-         you read them back. -->
-    <button id="btn-notes" class="bar-btn" type="button" aria-pressed="false"
-            title="Everything that has reached out to you">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="5" cy="6.5" r="1.5" fill="currentColor"/>
-        <circle cx="5" cy="12" r="1.5" fill="currentColor"/>
-        <circle cx="5" cy="17.5" r="1.5" fill="currentColor"/>
-        <path d="M10 6.5h10M10 12h10M10 17.5h6.5" stroke="currentColor"
-              stroke-width="1.7" stroke-linecap="round"/>
-      </svg>
-      <span>History</span>
-      <span id="notes-badge" class="bar-badge" hidden></span>
-    </button>
-
-    <!-- Work set up but not started: a whole first message, with its directory,
-         model and permission mode already chosen, waiting for a merge or for
-         quota. Last in the bar and last on the Ctrl ladder, which is the same
-         ordering the rest of it follows — most demanding to least, and a draft
-         demands nothing yet. -->
-    <button id="btn-drafts" class="bar-btn" type="button" aria-pressed="false"
-            title="Sessions set up but not started">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <path d="M5.5 3.7h8.2l4.8 4.8v11.8a1.8 1.8 0 0 1-1.8 1.8H5.5a1.8 1.8 0 0 1-1.8-1.8V5.5a1.8 1.8 0 0 1 1.8-1.8Z"
-              stroke="currentColor" stroke-width="1.7"/>
-        <path d="M13.4 3.9v4.7h4.7" stroke="currentColor" stroke-width="1.7"/>
-        <path d="M7.6 13.2h7M7.6 16.8h4.4" stroke="currentColor"
-              stroke-width="1.7" stroke-linecap="round"/>
-      </svg>
-      <span>Drafts</span>
-      <span id="dr-badge" class="bar-badge" hidden></span>
-    </button>
-
-    <!-- Sessions that start on a clock. After Drafts on the ladder because it is
-         the least demanding thing here by the same measure: a draft is waiting
-         for you, and a schedule is not waiting for anything. The badge counts
-         what is armed, not what is stored — a paused schedule is not news. -->
-    <button id="btn-sched" class="bar-btn" type="button" aria-pressed="false"
-            title="Sessions that start on a clock">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="13" r="8.3" stroke="currentColor" stroke-width="1.7"/>
-        <path d="M12 9.1V13l2.8 1.8" stroke="currentColor" stroke-width="1.7"
-              stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M8.6 2.9 6.2 4.7M15.4 2.9l2.4 1.8" stroke="currentColor"
-              stroke-width="1.7" stroke-linecap="round"/>
-      </svg>
-      <span>Schedules</span>
-      <span id="sched-badge" class="bar-badge" hidden></span>
-    </button>
-
-    <!-- How you want the app to behave. Icon-only and last on the ladder for the
-         same reason: it is the one view that is not about work at all, so it
-         earns a place to go and not a word of the bar. -->
-    <button id="btn-settings" class="bar-btn icon-only" type="button" aria-pressed="false"
-            title="Settings">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="3.1" stroke="currentColor" stroke-width="1.7"/>
-        <path d="M12 2.9l1.5 2.2 2.6-.6.6 2.6 2.2 1.5-1.2 2.4 1.2 2.4-2.2 1.5-.6 2.6-2.6-.6L12 21.1l-1.5-2.2-2.6.6-.6-2.6-2.2-1.5 1.2-2.4-1.2-2.4 2.2-1.5.6-2.6 2.6.6L12 2.9Z"
-              stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-      </svg>
-      <!-- Hidden by default through .icon-only, which paintToolbar() sets from
-           the Toolbar settings; there so the label can be turned on. -->
-      <span>Settings</span>
-      <!-- An update for the desktop shell is ready or due — web/shell-update.js. -->
-      <span id="settings-badge" class="bar-badge" hidden></span>
-    </button>
-
-    <!-- How much of the 5-hour window and the week are gone. Beside DevBrowser
-         because it is the same kind of thing: the state of the machine rather
-         than a place to go.
-
-         The percentage comes from the status line, which only renders in a
-         terminal — so it can be older than the window you are looking at, and
-         the pill says how old rather than passing an old number off as current.
-         Everything the panel needs to explain that is in bridge/usage.js. -->
-    <!-- Claude Code is behind the registry, or some session is still running a
-         binary older than the installed one. Absent whenever neither is true:
-         a badge that is always there says nothing. Borrows the quota pill's
-         classes for its shape; renderCv() in web/quota.js draws it and
-         bridge/claude-version.js is where the answer comes from. -->
-    <div class="quota-wrap cv-wrap" id="cv-wrap" hidden>
-      <button id="cv-pill" class="quota-pill cv-pill" type="button"
-              aria-haspopup="dialog" aria-expanded="false" aria-controls="cv-menu"></button>
-      <div id="cv-menu" class="quota-menu" role="dialog" aria-label="Claude Code version" hidden>
-        <div class="quota-head">
-          <span>Claude Code</span>
-          <button id="cv-changelog" class="quota-refresh" type="button">Changelog</button>
-          <button id="cv-check" class="quota-refresh" type="button">Check again</button>
+           The percentage comes from the status line, which only renders in a
+           terminal — so it can be older than the window you are looking at, and
+           the pill says how old rather than passing an old number off as current.
+           Everything the panel needs to explain that is in bridge/usage.js. -->
+      <!-- Claude Code is behind the registry, or some session is still running a
+           binary older than the installed one. Absent whenever neither is true:
+           a badge that is always there says nothing. Borrows the quota pill's
+           classes for its shape; renderCv() in web/quota.js draws it and
+           bridge/claude-version.js is where the answer comes from. -->
+      <div class="quota-wrap cv-wrap" id="cv-wrap" hidden>
+        <button id="cv-pill" class="quota-pill cv-pill" type="button"
+                aria-haspopup="dialog" aria-expanded="false" aria-controls="cv-menu"></button>
+        <div id="cv-menu" class="quota-menu" role="dialog" aria-label="Claude Code version" hidden>
+          <div class="quota-head">
+            <span>Claude Code</span>
+            <button id="cv-changelog" class="quota-refresh" type="button">Changelog</button>
+            <button id="cv-check" class="quota-refresh" type="button">Check again</button>
+          </div>
+          <div id="cv-body"></div>
+          <button id="cv-update" class="quota-restart" type="button">
+            <span class="qr-text">
+              <span class="qr-label" id="cv-update-label">Update now</span>
+              <span class="qr-sub">Runs <code>claude update</code>. Sessions already running keep their binary until they restart.</span>
+            </span>
+          </button>
         </div>
-        <div id="cv-body"></div>
-        <button id="cv-update" class="quota-restart" type="button">
-          <span class="qr-text">
-            <span class="qr-label" id="cv-update-label">Update now</span>
-            <span class="qr-sub">Runs <code>claude update</code>. Sessions already running keep their binary until they restart.</span>
-          </span>
+      </div>
+
+      <!-- Codex is behind its releases, outside the range this bridge was tested
+           with, or a session is on an older one than is installed. Absent
+           otherwise. No update button: how to update depends on how it was
+           installed (bridge/codex/version.js). -->
+      <div class="quota-wrap cv-wrap" id="cxv-wrap" hidden>
+        <button id="cxv-pill" class="quota-pill cv-pill" type="button"
+                aria-haspopup="dialog" aria-expanded="false" aria-controls="cxv-menu"></button>
+        <div id="cxv-menu" class="quota-menu" role="dialog" aria-label="Codex version" hidden>
+          <div class="quota-head">
+            <span>Codex</span>
+            <button id="cxv-check" class="quota-refresh" type="button">Check again</button>
+          </div>
+          <div id="cxv-body"></div>
+        </div>
+      </div>
+
+      <!-- APKs on their way to the phone. Absent unless one was sent in the last
+           day, which is as long as the bridge keeps the APK; yellow when the phone
+           has gone quiet on one, one failed, or Android is waiting on a tap.
+           web/phone-installs.js draws the pill and the list. -->
+      <div class="quota-wrap pi-wrap" id="pi-wrap" hidden>
+        <button id="pi-pill" class="quota-pill pi-pill" type="button"
+                aria-haspopup="dialog" aria-expanded="false" aria-controls="pi-menu"
+                title="Phone installs"></button>
+        <div id="pi-menu" class="quota-menu pi-menu" role="dialog" aria-label="Phone installs" hidden>
+          <div class="quota-head"><span>Phone installs</span></div>
+          <div id="pi-body"></div>
+        </div>
+      </div>
+
+      <div class="quota-wrap" id="quota-wrap" hidden>
+        <button id="quota-pill" class="quota-pill" type="button"
+                aria-haspopup="dialog" aria-expanded="false" aria-controls="quota-menu"
+                title="Quota used">
+          <span id="quota-pill-body"></span>
         </button>
-      </div>
-    </div>
 
-    <!-- Codex is behind its releases, outside the range this bridge was tested
-         with, or a session is on an older one than is installed. Absent
-         otherwise. No update button: how to update depends on how it was
-         installed (bridge/codex/version.js). -->
-    <div class="quota-wrap cv-wrap" id="cxv-wrap" hidden>
-      <button id="cxv-pill" class="quota-pill cv-pill" type="button"
-              aria-haspopup="dialog" aria-expanded="false" aria-controls="cxv-menu"></button>
-      <div id="cxv-menu" class="quota-menu" role="dialog" aria-label="Codex version" hidden>
-        <div class="quota-head">
-          <span>Codex</span>
-          <button id="cxv-check" class="quota-refresh" type="button">Check again</button>
+        <div id="quota-menu" class="quota-menu" role="dialog"
+             aria-label="Quota usage" hidden>
+          <div class="quota-head">
+            <span>Quota used</span>
+            <button id="quota-refresh" class="quota-refresh" type="button"></button>
+          </div>
+          <div id="quota-windows"></div>
+          <div id="quota-events" class="quota-events"></div>
+          <div id="quota-note" class="quota-note"></div>
+          <!-- Codex's meter, the second one: only where Codex is installed. -->
+          <div id="quota-codex" class="quota-codex" hidden></div>
+
+          <!-- Restarting the bridge is the state of the machine, which is what
+               this popover is about; in the bar it was an unlabelled glyph next
+               to DevBrowser with only a title to say what it did. `hidden` here
+               rather than shown by default: markInstance() decides, and a row
+               that flashes in before /api/health answers is worse than one that
+               arrives a beat late. -->
+          <button id="quota-restart" class="quota-restart" type="button" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20.5 12a8.5 8.5 0 1 1-8.5-8.5c2.38 0 4.66.94 6.36 2.64L20.5 8"
+                    stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M20.5 3.5v4.5h-4.5" stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="qr-text">
+              <span class="qr-label" id="quota-restart-label">Restart bridge</span>
+              <span class="qr-sub" id="quota-restart-sub"></span>
+            </span>
+          </button>
         </div>
-        <div id="cxv-body"></div>
       </div>
-    </div>
 
-    <!-- APKs on their way to the phone. Absent unless one was sent in the last
-         day, which is as long as the bridge keeps the APK; yellow when the phone
-         has gone quiet on one, one failed, or Android is waiting on a tap.
-         web/phone-installs.js draws the pill and the list. -->
-    <div class="quota-wrap pi-wrap" id="pi-wrap" hidden>
-      <button id="pi-pill" class="quota-pill pi-pill" type="button"
-              aria-haspopup="dialog" aria-expanded="false" aria-controls="pi-menu"
-              title="Phone installs"></button>
-      <div id="pi-menu" class="quota-menu pi-menu" role="dialog" aria-label="Phone installs" hidden>
-        <div class="quota-head"><span>Phone installs</span></div>
-        <div id="pi-body"></div>
-      </div>
-    </div>
-
-    <div class="quota-wrap" id="quota-wrap" hidden>
-      <button id="quota-pill" class="quota-pill" type="button"
-              aria-haspopup="dialog" aria-expanded="false" aria-controls="quota-menu"
-              title="Quota used">
-        <span id="quota-pill-body"></span>
+      <button id="db-status" class="db-status" data-up="false" type="button"
+              title="DevBrowser connection">
+        <span class="led"></span><span id="db-label">DevBrowser</span>
       </button>
 
-      <div id="quota-menu" class="quota-menu" role="dialog"
-           aria-label="Quota usage" hidden>
-        <div class="quota-head">
-          <span>Quota used</span>
-          <button id="quota-refresh" class="quota-refresh" type="button"></button>
-        </div>
-        <div id="quota-windows"></div>
-        <div id="quota-events" class="quota-events"></div>
-        <div id="quota-note" class="quota-note"></div>
-        <!-- Codex's meter, the second one: only where Codex is installed. -->
-        <div id="quota-codex" class="quota-codex" hidden></div>
+      <!-- How you want the app to behave. Icon-only and last on the ladder for the
+           same reason: it is the one view that is not about work at all, so it
+           earns a place to go and not a word of the bar. -->
+      <button id="btn-settings" class="bar-btn icon-only" type="button" aria-pressed="false"
+              title="Settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.1" stroke="currentColor" stroke-width="1.7"/>
+          <path d="M12 2.9l1.5 2.2 2.6-.6.6 2.6 2.2 1.5-1.2 2.4 1.2 2.4-2.2 1.5-.6 2.6-2.6-.6L12 21.1l-1.5-2.2-2.6.6-.6-2.6-2.2-1.5 1.2-2.4-1.2-2.4 2.2-1.5.6-2.6 2.6.6L12 2.9Z"
+                stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+        <!-- Hidden by default through .icon-only, which paintToolbar() sets from
+             the Toolbar settings; there so the label can be turned on. -->
+        <span>Settings</span>
+        <!-- An update for the desktop shell is ready or due — web/shell-update.js. -->
+        <span id="settings-badge" class="bar-badge" hidden></span>
+      </button>
 
-        <!-- Restarting the bridge is the state of the machine, which is what
-             this popover is about; in the bar it was an unlabelled glyph next
-             to DevBrowser with only a title to say what it did. `hidden` here
-             rather than shown by default: markInstance() decides, and a row
-             that flashes in before /api/health answers is worse than one that
-             arrives a beat late. -->
-        <button id="quota-restart" class="quota-restart" type="button" hidden>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M20.5 12a8.5 8.5 0 1 1-8.5-8.5c2.38 0 4.66.94 6.36 2.64L20.5 8"
-                  stroke="currentColor" stroke-width="1.7"
-                  stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M20.5 3.5v4.5h-4.5" stroke="currentColor" stroke-width="1.7"
-                  stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span class="qr-text">
-            <span class="qr-label" id="quota-restart-label">Restart bridge</span>
-            <span class="qr-sub" id="quota-restart-sub"></span>
-          </span>
-        </button>
-      </div>
     </div>
 
     <!-- The flash on the pill is the whole of the rate-limit notification now,
@@ -365,30 +419,6 @@
          drag region — though out of flow it takes no room there anyway. -->
     <span id="quota-live" class="sr-only" role="status" aria-live="polite"></span>
 
-    <button id="db-status" class="db-status" data-up="false" type="button"
-            title="DevBrowser connection">
-      <span class="led"></span><span id="db-label">DevBrowser</span>
-    </button>
-
-    <!-- What the Toolbar settings put away rather than hid. Everything above,
-         from Tasks to DevBrowser, is moved by paintToolbar() rather than drawn
-         by it — into this menu, back onto the bar in the order you chose, or
-         out of sight — so each button keeps its listeners, its badge and its
-         id wherever it ends up. Last in the bar and hidden while it holds
-         nothing; its own badge adds up the counts it is hiding. -->
-    <div class="bar-more-wrap" id="bar-more-wrap" hidden>
-      <button id="bar-more" class="bar-btn icon-only" type="button"
-              aria-expanded="false" aria-controls="bar-more-menu"
-              aria-label="More" title="More">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="5.5" cy="12" r="1.7" fill="currentColor"/>
-          <circle cx="12" cy="12" r="1.7" fill="currentColor"/>
-          <circle cx="18.5" cy="12" r="1.7" fill="currentColor"/>
-        </svg>
-        <span id="bar-more-badge" class="bar-badge" hidden></span>
-      </button>
-      <div id="bar-more-menu" class="bar-more-menu" role="group" aria-label="More" hidden></div>
-    </div>
   </header>
 
   <nav class="rail" aria-label="Sessions">
@@ -495,63 +525,13 @@
             <!-- An orchestrator's Overview | Conversation switch — web/orchestrator-page.js.
                  First, because it changes what the whole pane below is. -->
             <span id="orch-seg" class="orch-seg" hidden></span>
-            <!-- What this project declares in .tgxcode/, filled by renderCommands.
-                 Before the icons because these are the buttons with words on
-                 them: a row of labels reads as a toolbar, and putting them after
-                 the icons would read as an afterthought. -->
-            <div id="cmds" class="cmds"></div>
-            <!-- Three groups, set apart by a rule: what this session is, what
-                 is open beside it, and getting rid of it — so the two buttons
-                 that lose something are not one slip from the pin. The buttons
-                 are reached by id everywhere, never by position. -->
-            <span class="conv-act-group" role="group" aria-label="Session">
-              <!-- Marks this session as an orchestrator of worker sessions —
-                   web/orchestrator.js. Hidden on a worker, which cannot be one. -->
-              <button id="btn-orch" class="icon-btn" type="button" aria-pressed="false"
-                      title="Make this session an orchestrator of worker sessions">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <circle cx="12" cy="5.5" r="2.5" stroke="currentColor" stroke-width="1.7"/>
-                  <circle cx="5.5" cy="18" r="2.2" stroke="currentColor" stroke-width="1.7"/>
-                  <circle cx="12" cy="18" r="2.2" stroke="currentColor" stroke-width="1.7"/>
-                  <circle cx="18.5" cy="18" r="2.2" stroke="currentColor" stroke-width="1.7"/>
-                  <path d="M12 8v7.8M12 11.5H6.5a1 1 0 0 0-1 1v3.3M12 11.5h5.5a1 1 0 0 1 1 1v3.3"
-                        stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
-              </button>
-              <button id="btn-pin" class="icon-btn" type="button" title="Pin this session">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M9 3h6l-.7 5.2 3 2.6V13H6.7v-2.2l3-2.6L9 3Z"
-                        stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                  <path d="M12 13v8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-                </svg>
-              </button>
-              <!-- Restart process: a fresh `claude --resume` in place of the live
-                   one, so the session sees tools TGXCode gained since it started.
-                   Shown only while it has a process — see applyRunner. -->
-              <button id="btn-restart-proc" class="icon-btn" type="button" hidden
-                      title="Restart this session’s process, so it picks up TGXCode’s current tools">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" stroke="currentColor" stroke-width="1.7"
-                        stroke-linecap="round"/>
-                  <path d="M18 3.5v3.7h-3.7" stroke="currentColor" stroke-width="1.7"
-                        stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </button>
-            </span>
-            <span class="conv-act-group" role="group" aria-label="Panes">
-              <!-- Before the Changed button, so the toolbar reads in the same
-                   order the columns sit in: task list left, changes right. -->
-              <button id="btn-checklist" class="icon-btn" type="button"
-                      title="This session's own task list" aria-pressed="false">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M4 7.5l2 2 3.5-4" stroke="currentColor" stroke-width="1.7"
-                        stroke-linecap="round" stroke-linejoin="round"/>
-                  <path d="M13 7.5h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-                  <path d="M4 16.5l2 2 3.5-4" stroke="currentColor" stroke-width="1.7"
-                        stroke-linecap="round" stroke-linejoin="round"/>
-                  <path d="M13 16.5h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-                </svg>
-              </button>
+            <!-- What is open beside the conversation, as one segmented control
+                 (Layout A) — and every other action in the ⋯ menu after it, in
+                 three groups: what this session is, what else it can show, and
+                 getting rid of it. paintConvToolbar() in web/settings/toolbar.js
+                 moves the buttons between the two; they are reached by id
+                 everywhere, never by position. -->
+            <span id="conv-seg" class="conv-seg" role="group" aria-label="Panes">
               <button id="btn-changes" class="icon-btn" type="button"
                       title="What this session changed" aria-pressed="false">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -561,32 +541,7 @@
                         stroke-linecap="round"/>
                   <path d="M9 17h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
-              </button>
-              <button id="btn-reviews" class="icon-btn" type="button"
-                      title="The code reviews this session ran" aria-pressed="false">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-2.5Z"
-                        stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                  <path d="m9 12 2.2 2.2L15.5 10" stroke="currentColor" stroke-width="1.7"
-                        stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </button>
-              <button id="btn-images" class="icon-btn" type="button"
-                      title="Every image in this chat" aria-pressed="false">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"
-                        stroke="currentColor" stroke-width="1.7"/>
-                  <circle cx="9" cy="9.5" r="1.6" stroke="currentColor" stroke-width="1.5"/>
-                  <path d="m4.5 17.5 4.8-4.6 3.2 3 2.6-2.4 4.4 4" stroke="currentColor"
-                        stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-              </button>
-              <button id="btn-folder" class="icon-btn" type="button"
-                      title="Show the working directory in File Explorer">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4L10 7h9.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11Z"
-                        stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                </svg>
+                <span class="act-label">Changes</span>
               </button>
               <button id="btn-term" class="icon-btn" type="button"
                       title="Open a terminal in the working directory" aria-pressed="false">
@@ -598,33 +553,154 @@
                   <path d="M13.2 15h3.3" stroke="currentColor" stroke-width="1.7"
                         stroke-linecap="round"/>
                 </svg>
+                <span class="act-label">Terminal</span>
               </button>
             </span>
-            <span class="conv-act-group" role="group" aria-label="Remove">
-              <button id="btn-archive" class="icon-btn" type="button" title="Archive this session">
+            <div id="conv-more-wrap" class="conv-more-wrap">
+              <button id="conv-more" class="conv-more-btn" type="button"
+                      aria-haspopup="true" aria-expanded="false" aria-controls="conv-more-menu"
+                      aria-label="More session actions" title="More session actions">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M3.5 6.2h17V9h-17V6.2Z" stroke="currentColor" stroke-width="1.7"
-                        stroke-linejoin="round"/>
-                  <path d="M5 9v9.3h14V9" stroke="currentColor" stroke-width="1.7"
-                        stroke-linejoin="round"/>
-                  <path d="M10 12.5h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                  <circle cx="5.5" cy="12" r="1.7" fill="currentColor"/>
+                  <circle cx="12" cy="12" r="1.7" fill="currentColor"/>
+                  <circle cx="18.5" cy="12" r="1.7" fill="currentColor"/>
                 </svg>
               </button>
-              <button id="btn-delete" class="icon-btn danger" type="button"
-                      title="Delete this session permanently">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M4.5 6.8h15" stroke="currentColor" stroke-width="1.7"
-                        stroke-linecap="round"/>
-                  <path d="M6.6 6.8 7.7 19a1.5 1.5 0 0 0 1.5 1.4h5.6A1.5 1.5 0 0 0 16.3 19l1.1-12.2"
-                        stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                  <path d="M9.6 6.8V4.6a1 1 0 0 1 1-1h2.8a1 1 0 0 1 1 1v2.2"
-                        stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
-                </svg>
-              </button>
-            </span>
+              <div id="conv-more-menu" class="conv-more-menu" role="group"
+                   aria-label="Session actions" hidden>
+                <span class="conv-act-group" role="group" aria-label="Session">
+                  <!-- Marks this session as an orchestrator of worker sessions —
+                       web/orchestrator.js. Hidden on a worker, which cannot be one. -->
+                  <button id="btn-orch" class="icon-btn" type="button" aria-pressed="false"
+                          title="Make this session an orchestrator of worker sessions">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <circle cx="12" cy="5.5" r="2.5" stroke="currentColor" stroke-width="1.7"/>
+                      <circle cx="5.5" cy="18" r="2.2" stroke="currentColor" stroke-width="1.7"/>
+                      <circle cx="12" cy="18" r="2.2" stroke="currentColor" stroke-width="1.7"/>
+                      <circle cx="18.5" cy="18" r="2.2" stroke="currentColor" stroke-width="1.7"/>
+                      <path d="M12 8v7.8M12 11.5H6.5a1 1 0 0 0-1 1v3.3M12 11.5h5.5a1 1 0 0 1 1 1v3.3"
+                            stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                    </svg>
+                    <span class="act-label">Orchestrator</span>
+                  </button>
+                  <button id="btn-pin" class="icon-btn" type="button" title="Pin this session">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M9 3h6l-.7 5.2 3 2.6V13H6.7v-2.2l3-2.6L9 3Z"
+                            stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                      <path d="M12 13v8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                    <span class="act-label">Pin</span>
+                  </button>
+                  <!-- Restart process: a fresh `claude --resume` in place of the live
+                       one, so the session sees tools TGXCode gained since it started.
+                       Shown only while it has a process — see applyRunner. -->
+                  <button id="btn-restart-proc" class="icon-btn" type="button" hidden
+                          title="Restart this session’s process, so it picks up TGXCode’s current tools">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" stroke="currentColor" stroke-width="1.7"
+                            stroke-linecap="round"/>
+                      <path d="M18 3.5v3.7h-3.7" stroke="currentColor" stroke-width="1.7"
+                            stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="act-label">Restart process</span>
+                  </button>
+                </span>
+                <span class="conv-act-group" role="group" aria-label="Panes">
+                  <!-- Before the Changed button, so the toolbar reads in the same
+                       order the columns sit in: task list left, changes right. -->
+                  <button id="btn-checklist" class="icon-btn" type="button"
+                          title="This session's own task list" aria-pressed="false">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M4 7.5l2 2 3.5-4" stroke="currentColor" stroke-width="1.7"
+                            stroke-linecap="round" stroke-linejoin="round"/>
+                      <path d="M13 7.5h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                      <path d="M4 16.5l2 2 3.5-4" stroke="currentColor" stroke-width="1.7"
+                            stroke-linecap="round" stroke-linejoin="round"/>
+                      <path d="M13 16.5h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                    <span class="act-label">Checklist</span>
+                  </button>
+                  <button id="btn-reviews" class="icon-btn" type="button"
+                          title="The code reviews this session ran" aria-pressed="false">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-2.5Z"
+                            stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                      <path d="m9 12 2.2 2.2L15.5 10" stroke="currentColor" stroke-width="1.7"
+                            stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="act-label">Reviews</span>
+                  </button>
+                  <button id="btn-images" class="icon-btn" type="button"
+                          title="Every image in this chat" aria-pressed="false">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5"
+                            stroke="currentColor" stroke-width="1.7"/>
+                      <circle cx="9" cy="9.5" r="1.6" stroke="currentColor" stroke-width="1.5"/>
+                      <path d="m4.5 17.5 4.8-4.6 3.2 3 2.6-2.4 4.4 4" stroke="currentColor"
+                            stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="act-label">Images</span>
+                  </button>
+                  <button id="btn-folder" class="icon-btn" type="button"
+                          title="Show the working directory in File Explorer">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4L10 7h9.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11Z"
+                            stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="act-label">Open folder</span>
+                  </button>
+                </span>
+                <span class="conv-act-group" role="group" aria-label="Remove">
+                  <button id="btn-archive" class="icon-btn" type="button" title="Archive this session">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M3.5 6.2h17V9h-17V6.2Z" stroke="currentColor" stroke-width="1.7"
+                            stroke-linejoin="round"/>
+                      <path d="M5 9v9.3h14V9" stroke="currentColor" stroke-width="1.7"
+                            stroke-linejoin="round"/>
+                      <path d="M10 12.5h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                    </svg>
+                    <span class="act-label">Archive</span>
+                  </button>
+                  <button id="btn-delete" class="icon-btn danger" type="button"
+                          title="Delete this session permanently">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path d="M4.5 6.8h15" stroke="currentColor" stroke-width="1.7"
+                            stroke-linecap="round"/>
+                      <path d="M6.6 6.8 7.7 19a1.5 1.5 0 0 0 1.5 1.4h5.6A1.5 1.5 0 0 0 16.3 19l1.1-12.2"
+                            stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                      <path d="M9.6 6.8V4.6a1 1 0 0 1 1-1h2.8a1 1 0 0 1 1 1v2.2"
+                            stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="act-label">Delete</span>
+                  </button>
+                </span>
+              </div>
+            </div>
           </div>
         </div>
-        <div id="conv-sub" class="conv-sub"></div>
+        <!-- The breadcrumb, and after it one pill for everything this session
+             serves (Layout A): the project's commands from .tgxcode/ (#cmds,
+             renderCommands) and the ports it started or named (#channels,
+             renderChannels), both drawn into its popover by their own code.
+             web/servers-pill.js reads what they drew to label the pill. -->
+        <div class="conv-sub-row">
+          <div id="conv-sub" class="conv-sub"></div>
+          <div id="srv-wrap" class="srv-wrap" hidden>
+            <button id="srv-pill" class="srv-pill" type="button"
+                    aria-expanded="false" aria-controls="srv-menu">
+              <span class="srv-dot"></span>
+              <span id="srv-label"></span>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.4"
+                      stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <div id="srv-menu" class="srv-menu" role="group" aria-label="Servers" hidden>
+              <div id="cmds" class="cmds"></div>
+              <div id="channels" class="channels"></div>
+            </div>
+          </div>
+        </div>
         <!-- The nightly review of one of this session's PRs, opened from its
              chip in #conv-sub. Drawn by web/pr-review.js. -->
         <div id="pr-review-pop" class="prr-pop" hidden></div>
@@ -632,7 +708,6 @@
              from its chip in #conv-sub. Drawn by web/pr-autopilot.js. -->
         <div id="pr-autopilot-pop" class="prr-pop ap-pop" hidden></div>
         <div id="agents" class="agents" aria-label="Subagents"></div>
-        <div id="channels" class="channels"></div>
       </div>
 
       <!-- The transcript, the question dock and the composer, wrapped so a plan
@@ -990,6 +1065,52 @@
               <textarea id="input" rows="1" placeholder="Message…"
                         aria-label="Message" role="combobox" aria-expanded="false"
                         aria-controls="slash-menu mention-menu" aria-autocomplete="list"></textarea>
+              <!-- The session's settings, inside the field under the text (Layout A):
+                   one row with the tools after them, the hint filling the room
+                   between. Only in the live composer; the dialog keeps its own
+                   row under its box. -->
+              <div class="opts">
+                <!-- A label and its select in one box, so a narrow column wraps
+                     between pairs and never between a label and its control. -->
+                <span class="opt">
+                <label for="model">Model</label>
+                <!-- The models and levels after `inherit` are filled in by
+                     web/dom.js from bridge/models.js — the one list every picker
+                     and the orchestrator's spawn_worker read. -->
+                <select id="model" aria-label="Model">
+                  <option value="">Default</option>
+                </select>
+                </span>
+                <!-- `inherit` sends no `--effort`, so Claude's own effortLevel
+                     decides. The levels are `claude --effort`'s. -->
+                <span class="opt">
+                <label for="effort">Effort</label>
+                <select id="effort" aria-label="Effort">
+                  <option value="">Default</option>
+                </select>
+                </span>
+                <span class="opt">
+                <label for="perm">Permissions</label>
+                <select id="perm" aria-label="Permission mode">
+                  <option value="acceptEdits">Accept edits</option>
+                  <!-- The default: it is the mode these sessions run in when you
+                       drive them from a terminal, so a conversation continued here
+                       behaves the way the same conversation would there. -->
+                  <option value="auto" selected>Auto</option>
+                  <!-- Worth having now that a prompt is a real question rather than
+                       a silent denial: manual asks about everything. -->
+                  <option value="manual">Manual</option>
+                  <option value="plan">Plan</option>
+                  <option value="dontAsk">Don’t ask</option>
+                  <option value="bypassPermissions">Bypass permissions</option>
+                </select>
+                </span>
+                <!-- Rendered from keyboard.composerSend, not written down here: the
+                     two modes swap what Enter and Shift+Enter do, and a hint that
+                     named one of them while the other was in force would be worse
+                     than no hint. See paintComposerHint. -->
+                <span id="composer-hint" class="hint"></span>
+              </div>
               <!-- Paste and drag-drop are the gestures people actually use; this is
                    for the times there is nothing to drag from — and it is the only
                    way in at all on a touch screen. The input is hidden rather than
@@ -1083,48 +1204,6 @@
               </div>
             </div>
 
-            <div class="opts">
-              <!-- A label and its select in one box, so a narrow column wraps
-                   between pairs and never between a label and its control. -->
-              <span class="opt">
-              <label for="model">Model</label>
-              <!-- The models and levels after `inherit` are filled in by
-                   web/dom.js from bridge/models.js — the one list every picker
-                   and the orchestrator's spawn_worker read. -->
-              <select id="model" aria-label="Model">
-                <option value="">Default</option>
-              </select>
-              </span>
-              <!-- `inherit` sends no `--effort`, so Claude's own effortLevel
-                   decides. The levels are `claude --effort`'s. -->
-              <span class="opt">
-              <label for="effort">Effort</label>
-              <select id="effort" aria-label="Effort">
-                <option value="">Default</option>
-              </select>
-              </span>
-              <span class="opt">
-              <label for="perm">Permissions</label>
-              <select id="perm" aria-label="Permission mode">
-                <option value="acceptEdits">Accept edits</option>
-                <!-- The default: it is the mode these sessions run in when you
-                     drive them from a terminal, so a conversation continued here
-                     behaves the way the same conversation would there. -->
-                <option value="auto" selected>Auto</option>
-                <!-- Worth having now that a prompt is a real question rather than
-                     a silent denial: manual asks about everything. -->
-                <option value="manual">Manual</option>
-                <option value="plan">Plan</option>
-                <option value="dontAsk">Don’t ask</option>
-                <option value="bypassPermissions">Bypass permissions</option>
-              </select>
-              </span>
-              <!-- Rendered from keyboard.composerSend, not written down here: the
-                   two modes swap what Enter and Shift+Enter do, and a hint that
-                   named one of them while the other was in force would be worse
-                   than no hint. See paintComposerHint. -->
-              <span id="composer-hint" class="hint"></span>
-            </div>
           </div>
         </div>
 

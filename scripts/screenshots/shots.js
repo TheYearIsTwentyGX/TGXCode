@@ -386,6 +386,9 @@ const shots = [
         async run(page, ctx) {
             await boot(page, ctx);
             await openSession(page, 'Add due dates to tasks');
+            // The ports are in the servers pill's popover, at the end of the breadcrumb.
+            await page.locator('#srv-pill').waitFor({ timeout: 15_000 });
+            await page.click('#srv-pill');
             const chip = page.locator('.channel').first();
             await chip.waitFor({ timeout: 15_000 });
             await chip.locator('button, .chan-main, a, span').first().click();
@@ -440,6 +443,7 @@ const shots = [
         async run(page, ctx) {
             await boot(page, ctx);
             await openSession(page, 'Add due dates to tasks');
+            await page.click('#conv-more');   // Images is a row of the header's ⋯ menu
             await page.click('#btn-images');
             await settle(page, 1000);
             await page.locator('.img-tile').first().click();
@@ -455,6 +459,9 @@ const shots = [
             await boot(page, ctx);
             await page.click('#btn-settings');
             await settle(page, 1500);
+            // Orchestrators is in the Live & sessions category since Settings was split.
+            await page.getByText('Live & sessions', { exact: true }).first().click();
+            await settle(page, 600);
             await page.getByText('Orchestrators', { exact: true }).first().click();
             await settle(page, 1200);
             return page.screenshot();

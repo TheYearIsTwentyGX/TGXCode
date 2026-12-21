@@ -11,18 +11,19 @@
 
 /* ── approval card ───────────────────────────────────────────────────── */
 /* A blocked turn. It reads as a tool block on purpose — the thing you are
-   approving should look the way it will look once it has run — but it is
-   outlined and warm-tinted, because unlike a tool block it is asking you
-   something and the turn does not move until you answer. */
+   approving should look the way it will look once it has run — but it sits on
+   the warning container, because unlike a tool block it is asking you
+   something and the turn does not move until you answer. The ground says it
+   (Layout A); the outline is only where every surface has one (--bw). */
 
 .perm, .sudo-ask, .secret-ask, .project-ask {
     /* Left-aligned with event bodies: the gutter is for timestamps, and this
        has no time of its own until the transcript records the outcome. */
     margin: var(--sp-5) 0 var(--sp-3) calc(var(--gutter) + var(--sp-7));
-    background: var(--yellow-tint);
-    border: 1px solid var(--yellow);
-    border-radius: var(--r);
-    padding: var(--sp-6) var(--sp-7);
+    background: var(--yellow-cont);
+    border: var(--bw, 0px) solid var(--yellow);
+    border-radius: var(--r-lg);
+    padding: var(--sp-7) var(--sp-7) var(--sp-6);
     outline: none;
     animation: perm-in var(--dur-base) var(--ease-out);
 }
@@ -32,7 +33,7 @@
 /* create_project's card (web/transcript/project.js). A public repository turns
    the outline red and puts a band across the top: it is the one effect on the
    card nobody can take back from here. */
-.project-ask.public { border-color: var(--red); }
+.project-ask.public { border: 1px solid var(--red); }
 .project-public {
     margin-top: var(--sp-4);
     padding: var(--sp-3) var(--sp-5);
@@ -55,7 +56,7 @@
 .project-warn { color: var(--yellow); }
 .project-files details summary { cursor: pointer; }
 .project-prompt { border-left: 2px solid var(--outline-soft); padding-left: var(--sp-4); }
-.perm-btn.allow.public { background: var(--red-cont); color: var(--red); }
+.perm-btn.allow.public, .perm-btn.allow.public:hover:not(:disabled) { background: var(--red-cont); color: var(--red); filter: none; }
 
 @keyframes perm-in {
     from { opacity: 0; transform: translateY(var(--sp-2)); }
@@ -99,24 +100,27 @@
    while the feedback box that replaces it is open. */
 .perm-btns[hidden] { display: none; }
 
+/* Three weights (Layout A): the one-off allow is the card's only filled
+   button, the wider allows sit on a surface, and Deny is text until the
+   pointer is on it — then it shows what it does. */
 .perm-btn {
-    height: var(--ctl-sm);
-    padding: 0 var(--sp-6);
+    height: var(--ctl);
+    padding: 0 var(--sp-7);
     border-radius: var(--pill);
     background: var(--s3);
     color: var(--text-2);
-    font: 500 var(--fs-sm)/var(--lh-none) var(--sans);
+    font: 500 var(--fs-md)/var(--lh-none) var(--sans);
     display: inline-flex;
     align-items: center;
     gap: var(--sp-3);
-    transition: background var(--t-fast) var(--ease);
+    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), filter var(--t-fast) var(--ease);
 }
-.perm-btn:hover:not(:disabled) { background: var(--s4); }
+.perm-btn:hover:not(:disabled) { background: var(--s4); color: var(--text); }
 .perm-btn:disabled { opacity: 0.5; }
-.perm-btn.allow { background: var(--blue-cont); color: var(--blue); }
-.perm-btn.allow:hover:not(:disabled) { background: var(--blue-cont-hover); }
-.perm-btn.deny { color: var(--red); }
-.perm-btn.deny:hover:not(:disabled) { background: var(--red-cont); }
+.perm-btn.allow { background: var(--blue); color: var(--on-blue); }
+.perm-btn.allow:hover:not(:disabled) { background: var(--blue); color: var(--on-blue); filter: brightness(1.08); }
+.perm-btn.deny { background: transparent; color: var(--text-2); }
+.perm-btn.deny:hover:not(:disabled) { background: var(--red-cont); color: var(--red); }
 /* An answer the agent keeps beyond this session (Codex's execpolicy amendment).
    Outlined and labelled, so it never reads as the same weight as a one-off
    allow; see decisionButtons in web/transcript/approvals.js. */

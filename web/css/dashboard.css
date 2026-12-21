@@ -849,6 +849,7 @@ span.lw-title { cursor: default; color: var(--text-3); }
 .app[data-focus="1"] .rail,
 .app[data-focus="1"] .bar-search,
 .app[data-focus="1"] #btn-dash,
+.app[data-focus="1"] #btn-sessions,
 .app[data-focus="1"] #btn-taskboard,
 .app[data-focus="1"] .live-head { display: none; }
 .app[data-focus="1"] .live-body { padding-top: var(--sp-7); }

@@ -28,7 +28,7 @@ it, and how the pieces fit together. Start there if you have not already.
 | **Snippets** | Messages you send often, behind the icon beside *Send* — and on the Start-a-session box too. Each one says where it lands (replace the box, add to the end, insert at the cursor), whether it sends itself, and which permission mode it sends under; `{{placeholders}}` in the text become a small form to fill in first. They sit in coloured groups, in an order you set by dragging or with the arrows, and any of them can be **pinned** to a button of its own. **LGTM** ships pinned: it sends a written instruction to put the change on a pull request if it is not on one already, run the project's checks, merge once they pass, and file anything it noticed along the way as a suggested task — and to stop and say so if something blocks it. One click, no confirmation over the top; the session still asks for what its permission mode makes it ask for, and a half-typed message in the box survives the press. **Right-click any snippet** — a row in the list or a pinned button — to use it once some other way than the way it is set up: the LGTM text in the box to edit rather than sent, or a snippet that normally just sits there sent as it is. It changes nothing about the snippet. Edit them under *Snippets* in Settings. |
 | **Send queue** | Write while an agent is working and the message waits, listed above the composer in send order. When the agent next starts a tool call it is handed to the running turn, which reads it after that step — the chip is marked ↳ and the header says *read after the current step*. A waiting message can be expanded, reordered, pulled back for editing, or dropped; a handed one can still be pulled back or dropped until the turn reads it, but no longer reordered. `Shift+Tab` out of the composer to work through them without the mouse. |
 | **Suggested** | The panel beside the transcript. An agent that notices work outside what it was asked to do files it there, with the prompt already written. Each one folds to its title, and the ⤢ on a row opens it at full width to read; *Start* runs it, *Edit first* opens it in the Start dialog, *Dismiss* puts it away. *Hide* collapses the whole panel to a strip. |
-| **Quota pill** | The 5-hour and weekly windows in the header, yellow near a limit and red at one. When a window gets worse it flashes a ring in that colour rather than toasting — `claude` reports a limit on every turn while it holds, and a toast per turn was a column of identical warnings. The *resets in* figure counts down every second, in seconds inside the last hour. The popover gives each window a pace line, *at this rate 100% at 14:20*, and an amber notch on the pill means one is on course to run out before it resets (*How fast the quota is going*). With Codex installed, its meter sits beside Claude's (*Codex, the second runtime*). The pill stays up with no reading, because its popover holds **Restart bridge**. |
+| **Quota pill** | The 5-hour and weekly windows in the header, yellow near a limit and red at one. When a window gets worse it flashes a ring in that colour rather than toasting — `claude` reports a limit on every turn while it holds, and a toast per turn was a column of identical warnings. The pill itself is the short form, *5h 34% 7d 12%*; the popover has each window's bar and its *resets in* figure, which counts down every second, in seconds inside the last hour. The popover gives each window a pace line, *at this rate 100% at 14:20*, and an amber notch on the pill means one is on course to run out before it resets (*How fast the quota is going*). With Codex installed, its meter sits beside Claude's (*Codex, the second runtime*). The pill stays up with no reading, because its popover holds **Restart bridge**. |
 | **Claude version** | A yellow badge that appears only when Claude Code is behind — `Claude ↑ <version>` when a newer one is out on your update channel, or *N on old Claude* when sessions are still running a binary older than the one installed. Its popover links those sessions and has **Update now** (`claude update`, on this machine only); right-click it for *Update to …* or *Open changelog*. Running sessions keep their binary until their process ends. |
 | **Skills, MCP, Subagents** | Three whole-screen pages in the More menu, beside Hooks, for the files the agents load: every skill with an importer that scores what a skill will run, every MCP server both runtimes load, and Claude Code's `.claude/agents`. See *The Skills page*. |
 | **Mentions** | `@` in the composer lists the other sessions running on this machine and inserts the one you pick as `@[name]` — the name an agent addresses it by. |
@@ -1581,16 +1581,24 @@ live in the packaged executable rather than the page.
 
 #### The bar
 
-The *Toolbar* group is the row of buttons along the top, one row per button in
-the order the bar draws them. Drag a row by its grip, or use ↑/↓, to move it.
-The select next to each one sends it to the **Bar**, into the **More menu** (the
-⋯ button at the right-hand end, which only appears once something is in it),
-or out of sight with **Hidden**. **Show label** turns the name beside a view's
-icon on or off. Settings starts with its label off, which is how it has always
-looked.
+The bar has two groups. On the left, after the search box, the views are one
+segmented control: **Sessions** (the conversation, lit while nothing covers it;
+a click or `Ctrl+1` closes whatever view does), then Tasks, Live, Dashboard and
+Schedules, then **More ▾**. On the right are the window's state pills (version,
+phone installs, quota, DevBrowser) and Settings last. Analytics, History,
+Drafts, Hooks, Skills, MCP and Subagents start in More.
+
+The *Toolbar* group is that row, one line per button in the order the bar draws
+them. Drag a row by its grip, or use ↑/↓, to move it: a view moves among the
+views and a pill among the pills, and Settings stays at the right-hand end. The
+select next to each one sends it to the **Bar**, into the **More menu**, or out
+of sight with **Hidden**. **Show label** turns a view's word on or off; with it
+off the button shows its icon. Settings starts with its label off. When the
+window is too narrow for every word, the views show their icons instead, and
+after that buttons move into More from the end.
 
 Hiding a view removes its button and nothing else, so its shortcut still opens
-it. A count does not disappear into the menu either: the ⋯ button shows the
+it. A count does not disappear into the menu either: the More button shows the
 total of the counts it holds, turns yellow when one of them is urgent, and
 lights up while one of its views is open. Two buttons cannot be put away.
 Settings can go into the menu but cannot be hidden, since it is where a hidden
@@ -1599,10 +1607,10 @@ holds Restart bridge. *Reset to default* puts the whole bar back.
 
 The phone-installs pill can go anywhere, but wherever it is it only appears
 while something was sent to the phone in the last day. In the More menu it is a
-row only then, and its count of installs still moving or failed is added to ⋯'s,
+row only then, and its count of installs still moving or failed is added to More's,
 yellow when one has stalled, failed or is waiting for a tap. Hidden, the install
 toasts still come, and clicking one — or *Phone installs* in the palette — opens
-the list under ⋯, or under the bar's right-hand end if ⋯ is not showing. A layout
+the list under More, or under the bar's right-hand end if More is not showing. A layout
 saved before the pill could be placed puts it just before the quota pill, where
 it always sat.
 
@@ -1612,13 +1620,15 @@ and a project's file cannot change it.
 #### The conversation toolbar
 
 The *Conversation toolbar* group, right after *Toolbar*, covers the buttons at
-the top right of an open conversation: Orchestrator, Pin and Restart process,
-then Checklist, Changes, Reviews, Images, Open folder and Terminal, then Archive
-and Delete. Each row has **Shown** or **Hidden**, and ↑/↓ moves a button within
+the top right of an open conversation. Changes and Terminal sit beside the title
+as one segmented control; the rest are rows of the ⋯ menu after it, in three
+groups: Orchestrator, Pin and Restart process, then Checklist, Reviews, Images
+and Open folder, then Archive and Delete. Each row has **Shown** or **Hidden**, and ↑/↓ moves a button within
 its own group (never into another one). Hiding is applied after the usual rules,
 so a shown Restart still appears only while the session has a process, and a
 shown Orchestrator still never appears on a worker. When every button in a group
-is hidden, the group goes, and so does its divider. A hidden button's action is
+is hidden, the group goes, and so does its divider; with nothing left in it, so
+does ⋯. A hidden button's action is
 still in the command palette, and Terminal keeps its shortcut (each row says
 so). *Reset to default* shows everything again. This is kept as
 `toolbar.conversation`, in your own settings file only.
@@ -2947,7 +2957,8 @@ It opens from three places, as long as the port answers HTTP — a port that
 accepts connections but is not a web server (a database, a debugger) is
 nothing a browser can show, and the chip says so:
 
-- a **dev-server chip** above the conversation;
+- a **dev-server chip** in the conversation's servers pill (*● 2 servers ▾*, at
+  the end of the breadcrumb under the title);
 - a **port chip on a Live card** — over the board, or over that card's session
   with the board still docked beside it (*Open over the Live board*);
 - a **project task** — its **Preview** button, beside *Stop* in the task's
@@ -2994,8 +3005,8 @@ show other sites (see below) it goes to your browser.
 every page the preview holds — local ports and sites — with its title, address,
 which session opened it, and an *Agent* tag on the one an agent is controlling
 (*Asking* while its site waits on you). Click one to put it on screen. The same
-list is the **Preview · n pages** chip at the front of the dev-server chips above
-any conversation, and *Show preview pages* in the palette (`Ctrl+K`), which also
+list is the **Preview · n pages** chip at the front of the dev-server chips in
+any conversation's servers pill, and *Show preview pages* in the palette (`Ctrl+K`), which also
 lists each page as *Show preview: …*.
 
 Where a click goes is Settings → DevBrowser. *Show DevBrowser in this app* off
@@ -3100,6 +3111,8 @@ Leaving the preview does not lose the page. While an agent is on a page you are
 not looking at, the conversation that opened it — or every conversation, when
 nobody is known to have — leads its dev-server chips with a blue *Agent is
 using the preview: pcpartpicker.com* chip, and **Show** brings the page back.
+The servers pill itself turns blue and reads *Agent in preview* meanwhile, so
+it shows without being opened.
 The Pages list has it too, tagged *Agent*.
 
 **Sites other than local pages ask you first.** `localhost` and `127.0.0.1` need
@@ -3245,7 +3258,7 @@ owner asked.
 
 ### What this session changed
 
-The drawer behind the header's document icon answers "what did this agent
+The drawer behind the header's **Changes** button answers "what did this agent
 actually change", which otherwise meant scrolling a transcript looking for `Edit`
 blocks. It holds two lists, and **they are meant to disagree**:
 
@@ -3388,7 +3401,7 @@ step 4 is the whole point. Nothing polls it.
 
 ### Every image in the chat
 
-The header's picture icon (or *Show images* in the palette) opens the **Images**
+*Images* in the header's ⋯ menu (or *Show images* in the palette) opens the **Images**
 pane beside the transcript, where the Changed drawer and Reviews sit. It has
 **every image the conversation holds, once each**, newest first, as a grid of
 thumbnails:

@@ -853,7 +853,8 @@ Two rules worth knowing before you send a patch:
 | `web/quota.js` | The quota pill and the Claude Code version pill, and their popovers, each reading's age and pace included. `loadQuota`/`loadCv` are what a reconnect calls |
 | `web/attention.js` | Next needing you (`Alt+N`): the walk over the bridge's `attention` lists (pure) |
 | `web/restart.js` | Pull and restart — the quota popover's button that fast-forwards the checkout and hands over to `scripts/restart-bridge.sh`, and the dialog for a refusal |
-| `web/channels.js` | The dev-server channel strip: a chip per port the open session started, to open in DevBrowser or stop |
+| `web/channels.js` | The dev-server chips in the servers popover: a chip per port the open session started, to open in DevBrowser or stop |
+| `web/servers-pill.js` | The "● 2 servers ▾" pill at the end of the conversation's breadcrumb: labels itself from what `commands.js` and `channels.js` drew into its popover, and says when an agent is driving the preview |
 | `web/boards/` | The four boards drawn from pushes, in Preact on web/rail.js's pattern: htm templates, keyed children, no hand edits to rendered DOM. Opening and closing each is still app.js's, beside the other panels. Like `settings/`, none may read an app.js binding at top level |
 | `web/boards/parts.js` | What the live board and the task board share, as vnodes — status words, the task bar, the queued badge, the ticking turn clock, the Stop button — and `paint()`, which clears a container's static markup before its first render |
 | `web/boards/live.js` | The live board's cards. Each is a component that skips its render while the bridge's `sig` for it is unchanged; sending, answering an ask and opening a dev-server chip are its state |
@@ -896,7 +897,7 @@ Two rules worth knowing before you send a patch:
 | `web/settings/secrets.js` | The Secrets group — a project's secrets by name, with Reveal (30 seconds), Update, Delete and Add; values are never kept in state |
 | `web/settings/brief.js` | The Agent brief group — the switches, each text as a draft with Reset to default, and a preview with what is left out struck through |
 | `web/settings/review-types.js` | The Code reviews group — which skills count as reviews, edited as a list and saved whole |
-| `web/settings/toolbar.js` | The top bar's layout and More menu, and the Toolbar group that edits them (a component that holds a drag's order until its save is over). `fitBar()` fits the bar to the window: labels go first, then buttons move into More from the end, and back when there is room |
+| `web/settings/toolbar.js` | The top bar's layout — the views' segmented control, its More menu, the state pills and Settings — and the conversation header's Changes/Terminal segment and ⋯ menu, with the Toolbar groups that edit them (a component that holds a drag's order until its save is over). `fitBar()` fits the bar to the window: labels go first, then buttons move into More from the end, and back when there is room |
 | `web/settings/shortcuts.js` | The Shortcuts group, and the key hints in every title that names a binding |
 | `web/settings/notifications.js` | The Notifications group — this browser's switches for `web/notifications.js`, as a component (no longer markup in index.html) |
 | `web/settings/push.js` | The Push group — endpoints with their health, Test and Remove, an Add row, and the `push` settings (content level, kinds, the hold) |
@@ -956,7 +957,7 @@ Two rules worth knowing before you send a patch:
 | `web/new-session/templates.js` | The template picker, its placeholder boxes, Save as…, and the dialog's edit-a-template mode |
 | `web/new-session/recent.js` | The recent-directories menu on the New button's split half |
 | `web/new-session/trigger.js` | The schedule picker that composes cron, the event-trigger and gate fields, and the Start, Save-draft and Schedule buttons |
-| `web/commands.js` | The header's project-command buttons — `.tgxcode/commands.json` for the session's directory — and the runs they start |
+| `web/commands.js` | The project-command buttons in the header's servers popover — `.tgxcode/commands.json` for the session's directory — and the runs they start |
 | `web/term-pane.js` | The app's side of the terminal pane: the one `TerminalPane`, open per session, its height and head, and the shell/run tabs |
 | `web/markdown.js` | The transcript's markdown renderer |
 | `web/pr-refs.js` | A `#151` in a message: whose PR it is (hover card) and the chat that raised it (click) |
@@ -969,7 +970,7 @@ Two rules worth knowing before you send a patch:
 | `web/qr.js` | A string as a QR matrix and an SVG of it, over `vendor/qrcode.js` |
 | `web/pairing-qr.js` | **Show QR** in Settings › Connect a phone: when it may be offered and when the code comes down |
 | `web/link-policy.js` | Which chat links open in the browser preview — the `preview.list` pattern matcher, pure so a test can import it |
-| `web/bar-fit.js` | What the top bar gives up in a narrow window — labels (and the pills' bars, countdown and name), then buttons from the end, never the quota pill — with a band of slack so it does not flicker at the edge and a `reserve` it never gives to a button (the titlebar's drag strip) — and `resolveLayout()`, where a button the saved `toolbar.items` never mentioned lands. Pure, so a test can import it; `fitBar()` measures and moves |
+| `web/bar-fit.js` | What the top bar gives up in a narrow window — labels (the icons come back in their place), then buttons from the end, never the quota pill — with a band of slack so it does not flicker at the edge and a `reserve` it never gives to a button (the titlebar's drag strip) — and `resolveLayout()`, where a button the saved `toolbar.items` never mentioned lands. Pure, so a test can import it; `fitBar()` measures and moves |
 | `web/titlebar.js` | The page's half of the custom titlebar: leaves room for the window controls from the Window Controls Overlay rect, sends the overlay its colours from the theme tokens, dims the bar when the window is in the background, and turns a press that travels on a bar button into a window drag |
 | `web/titlebar-drag.js` | Click or window drag? The 4px press state machine behind drag-through, pure so a test can drive it |
 | `web/startup.js` | What a new window opens to — turns Settings › On startup into the address a launch restores, and stays out of the way on a refresh. Pure, so a test can import it |

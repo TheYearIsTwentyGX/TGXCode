@@ -62,20 +62,23 @@
 .tool > summary::-webkit-details-marker { display: none; }
 :is(.tool > summary, .trow):hover { background: var(--s3); }
 
-/* Status is a dot, not a coloured slab — and the row's only marker. There used
-   to be a disclosure caret beside it, two glyphs before every summary saying
-   "this is a row" between them. The dot carries the status, which the caret
-   never did; that the row opens is said by its hover ground and its cursor,
-   and by <details> to anything reading the page. */
+/* The row's one marker is a disclosure caret (Layout A), and the caret carries
+   the status in its colour: quiet when done, red when it failed, yellow and
+   breathing while it waits. Before this it was a status dot, and before that a
+   dot *and* a caret — two glyphs saying "this is a row". A caret says the row
+   opens, which the dot never did, and the colour keeps what the dot said.
+   Drawn with clip-path rather than a glyph, so it sits on the same 8px box in
+   every font and turns down when the row is open. */
 :is(.tool > summary, .trow)::before {
     content: "";
     flex: none;
     align-self: center;
-    width: 6px; height: 6px;
-    border-radius: 50%;
+    width: 6px; height: 8px;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
     background: var(--text-4);
+    transition: transform var(--dur-fast) var(--ease-standard);
 }
-:is(.tool[data-status="ok"] > summary, .trow[data-status="ok"])::before { background: var(--s6); }
+:is(.tool[open] > summary, .trun[open] > summary .trow)::before { transform: rotate(90deg); }
 :is(.tool[data-status="error"] > summary, .trow[data-status="error"])::before { background: var(--red); }
 .tool[data-status="pending"] > summary::before {
     background: var(--yellow);
