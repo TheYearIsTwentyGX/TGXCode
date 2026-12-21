@@ -554,7 +554,7 @@
     align-items: center;
     gap: var(--sp-3);
     padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-8);
-    background: var(--s4);
+    background: var(--toast-bg);
     color: var(--text);
     border-radius: var(--r-sm);
     font-size: var(--fs-base);
@@ -577,7 +577,7 @@
     white-space: nowrap;
     transition: background var(--t-fast) var(--ease);
 }
-.toast-action:hover { background: var(--s5); }
+.toast-action:hover { background: var(--toast-hover); }
 
 .toast-close {
     flex: none;
@@ -589,7 +589,7 @@
     color: var(--text-3);
     transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
-.toast-close:hover { color: var(--text); background: var(--s5); }
+.toast-close:hover { color: var(--text); background: var(--toast-hover); }
 
 /* ── Publish to GitHub (web/github/publish.js) ───────────────────────────── */
 

@@ -58,7 +58,11 @@ function cssVar(name, fallback) {
 
 // Deliberately the app's own palette rather than xterm's default: the pane sits
 // inside the window, not in front of it, and a stock black terminal reads as a
-// hole cut in the page.
+// hole cut in the page. Every colour is a token, the ANSI ones the palette has
+// no name for included (`--term-*` in web/css/base.css), so a theme can make
+// them readable on its own ground — a light theme's white is not #fff.
+//
+// The fallbacks are Graphite's, for a stylesheet that has not loaded.
 function theme() {
     return {
         background: cssVar('--s2', '#202124'),
@@ -66,26 +70,33 @@ function theme() {
         cursor: cssVar('--blue', '#a8c7fa'),
         cursorAccent: cssVar('--s2', '#202124'),
         selectionBackground: cssVar('--selection', '#2e4a75'),
-        // Not #000: a program painting a black background should sink into the
-        // pane's surface rather than punch a hole through it.
-        black: cssVar('--s1', '#1b1c1d'),
+        black: cssVar('--term-black', '#1b1c1d'),
         red: cssVar('--red', '#f28b82'),
         green: cssVar('--green', '#6dd58c'),
         yellow: cssVar('--yellow', '#fdd663'),
         blue: cssVar('--blue', '#a8c7fa'),
         magenta: cssVar('--purple', '#d0bcff'),
-        cyan: '#7fd1d9',
-        white: cssVar('--text-2', '#c4c7c5'),
-        brightBlack: cssVar('--text-4', '#6f7579'),
-        brightRed: '#ffa39c',
-        brightGreen: '#87eaa4',
-        brightYellow: '#ffe083',
-        brightBlue: '#c2d9ff',
-        brightMagenta: '#e4d4ff',
-        brightCyan: '#9fe6ed',
-        brightWhite: '#ffffff',
+        cyan: cssVar('--term-cyan', '#7fd1d9'),
+        white: cssVar('--term-white', '#c4c7c5'),
+        brightBlack: cssVar('--term-bright-black', '#878d92'),
+        brightRed: cssVar('--term-bright-red', '#ffa39c'),
+        brightGreen: cssVar('--term-bright-green', '#87eaa4'),
+        brightYellow: cssVar('--term-bright-yellow', '#ffe083'),
+        brightBlue: cssVar('--term-bright-blue', '#c2d9ff'),
+        brightMagenta: cssVar('--term-bright-magenta', '#e4d4ff'),
+        brightCyan: cssVar('--term-bright-cyan', '#9fe6ed'),
+        brightWhite: cssVar('--term-bright-white', '#ffffff'),
     };
 }
+
+// Every pane that has built an xterm. xterm keeps its colours as values, not
+// as CSS, so a theme change has to be handed to each of them; a pane is never
+// torn down once built, so nothing leaves this set.
+const built = new Set();
+new MutationObserver(() => {
+    const t = theme();
+    for (const pane of built) if (pane.term) pane.term.options.theme = t;
+}).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 export class TerminalPane {
     /**
@@ -130,6 +141,7 @@ export class TerminalPane {
             theme: theme(),
             allowProposedApi: false,
         });
+        built.add(this);
         this.fit = new FitAddon();
         this.term.loadAddon(this.fit);
         this.term.open(this.mount);

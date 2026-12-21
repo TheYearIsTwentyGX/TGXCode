@@ -220,6 +220,19 @@ const CONV_TOOLBAR_PLACES = new Set(['bar', 'hidden']);
 
 const DEFAULTS = {
     version: VERSION,
+    appearance: {
+        // Which colour theme the desktop window wears — a `:root[data-theme]`
+        // block in web/css/base.css. Graphite is the dark theme the app has
+        // always had. The bridge writes this onto the page's <html> as it
+        // serves it (server.js), so the first paint is already in the right
+        // colours rather than flashing Graphite until a module runs.
+        //
+        // An id is accepted whether or not this checkout's stylesheet has its
+        // block yet: one without falls back to Graphite in the page, and the
+        // Settings picker draws no card for it. Refusing it here would make a
+        // settings file written by a newer build lose its theme on an older one.
+        theme: 'graphite',
+    },
     transcript: {
         // Fold a run of tool calls into one row once a message closes it.
         groupToolCalls: true,
@@ -742,10 +755,14 @@ for (const id of brief.SECTION_IDS) {
 //
 // `handoff` is whether one of your agents may change another's permission mode,
 // which is a grant of privilege, and privilege on this machine is yours.
+//
+// `appearance` is what your window looks like. A repository that could pick
+// your theme would repaint the whole window whenever a session in it opened —
+// and the page is served one theme, the user's, before any session is open.
 const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
     'preview', 'devbrowser', 'standing', 'startup', 'agentBrowser', 'orchestrator',
     'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications', 'codeMode',
-    'handoff']);
+    'handoff', 'appearance']);
 
 // What each key is allowed to be. A file is a thing people edit, so a bad value
 // is dropped and the default kept rather than taken at face value — a
@@ -754,10 +771,16 @@ const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
 // What `live.over*` may say: see DEFAULTS.live.
 const LIVE_OVER = ['hidden', 'always', 'side', 'stacked'];
 const isLiveOver = (v) => LIVE_OVER.includes(v);
+// What `appearance.theme` may say: every theme the app ships, in the order the
+// Settings picker draws them. `contrast` is the one labelled "High contrast".
+const THEMES = ['graphite', 'paper', 'midnight', 'ember', 'contrast'];
 // What `startup.view` may say: the panels with an address form, and none.
 const STARTUP_VIEWS = ['conversation', 'taskboard', 'dashboard', 'drafts', 'schedules'];
 
 const SHAPE = {
+    appearance: {
+        theme: (v) => THEMES.includes(v),
+    },
     transcript: {
         groupToolCalls: (v) => typeof v === 'boolean',
         groupMinCalls: (v) => Number.isInteger(v) && v >= 2 && v <= 1000,
@@ -1561,6 +1584,7 @@ class Prefs {
 
         const value = {
             version: VERSION,
+            appearance: { ...DEFAULTS.appearance },
             transcript: { ...DEFAULTS.transcript },
             live: { ...DEFAULTS.live },
             projects: { ...DEFAULTS.projects, colors: { ...DEFAULTS.projects.colors } },
@@ -1785,5 +1809,17 @@ class Prefs {
     }
 }
 
-module.exports = { Prefs, DEFAULTS, SHAPE, SANITIZE, USER_ONLY, VERSION, TOOLBAR_IDS, CONV_TOOLBAR_IDS,
+/**
+ * Put `data-theme="<id>"` on a page's <html>, for `appearance.theme`.
+ *
+ * bridge/server.js calls it on every page it serves. Checked against THEMES
+ * again rather than trusted, because this writes into markup. Graphite is the stylesheet's own :root and needs no attribute,
+ * so it is left off — the page then looks exactly as it did before themes.
+ */
+function themeHtml(html, theme) {
+    if (!theme || theme === 'graphite' || !THEMES.includes(theme)) return html;
+    return html.replace(/<html(?![^>]*data-theme)([^>]*)>/i, `<html$1 data-theme="${theme}">`);
+}
+
+module.exports = { Prefs, DEFAULTS, SHAPE, SANITIZE, USER_ONLY, VERSION, TOOLBAR_IDS, CONV_TOOLBAR_IDS, THEMES, themeHtml,
     REVIEW_COLOURS };

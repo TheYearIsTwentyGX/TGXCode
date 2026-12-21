@@ -2350,7 +2350,7 @@ runtime `GET /api/runtimes` does not list, or one with no model list, is
 
 ### `GET /api/prefs?cwd=<path>&files=1`
 
-`{ version, transcript: {…}, live: {…}, projects: {…}, quota: {…}, spinner: {…},
+`{ version, appearance: {…}, transcript: {…}, live: {…}, projects: {…}, quota: {…}, spinner: {…},
 keyboard: {…}, toolbar: {…}, wispr: {…}, …, digest: {…}, sources: [string], problems: [{file, message}] }` — how the person using the app
 wants it to behave. `sources` is file paths, weakest first; each `problems` entry
 is an **object**, `{file, message}`, naming the file that carried a value the key
@@ -2394,7 +2394,7 @@ rather than taken at face value; the default stands. Without `?cwd=` you get the
 user-level answer, which is also what every page is served in a `tgx-prefs`
 `<meta>` tag (minus `sources` and `problems`).
 
-**Twenty sections may only be set in the user's own file**: `quota`, `keyboard`,
+**Twenty-one sections may only be set in the user's own file**: `appearance`, `quota`, `keyboard`,
 `projects`, `toolbar`, `wispr`, `preview`, `devbrowser`, `standing`, `startup`, `agentBrowser`,
 `orchestrator`, `digest`, `power`, `sudo`, `secrets`, `push`, `autoSettle`, `notifications`,
 `codeMode` and `handoff`. A project file that carries one is ignored and says so in
@@ -2418,6 +2418,20 @@ orchestrator may spend, which is not a checked-in file's to raise. `digest` is w
 you count as having walked away, which is about you. `power` is whether this machine
 may sleep, which is the machine's. `sudo` is root on this machine. `handoff` decides
 whether one agent may change another's permission mode, which is a grant of privilege.
+`appearance` is what your window looks like: a repository that could choose it would
+repaint the window whenever one of its sessions opened.
+
+`appearance` is one key today: `theme {string}`, one of `"graphite"`, `"paper"`,
+`"midnight"`, `"ember"` or `"contrast"` (labelled *High contrast*), default
+`"graphite"` — the colour theme of the desktop window. Any other string is refused
+with `400` (`code: "value"`). **It is presentation in the desktop client alone**:
+no payload changes with it. Every id is accepted even by a build whose stylesheet
+lacks that theme, which then draws Graphite, so a settings file written by a newer
+build keeps its value on an older one. The bridge also writes it onto each page it
+serves as `data-theme="<id>"` on `<html>` (nothing for `graphite`), so the first
+paint is in the right colours; a client that only reads the `tgx-prefs` `<meta>`
+gets the same value there. A client with themes of its own may follow it or not —
+the Android app does not need to.
 
 `transcript` today: `groupToolCalls` (fold a run of tool calls into one row once
 a message closes it), `groupMinCalls` (how long a run has to be — at least 2),
@@ -5514,7 +5528,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `suggestion-changed` | `{at, sessionId, toolUseId}` — a suggested follow-up was started, completed, dismissed, or undone, possibly in another window |
 | `session-deleted` | `{sessionId, title}` |
 | `checkpoints-changed` | `{sessionId: string}` — a file checkpoint was taken for this session (before or after a turn, or before a restore), or a restore ran. A nudge: refetch `GET /api/sessions/:id/checkpoints`. Fires for every session this bridge runs, whether or not anyone is watching it |
-| `prefs` | the **user-level** settings, in the same shape as the `tgx-prefs` `<meta>` tag: `{version, transcript, live, projects, quota, notifications, orchestrator, spinner, keyboard, toolbar, wispr, preview, devbrowser, standing, startup, agentBrowser, digest, reviews, power, sudo, brief}`, with no `sources` or `problems`. Fired on every `PUT /api/prefs` including your own, so a second window does not sit on a stale copy — two are routinely open here. A project's answer is deliberately not sent: it is the open session's business and arrives with `GET /api/sessions/:id` |
+| `prefs` | the **user-level** settings, in the same shape as the `tgx-prefs` `<meta>` tag: `{version, appearance, transcript, live, projects, quota, notifications, orchestrator, spinner, keyboard, toolbar, wispr, preview, devbrowser, standing, startup, agentBrowser, digest, reviews, power, sudo, brief}`, with no `sources` or `problems`. Fired on every `PUT /api/prefs` including your own, so a second window does not sit on a stale copy — two are routinely open here. A project's answer is deliberately not sent: it is the open session's business and arrives with `GET /api/sessions/:id` |
 | `claude-config` | `{at: number, scope: 'user'\|'project'\|'project-local'\|'managed'\|'script', file: string}` — the *fact* that one of Claude Code's settings files changed, and deliberately **not** its content. Unlike `prefs` there is no `<meta>` copy for a page to keep in sync and nothing in this app behaves differently because of those files, so the event is a nudge to re-read; pushing the contents of a file whose route is local-only down every open channel would be a poor trade for saving a fetch. Fired on every successful `PUT /api/claude-config`, including your own, and on every successful `PUT /api/claude-config/hook-script` — with `scope: 'script'` and `file` the script's absolute path, a fifth value no settings write produces — **and on a change this bridge did not make**: `claude` writes these files itself, so `theme` or `editorMode` from `/config`, `enabledPlugins` from a plugin toggle, and a rule appended to `settings.local.json` when somebody approves a permission mid-turn all arrive here too. `scope` may then be `managed`, which no `PUT` can produce. **Two caveats a client has to hold.** It is best-effort: the bridge watches directories with `fs.watch`, which throws on some filesystems and silently does nothing on others, so a change can go unannounced — keep treating `409 {code:'stale'}` from `PUT /api/claude-config` as the guarantee, and this only as the convenience that usually saves you from meeting it. And a project's two files are watched only once `GET /api/claude-config?cwd=<dir>` has been called for that directory, only for a small number of directories at a time (least-recently-read dropped first), and not after ten minutes without another read of it; the user file and the managed file are watched throughout. So poll or re-`GET` if you need certainty about a directory you have not asked about |
 | `codex-config` | `{at: number, key: string, file: string}` — a key of Codex's `config.toml` was set or removed through `PUT /api/codex-config`, including by you; `key` is the key path. The fact only, never the value; re-read `GET /api/codex-config`. A change made any other way (an editor, `codex` itself) is **not** announced |
 | `claude-docs` | `{at, kind, scope, file}` — the same trade for a memory file: the fact one was written, never its contents. `kind` is `"claude-md"` or `"agents-md"`, `scope` is `"user"` or `"project"`. Fired on every successful `PUT /api/claude-docs`, including your own. **A client holding an unsaved draft must not reload on this** — show a conflict and keep what the person typed; the whole draft here is somebody's prose rather than one key |

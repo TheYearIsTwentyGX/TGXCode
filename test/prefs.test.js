@@ -26,7 +26,7 @@ process.env.HOME = home;
 process.env.TGXCODE_ROOTS = home;
 
 const keymap = require('../bridge/keymap.js');
-const { Prefs, DEFAULTS, SHAPE, USER_ONLY, VERSION } = require('../bridge/prefs.js');
+const { Prefs, DEFAULTS, SHAPE, THEMES, USER_ONLY, VERSION, themeHtml } = require('../bridge/prefs.js');
 
 let pass = 0;
 const ok = (name) => { pass++; console.log(`  ok  ${name}`); };
@@ -98,6 +98,28 @@ assert.strictEqual(DEFAULTS.transcript.clock, '24h', 'the clock must default to 
 assert.ok(SHAPE.transcript.clock('24h') && SHAPE.transcript.clock('12h'));
 assert.ok(!SHAPE.transcript.clock('12') && !SHAPE.transcript.clock(true) && !SHAPE.transcript.clock(''));
 ok('transcript.clock is 24h or 12h and nothing else');
+
+// --- appearance.theme -------------------------------------------------------
+// Graphite by default, so nobody who never opens Appearance sees a change. All
+// five ids are accepted whether or not this checkout's stylesheet has the block
+// yet — a file written by a newer build must not lose its theme on an older one.
+assert.strictEqual(DEFAULTS.appearance.theme, 'graphite');
+assert.deepStrictEqual(THEMES, ['graphite', 'paper', 'midnight', 'ember', 'contrast']);
+for (const t of THEMES) assert.ok(SHAPE.appearance.theme(t), t);
+assert.ok(!SHAPE.appearance.theme('light') && !SHAPE.appearance.theme('Paper')
+    && !SHAPE.appearance.theme('') && !SHAPE.appearance.theme(null) && !SHAPE.appearance.theme(1));
+ok('appearance.theme is one of the five theme ids, graphite by default');
+
+// The attribute the bridge writes onto each page, so the first paint is already
+// in the theme. Graphite is the bare :root and gets none; a word that is not an
+// id never reaches the markup, whatever got past the file.
+const shell = '<!DOCTYPE html>\n<html lang="en">\n<head>';
+assert.strictEqual(themeHtml(shell, 'paper'), '<!DOCTYPE html>\n<html lang="en" data-theme="paper">\n<head>');
+assert.strictEqual(themeHtml(shell, 'graphite'), shell);
+assert.strictEqual(themeHtml(shell, undefined), shell);
+assert.strictEqual(themeHtml(shell, '"><script>'), shell);
+assert.strictEqual(themeHtml(themeHtml(shell, 'paper'), 'ember'), themeHtml(shell, 'paper'), 'not stamped twice');
+ok('a served page carries the theme on <html>, and only a known id');
 
 // --- transcript.thinkingExpanded -----------------------------------------
 assert.strictEqual(DEFAULTS.transcript.thinkingExpanded, true, 'thinking should show expanded by default');
@@ -475,12 +497,26 @@ assert.throws(() => prefs.save({ scope: 'project', dir: project, patch: { projec
     (e) => e.code === 'readonly');
 ok('an order saves resolved, refuses a bad entry, and is user-only');
 
+// The theme saves, lands in what the page is served, refuses a word that is
+// not an id, and is the user's alone: a repository repainting the window it
+// is opened in is not a preference.
+const themed = prefs.save({ scope: 'user', patch: { appearance: { theme: 'paper' } } });
+assert.strictEqual(themed.prefs.appearance.theme, 'paper');
+assert.strictEqual(prefs.page('').appearance.theme, 'paper');
+assert.throws(() => prefs.save({ scope: 'user', patch: { appearance: { theme: 'pink' } } }),
+    (e) => e.code === 'value');
+assert.throws(() => prefs.save({ scope: 'project', dir: project, patch: { appearance: { theme: 'paper' } } }),
+    (e) => e.code === 'readonly');
+prefs.save({ scope: 'user', patch: { appearance: { theme: null } } });
+assert.strictEqual(prefs.page('').appearance.theme, 'graphite', 'clearing it falls back to Graphite');
+ok('a theme saves into the page, refuses a non-id, and is user-only');
+
 // --- user-only sections --------------------------------------------------
 // Documented for `quota` long before anything enforced it, which held only
 // because the call sites passed no cwd. A page that prints which file wins for
 // each key cannot rely on that.
 assert.deepStrictEqual([...USER_ONLY].sort(),
-    ['agentBrowser', 'autoSettle', 'codeMode', 'devbrowser', 'digest', 'handoff', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
+    ['agentBrowser', 'appearance', 'autoSettle', 'codeMode', 'devbrowser', 'digest', 'handoff', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
         'push', 'quota', 'secrets', 'standing', 'startup', 'sudo', 'toolbar', 'wispr']);
 
 clear();
