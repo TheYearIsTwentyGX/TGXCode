@@ -83,7 +83,8 @@ import {
 } from './settings/memory.js';
 import { cmdClearDrafts, loadCmdConfig } from './settings/project-commands.js';
 import { paintShortcutHints, wireShortcuts } from './settings/shortcuts.js';
-import { paintToolbar, showBarMore, wireToolbar } from './settings/toolbar.js';
+import { paintToolbar, showBarMore, showConvMore, wireToolbar } from './settings/toolbar.js';
+import { showServers, wireServers } from './servers-pill.js';
 import { initTitlebar } from './titlebar.js';
 import {
     answerAsk, answerAskFor, ASK_HEAD, isTyping, openFeedback, refreshAsk, renderAsk,
@@ -1844,6 +1845,12 @@ export function paintPanels() {
         btn.classList.toggle('on', on);
         btn.setAttribute('aria-pressed', String(on));
     }
+    // Sessions, the first segment of the bar's views: lit while nothing covers
+    // the conversation, which is what Ctrl+1 (and a click on it) brings back.
+    const bare = !covered && !state.live.open;
+    dom.btnSessions.classList.toggle('on', bare);
+    dom.btnSessions.setAttribute('aria-pressed', String(bare));
+    dom.btnSessions.title = keys.hint('The conversation — closes whichever view covers it', 'view.conversation');
     // The conversation's box just changed height, and xterm only knows what it
     // is told.
     if (state.current && !dom.conv.hidden) termPane.refit();
@@ -3071,6 +3078,7 @@ initTitlebar();
 // wire listeners that used to be registered here, and run at the same point.
 // (Notifications had a third; its controls carry their own handlers now.)
 wireToolbar();
+wireServers();
 wireShortcuts();
 // The command palette: its own entries, then the Escape and click-outside it answers.
 registerBuiltins();
@@ -5071,6 +5079,7 @@ dom.btnLive.addEventListener('click', () => showLive(!state.live.open));
 dom.liveSide.addEventListener('click', () => setDockSide(state.live.dock !== 'side'));
 dom.liveFocus.addEventListener('click', () => setFocus(!state.focus));
 dom.focusExit.addEventListener('click', () => setFocus(false));
+dom.btnSessions.addEventListener('click', () => showView('view.conversation'));
 // The dock runs sideways and a mouse wheel only goes up and down.
 dom.liveBody.addEventListener('wheel', onDockWheel, { passive: false });
 dom.btnTaskboard.addEventListener('click', () => showTaskboard(!state.taskboard.open));
@@ -5278,6 +5287,8 @@ document.addEventListener('keydown', (e) => {
     }
     if (e.key === 'Escape' && !dom.newMenu.hidden) { showNewMenu(false); dom.btnNewMenu.focus(); return; }
     if (e.key === 'Escape' && !dom.barMoreMenu.hidden) { showBarMore(false); dom.barMore.focus(); return; }
+    if (e.key === 'Escape' && !dom.convMoreMenu.hidden) { showConvMore(false); dom.convMore.focus(); return; }
+    if (e.key === 'Escape' && !dom.srvMenu.hidden) { showServers(false); dom.srvPill.focus(); return; }
     // Both snippet popovers, and above the modal rung rather than below it — the
     // dialog's sits over #new-scrim while it is open, so a rung underneath would
     // never run and Escape would be swallowed with the popover still up.

@@ -35,7 +35,7 @@
  * @param {number} o.fixed     Everything that is not a placeable item: the
  *                             wordmark, the search box at its smallest, gaps.
  * @param {number} [o.fixedCompact]  The same, measured with the bar compact:
- *                             the version pill drops its name there. Defaults
+ *                             Sessions and More lose their words there. Defaults
  *                             to `fixed`.
  * @param {Array<{id: string, full: number, compact: number, spillable: boolean}>} o.items
  *                             On the bar, in bar order. Widths include the gap

@@ -299,12 +299,12 @@ export function renderPhoneInstalls() {
 /**
  * Put the popover where it can be seen: inside the pill while the pill is on
  * the bar, and otherwise — in the More menu, spilled there by a narrow window,
- * or hidden by Settings — on the bar, fixed under the ⋯ button or the bar's
+ * or hidden by Settings — on the bar, fixed under the More button or the bar's
  * right-hand end. Called by paintToolbar() on every refit and again on open.
  */
 export function dockPhoneInstalls() {
-    const bar = dom.barMoreWrap.parentElement;
-    const onBar = dom.piWrap.parentElement === bar && !dom.piWrap.hasAttribute('data-bar-hidden');
+    const bar = dom.barNav.closest('.bar');
+    const onBar = dom.piWrap.parentElement === dom.barState && !dom.piWrap.hasAttribute('data-bar-hidden');
     const home = onBar ? dom.piWrap : bar;
     if (dom.piMenu.parentElement !== home) home.appendChild(dom.piMenu);
     dom.piMenu.classList.toggle('pi-detached', !onBar);

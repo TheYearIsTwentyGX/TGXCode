@@ -20,6 +20,8 @@
     min-height: 0;
     background: var(--s1);
     border-radius: var(--r-lg) 0 0 0;
+    /* Only where surfaces need a line to be told apart (High contrast); 0 elsewhere. */
+    box-shadow: inset var(--bw, 0px) var(--bw, 0px) 0 0 var(--outline-soft);
     overflow: hidden;
 }
 
@@ -85,27 +87,108 @@
     flex: 1 1 320px;
     min-width: 0;
     margin: 0;
-    font: 400 var(--fs-2xl)/var(--lh-tight) var(--sans);
+    font: 500 var(--fs-2xl)/var(--lh-tight) var(--sans);
     color: var(--text);
     letter-spacing: -0.01em;
     text-wrap: pretty;
 }
 
-/* Pulled up so the 36px buttons centre on the title's first line (21px at
+/* Pulled up so the 34px controls centre on the title's first line (21px at
    1.3 is 27px tall) rather than hanging below it. */
 .conv-actions {
     display: flex;
     align-items: center;
-    gap: var(--sp-2);
+    gap: var(--sp-3);
     flex: none;
-    margin-top: calc(-1 * var(--sp-2));
+    margin-top: calc(-1 * var(--sp-1));
     margin-left: auto;
 }
 
-/* What the session is · what is open beside it · getting rid of it. A rule
-   between groups rather than more space: at 36px a wider gap reads as a
-   missing button. */
-.conv-act-group { display: flex; align-items: center; gap: var(--sp-1); }
+/* Changes and Terminal, as one segmented control on --s2. Words, not icons:
+   two panes you flip between read better by name. The open one is a step up
+   (--s3) with its word in the accent, rather than a blue container — the
+   container is the bar's mark for "the view you are in". */
+.conv-seg {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: var(--sp-1);
+    background: var(--s2);
+    border: var(--bw, 0px) solid var(--outline-soft);
+    border-radius: var(--pill);
+}
+.conv-seg:not(:has(> :not([hidden], [data-bar-hidden]))) { display: none; }
+.conv-seg > [data-bar-hidden] { display: none; }
+.conv-seg > .icon-btn {
+    display: flex;
+    width: auto;
+    height: 30px;
+    padding: 0 var(--sp-6);
+    border-radius: var(--pill);
+    font: 500 var(--fs-md)/var(--lh-none) var(--sans);
+    color: var(--text-2);
+}
+.conv-seg > .icon-btn > svg { display: none; }
+.conv-seg > .icon-btn:hover { background: var(--s3); color: var(--text); }
+.conv-seg > .icon-btn.on { background: var(--s3); color: var(--blue); }
+.conv-seg > .icon-btn.on:hover { background: var(--s4); }
+
+/* Everything else the header can do, behind ⋯. The buttons are the header's
+   own, moved here by paintConvToolbar(), so they become rows: icon, word, and
+   the row's own state colour. */
+.conv-more-wrap { position: relative; }
+.conv-more-wrap[hidden] { display: none; }
+.conv-more-btn {
+    display: grid;
+    place-items: center;
+    width: var(--ctl); height: var(--ctl);
+    border-radius: 50%;
+    background: var(--s2);
+    color: var(--text-2);
+    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.conv-more-btn:hover, .conv-more-btn[aria-expanded="true"] { background: var(--s3); color: var(--text); }
+.conv-more-btn.on { color: var(--blue); }
+.conv-more-menu {
+    position: absolute;
+    top: calc(100% + var(--sp-4));
+    right: 0;
+    z-index: var(--z-pop);
+    min-width: 220px;
+    padding: var(--sp-3);
+    display: flex;
+    flex-direction: column;
+    background: var(--s3);
+    border: var(--bw, 0px) solid var(--outline-soft);
+    border-radius: var(--r);
+    box-shadow: var(--shadow-pop);
+    transform-origin: top right;
+}
+.conv-more-menu[hidden] { display: none; }
+.conv-more-menu .icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--sp-5);
+    width: 100%;
+    height: 34px;
+    padding: 0 var(--sp-5);
+    border-radius: var(--r-xs);
+    font: 400 var(--fs-md)/var(--lh-none) var(--sans);
+    color: var(--text-2);
+    text-align: left;
+    white-space: nowrap;
+}
+.conv-more-menu .icon-btn > svg { flex: none; width: 16px; height: 16px; color: var(--text-3); }
+.conv-more-menu .icon-btn:hover { background: var(--s4); color: var(--text); }
+.conv-more-menu .icon-btn.on, .conv-more-menu .icon-btn.on > svg { color: var(--blue); }
+.conv-more-menu .icon-btn.danger:hover { background: var(--red-cont); color: var(--red); }
+.conv-more-menu .icon-btn.danger:hover > svg { color: var(--red); }
+.conv-more-menu .icon-btn[hidden] { display: none; }
+
+/* What the session is · what else it can show · getting rid of it: the ⋯
+   menu's three runs, a rule between them. */
+.conv-act-group { display: flex; flex-direction: column; gap: var(--sp-1); }
 /* Hidden in Settings › Conversation toolbar — on top of `hidden`, which the
    painters that decide whether a button applies keep to themselves. */
 .conv-act-group > [data-bar-hidden] { display: none; }
@@ -118,9 +201,8 @@
 .conv-act-group:has(> :not([hidden], [data-bar-hidden]))
     ~ .conv-act-group:has(> :not([hidden], [data-bar-hidden]))::before {
     content: "";
-    width: 1px;
-    height: 16px;
-    margin: 0 var(--sp-3);
+    height: 1px;
+    margin: var(--sp-2) var(--sp-3);
     background: var(--outline-soft);
 }
 
@@ -140,18 +222,83 @@
    hidden by state: Orchestrator on a worker, Restart process with no process. */
 .icon-btn[hidden] { display: none; }
 
+/* The breadcrumb and the servers pill after it, on one wrapping line: the
+   breadcrumb's box steps aside (`display: contents`) so its bits and the pill
+   share this row and the pill follows the last bit rather than a line break. */
+.conv-sub-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--sp-1) var(--sp-3);
+    margin-top: var(--sp-2);
+    font: 400 var(--fs-md)/var(--lh-base) var(--sans);
+    color: var(--text-3);
+}
+.conv-sub-row > .conv-sub { display: contents; }
+.conv-sub-row > .srv-wrap { align-self: center; margin-left: var(--sp-2); }
+
+/* "● 6 servers ▾" — everything this session serves, folded into one pill;
+   web/servers-pill.js labels it from what #cmds and #channels drew. Green
+   while something is up, blue and breathing while an agent is driving the
+   preview off screen. */
+.srv-wrap { position: relative; }
+.srv-wrap[hidden] { display: none; }
+.srv-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-3);
+    height: 24px;
+    padding: 0 var(--sp-5);
+    border-radius: var(--pill);
+    background: var(--s2);
+    color: var(--text-2);
+    font: 500 var(--fs-sm)/var(--lh-none) var(--sans);
+    white-space: nowrap;
+    transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.srv-pill:hover, .srv-pill[aria-expanded="true"] { background: var(--s3); color: var(--text); }
+.srv-pill > svg { color: var(--text-3); }
+.srv-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-4); flex: none; }
+.srv-pill[data-state="up"] { color: var(--green); }
+.srv-pill[data-state="up"] .srv-dot { background: var(--green); }
+.srv-pill[data-state="agent"] { background: var(--blue-cont); color: var(--on-blue-cont); }
+.srv-pill[data-state="agent"] .srv-dot {
+    background: var(--blue);
+    --pulse-dim: 0.25;
+    animation: pulse var(--dur-loop) var(--ease-standard) infinite;
+}
+/* A config file with a typo in it should be findable, not shouty: the pill
+   picks up a dotted edge and carries the parser's message in its tooltip. */
+.srv-pill.has-problems { box-shadow: inset 0 0 0 1px var(--yellow); }
+
+.srv-menu {
+    position: absolute;
+    top: calc(100% + var(--sp-4));
+    right: 0;
+    z-index: var(--z-pop);
+    min-width: 260px;
+    max-width: min(520px, 80vw);
+    padding: var(--sp-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-4);
+    background: var(--s3);
+    border: var(--bw, 0px) solid var(--outline-soft);
+    border-radius: var(--r);
+    box-shadow: var(--shadow-pop);
+    transform-origin: top right;
+}
+.srv-menu[hidden] { display: none; }
+
 /* What the project declares in .tgxcode/ — a button each, words rather than an
    icon, because "Dev server" is not a thing anybody draws. */
 .cmds {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-2);
-    margin-right: var(--sp-3);
 }
 .cmds:empty { display: none; }
-/* A config file with a typo in it should be findable, not shouty: the row picks
-   up a hairline and carries the parser's message in its tooltip. */
-.cmds.has-problems { border-bottom: 1px dotted var(--yellow); }
 
 .cmd-btn {
     display: flex;
@@ -163,7 +310,7 @@
     color: var(--text-3);
     transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
-.cmd-btn:hover { background: var(--s2); color: var(--text); }
+.cmd-btn:hover { background: var(--s4); color: var(--text); }
 
 .cmd-dot {
     width: 6px; height: 6px;
@@ -332,18 +479,15 @@
    the point, and losing it on the way to clicking the link would be a poor trade. */
 .conv-sub .pr:hover { opacity: 1; text-decoration: none; }
 
-/* Dev servers: a row of chips, each one a switch into DevBrowser. */
+/* Dev servers: chips in the servers popover, each one a switch into DevBrowser. */
 .channels {
     display: flex;
-    align-items: center;
-    gap: var(--sp-4);
-    margin-top: var(--sp-6);
-    padding-bottom: var(--sp-6);
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
 }
-.channels::-webkit-scrollbar { display: none; }
 .channels:empty { display: none; }
+.cmds:not(:empty) + .channels:not(:empty) { padding-top: var(--sp-4); border-top: 1px solid var(--outline-soft); }
 
 .channel {
     display: inline-flex;
@@ -351,12 +495,13 @@
     flex: none;
     height: 34px;
     padding-right: var(--sp-2);
-    background: var(--s2);
+    background: var(--s3);
     border-radius: var(--pill);
     white-space: nowrap;
     transition: background var(--t-fast) var(--ease);
 }
-.channel:hover { background: var(--s3); }
+.channel:hover { background: var(--s4); }
+.channel > .chan-open { flex: 1; min-width: 0; }
 /* A dead port has nothing to stop, so its chip is all switch and keeps no room
    on the end for a button that is not there. */
 .channel[data-live="false"] { opacity: 0.55; padding-right: var(--sp-3); }

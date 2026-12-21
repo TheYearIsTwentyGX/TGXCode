@@ -437,7 +437,8 @@ export const SETTINGS = [
     },
     {
         title: 'Toolbar', section: 'toolbar', category: 'workspace', userOnly: true, toolbar: true,
-        note: 'The buttons along the top. A hidden view still opens from its shortcut.',
+        note: 'The buttons along the top: views on the left, the machine’s state and Settings on '
+            + 'the right. A hidden view still opens from its shortcut.',
         rows: [],
     },
     {
@@ -445,8 +446,8 @@ export const SETTINGS = [
         // card, contents entry and palette row — the key itself is in `toolbar`.
         title: 'Conversation toolbar', section: 'conversationToolbar', category: 'workspace',
         userOnly: true, convToolbar: true,
-        note: 'The buttons at the top right of a conversation. A hidden one is still in the '
-            + 'command palette.',
+        note: 'The buttons at the top right of a conversation: Changes and Terminal beside the '
+            + 'title, the rest in its ⋯ menu. A hidden one is still in the command palette.',
         rows: [],
     },
     {

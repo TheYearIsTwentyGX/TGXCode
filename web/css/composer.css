@@ -1314,3 +1314,67 @@
     text-overflow: ellipsis;
 }
 
+/* ── the live composer as one field (Layout A) ─────────────────────────────
+   The text on top, and under it one row of 32px controls: the session's
+   settings as pills on --s3, the send hint filling the room, then the tools,
+   with Send the only filled one. Scoped to .composer: the Start dialog's box
+   keeps its own shape (dialogs.css), and the orchestrator page's wrap rules
+   (orchestrator.css) already agree with this one. */
+.composer-inner { container: composer / inline-size; }
+.composer .input-row {
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--sp-4) var(--sp-3);
+    padding: var(--sp-6) var(--sp-5) var(--sp-5) var(--sp-8);
+    border: var(--bw, 0px) solid var(--outline-soft);
+}
+.composer .input-row textarea {
+    flex: 1 1 100%;
+    min-height: 30px;
+    padding: var(--sp-2) 0;
+}
+.composer .input-row > .opts {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: var(--sp-3);
+    margin: 0;
+    padding: 0;
+}
+.composer .opt + .opt { margin-left: 0; }
+.composer .opt {
+    height: 32px;
+    gap: var(--sp-2);
+    padding-left: var(--sp-5);
+    background: var(--s3);
+    border-radius: var(--pill);
+    transition: background var(--t-fast) var(--ease);
+}
+.composer .opt:hover { background: var(--s4); }
+.composer .input-row:focus-within .opt { background: var(--s4); }
+.composer .input-row:focus-within .opt:hover { background: var(--s5); }
+.composer .opt label { color: var(--text-3); cursor: pointer; }
+.composer .opts select,
+.composer .opts select:hover {
+    height: 32px;
+    padding: 0 var(--sp-4) 0 var(--sp-1);
+    background: transparent;
+}
+.composer :is(.btn-attach, .btn-later, .btn-snippets, .btn-format) { width: 32px; height: 32px; }
+.composer :is(.btn-send, .btn-steer, .btn-pin-snip) { height: 32px; }
+.composer .btn-send { padding: 0 var(--sp-7); }
+/* A narrow column keeps the values and drops the words in front of them, then
+   the hint: the selects still carry their names for a screen reader. */
+@container composer (max-width: 760px) {
+    .composer .opt label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .composer .opts .hint { display: none; }
+}
+

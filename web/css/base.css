@@ -415,10 +415,9 @@ a:hover { text-decoration: underline; }
     grid-area: bar;
     display: flex;
     align-items: center;
-    /* Tight, because the view buttons have no ground at rest and their own
-       padding is what spaces them. The wordmark and the groups add their own
-       room below. */
-    gap: var(--sp-1);
+    /* Between the four things on it: the wordmark, the search box, the views'
+       segmented control and the state pills. Each group spaces its own. */
+    gap: var(--sp-6);
     padding: 0 var(--sp-6) 0 var(--sp-7);
     -webkit-app-region: drag;
 }
@@ -433,13 +432,16 @@ a:hover { text-decoration: underline; }
     -webkit-app-region: no-drag;
 }
 
+/* As wide as the rail under it, less the bar's padding and gap, so the search
+   box starts on the conversation pane's left edge (Layout A). Given up below
+   1280px, where the room is worth more to the views than the alignment. */
 .wordmark {
     display: flex;
     align-items: center;
     gap: var(--sp-4);
-    margin-right: var(--sp-7);
-    font: 500 var(--fs-lg)/var(--lh-none) var(--sans);
-    color: var(--text-2);
+    min-width: calc(var(--rail) - var(--sp-7) - var(--sp-6));
+    font: 600 var(--fs-lg)/var(--lh-none) var(--sans);
+    color: var(--text);
     white-space: nowrap;
     letter-spacing: 0.01em;
 }
@@ -461,16 +463,15 @@ a:hover { text-decoration: underline; }
    web/settings/toolbar.js takes it from the buttons, never from this below its
    floor. The floor is read back by fitBar(), so it is the only place to set it. */
 .bar-search {
-    flex: 1 1 auto;
+    flex: 0 1 280px;
     min-width: 160px;
-    max-width: 520px;
     display: flex;
     align-items: center;
-    gap: var(--sp-5);
-    height: 34px;
-    margin-right: var(--sp-7);
-    padding: 0 var(--sp-7);
+    gap: var(--sp-4);
+    height: var(--ctl);
+    padding: 0 var(--sp-3) 0 var(--sp-7);
     background: var(--s2);
+    border: var(--bw, 0px) solid var(--outline-soft);
     border-radius: var(--pill);
     transition: background var(--dur-fast) var(--ease-standard);
 }
@@ -479,6 +480,23 @@ a:hover { text-decoration: underline; }
 .bar-search svg { flex: none; color: var(--text-3); }
 .bar-search input { flex: 1; min-width: 0; font-size: var(--fs-base); }
 .bar-search input::placeholder { color: var(--text-3); }
+/* The chord that lands in the box, as a keycap on its right end. */
+.bar-kbd {
+    flex: none;
+    padding: var(--sp-1) var(--sp-3);
+    border-radius: var(--r-xs);
+    background: var(--s3);
+    color: var(--text-3);
+    font: 400 var(--fs-xs)/var(--lh-snug) var(--mono);
+    white-space: nowrap;
+}
+.bar-kbd[hidden] { display: none; }
+.bar-search:is(:hover, :focus-within) .bar-kbd { background: var(--s4); }
+/* A bar short of room gives the keycap up with the views' words. */
+.bar.compact .bar-kbd { display: none; }
+@media (max-width: 1279px) {
+    .wordmark { min-width: 0; }
+}
 
 .bar > .bar-spacer { flex: 1 1 0; }
 
@@ -500,6 +518,7 @@ html[data-titlebar="custom"][data-platform="darwin"] .bar {
     padding-left: calc(var(--sp-5) + var(--tb-left, 76px));
     padding-right: var(--sp-6);
 }
+html[data-titlebar="custom"][data-platform="darwin"] .bar > .wordmark { min-width: 0; }
 html[data-titlebar="custom"][data-window-full] .bar { --tb-left: 0px; --tb-right: 0px; }
 
 /* The strip that is always there to drag the window by, however full the bar.
@@ -529,16 +548,16 @@ html[data-titlebar="custom"] .bar > .bar-spacer { min-width: 64px; }
    native titlebar changes at once, and a transition here would replace the
    buttons' own. */
 html[data-titlebar="custom"][data-window-focus="off"] :is(
-    .bar > .wordmark, .bar > .bar-search, .bar > .bar-btn, .bar > .db-status,
-    .bar > .quota-wrap > .quota-pill, .bar #bar-more) {
+    .bar > .wordmark, .bar > .bar-search, .bar-nav > .bar-btn, .bar-state > .bar-btn,
+    .bar-state > .db-status, .bar-state > .quota-wrap > .quota-pill, .bar #bar-more) {
     opacity: 0.55;
 }
 
-/* The view buttons — Tasks, Live, Dashboard, History, Drafts, Schedules,
-   Settings. Places to go, so they are quiet: no ground until the pointer is on
-   one, and the open view's `.on` is the only blue on the bar. The window-state
-   pills further along (quota, version, DevBrowser) keep a ground of their own,
-   which is what tells the two kinds apart. */
+/* The view buttons — Sessions, Tasks, Live, Dashboard, Schedules and the rest
+   — and Settings. Places to go, so they are quiet: no ground until the pointer
+   is on one, and the open view's `.on` is the only blue on the bar. The
+   window-state pills further along (quota, version, DevBrowser) keep a ground
+   of their own, which is what tells the two kinds apart. */
 .bar-btn {
     display: flex;
     align-items: center;
@@ -567,14 +586,44 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
 .bar-btn.icon-only > span:not(.bar-badge) { display: none; }
 .bar-btn.icon-only:has(> .bar-badge:not([hidden])) { width: auto; padding: 0 var(--sp-5); gap: var(--sp-3); }
 
+/* The views as one segmented control (Layout A): a pill of --s1 on the bar's
+   --bg, its buttons a step shorter so the ground shows round them. A button's
+   hover is --s2, one step up from the control's ground. Words only while
+   there is room; the icons come back when the words go (compact, below). */
+.bar-nav {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: var(--sp-1);
+    background: var(--s1);
+    border: var(--bw, 0px) solid var(--outline-soft);
+    border-radius: var(--pill);
+}
+.bar-nav > .bar-btn, #bar-more { height: 30px; padding: 0 var(--sp-6); gap: var(--sp-3); }
+.bar:not(.compact) .bar-nav > .bar-btn:not(.icon-only) > svg { display: none; }
+.bar:not(.compact) #bar-more .more-dots,
+.bar.compact #bar-more .more-chev { display: none; }
+#bar-more .more-chev { color: var(--text-3); }
+
+/* What the machine is doing, then Settings: each keeps its own ground. */
+.bar-state {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+}
+.bar-state > .bar-btn { background: var(--s2); }
+.bar-state > .bar-btn:hover { background: var(--s3); }
+.bar-state > .bar-btn.on { background: var(--blue-cont); }
+.bar-state > .bar-btn.icon-only:not(:has(> .bar-badge:not([hidden]))) { border-radius: 50%; }
+
 /* The bar's first concession to a narrow window (fitBar()): every view button
    keeps its icon and its count and loses its word. Clipped rather than
    `display: none`, so the word is still the button's accessible name — these
-   buttons carry no aria-label unless Settings turned the label off. Direct
-   children only: a button in the More menu is a row, and a row has its words. */
-.bar.compact > .bar-btn:not(.icon-only) { padding: 0; width: 34px; justify-content: center; gap: 0; }
-.bar.compact > .bar-btn:not(.icon-only):has(> .bar-badge:not([hidden])) { width: auto; padding: 0 var(--sp-5); gap: var(--sp-3); }
-.bar.compact > .bar-btn > span:not(.bar-badge) {
+   buttons carry no aria-label unless Settings turned the label off. Only the
+   bar's own: a button in the More menu is a row, and a row has its words. */
+.bar.compact :is(.bar-nav > .bar-btn, #bar-more):not(.icon-only) { padding: 0; width: 30px; justify-content: center; gap: 0; }
+.bar.compact :is(.bar-nav > .bar-btn, #bar-more):not(.icon-only):has(> .bar-badge:not([hidden])) { width: auto; padding: 0 var(--sp-5); gap: var(--sp-3); }
+.bar.compact :is(.bar-nav > .bar-btn, #bar-more) > span:not(.bar-badge) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -582,16 +631,7 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
     clip-path: inset(50%);
     white-space: nowrap;
 }
-.bar.compact > .bar-btn { position: relative; }
-
-/* Where a run of view buttons meets the state pills, or the other way round —
-   fitBar() marks the first of each run, so this follows whatever order
-   Settings put them in. Space, not a rule: the grounds already say which is
-   which. */
-.bar > [data-group-start] { margin-left: var(--sp-7); }
-/* The state pills sit closer to each other than the views do to them. */
-.bar > :is(.quota-wrap, .db-status) + :is(.quota-wrap, .db-status):not([data-group-start]) { margin-left: var(--sp-2); }
-
+.bar.compact :is(.bar-nav > .bar-btn, #bar-more) { position: relative; }
 
 /* A count, not an alert: unfinished work is the normal state of this machine. */
 .bar-badge {
@@ -610,6 +650,16 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
 .bar-badge[hidden] { display: none; }
 .bar-btn:hover .bar-badge { background: var(--s4); }
 .bar-btn.on .bar-badge { background: var(--blue-cont-active); color: var(--on-blue-cont); }
+/* In the segmented control a count is a number after the word, not a chip:
+   the control is already a ground, and a chip on it is a third. An urgent one
+   keeps its yellow chip (dashboard.css), since that is news. */
+:is(.bar-nav > .bar-btn, #bar-more) > .bar-badge:not(.urgent) {
+    min-width: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--text-3);
+}
+:is(.bar-nav > .bar-btn, #bar-more).on > .bar-badge:not(.urgent) { color: var(--on-blue-cont); }
 
 .db-status {
     display: flex;
@@ -637,23 +687,12 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
 .bar-more-wrap[hidden] { display: none; }
 .bar [data-bar-hidden] { display: none; }
 #bar-more { position: relative; }
-/* A count on a square button would push the dots off-centre, so it rides the
-   corner instead. */
-#bar-more .bar-badge {
-    position: absolute;
-    top: calc(-1 * var(--sp-2));
-    right: calc(-1 * var(--sp-2));
-    min-width: 16px;
-    height: 16px;
-    padding: 0 var(--sp-2);
-    font-size: var(--fs-2xs);
-}
 #bar-more[aria-expanded="true"] { background: var(--s2); color: var(--text); }
 
 .bar-more-menu {
     position: absolute;
     top: calc(100% + var(--sp-4));
-    right: 0;
+    left: 0;
     z-index: var(--z-pop);
     min-width: 200px;
     padding: var(--sp-3);
@@ -662,8 +701,9 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
     gap: var(--sp-1);
     background: var(--s3);
     border-radius: var(--r);
+    border: var(--bw, 0px) solid var(--outline-soft);
     box-shadow: var(--shadow-pop);
-    transform-origin: top right;
+    transform-origin: top left;
 }
 .bar-more-menu[hidden] { display: none; }
 .bar-more-menu .bar-btn,
@@ -1004,18 +1044,17 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
     background: var(--yellow);
 }
 
-/* A compact bar is one that ran out of room for the view buttons' words. The
-   pills give up their decoration first — the mini bars, the countdown and the
-   version pill's name — so the numbers stay and the buttons can stay on the bar.
-   The status the bar's colour carried moves to the number. Both still sit in the
-   tooltip and the popover. fitBar measures the bar compact as well as full, so
-   it sees the smaller pills. */
-.bar.compact .quota-pill .q-bar,
-.bar.compact .quota-pill .q-reset,
-.bar.compact .cv-pill .cv-name { display: none; }
-.bar.compact .quota-pill .q-win[data-status="allowed_warning"] .q-num { color: var(--yellow); }
-.bar.compact .quota-pill .q-win[data-status="rejected"] .q-num { color: var(--red); }
-.bar.compact .quota-pill .q-win.stale .q-num { color: var(--text-4); }
+/* The pills on the bar are always in their short form (Layout A): "5h 34%
+   7d 12%" rather than a mini bar and a countdown per window, and the version
+   pill without its name. That is what lets the views keep their words at
+   1440px. The status the bar's colour carried moves to the number; the bars,
+   the countdown and the name are all still in the tooltip and the popover. */
+.bar .quota-pill .q-bar,
+.bar .quota-pill .q-reset,
+.bar .cv-pill .cv-name { display: none; }
+.bar .quota-pill .q-win[data-status="allowed_warning"] .q-num { color: var(--yellow); }
+.bar .quota-pill .q-win[data-status="rejected"] .q-num { color: var(--red); }
+.bar .quota-pill .q-win.stale .q-num { color: var(--text-4); }
 .quota-codex { margin-top: var(--sp-6); padding-top: var(--sp-6); border-top: 1px solid var(--s4); }
 .quota-codex[hidden] { display: none; }
 
