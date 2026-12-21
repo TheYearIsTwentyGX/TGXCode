@@ -565,7 +565,7 @@
     font-size: var(--fs-sm);
     /* Without this the native date and time pickers come out light-on-light.
        Scoped here rather than on :root — see the section note. */
-    color-scheme: dark;
+    color-scheme: var(--scheme);
 }
 .when-in:focus { outline: none; box-shadow: var(--ring-inset); }
 .when-in.num { width: 58px; text-align: right; }

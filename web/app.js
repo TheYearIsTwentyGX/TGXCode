@@ -241,6 +241,24 @@ export function paintBackdropTint(preview) {
 paintBackdropTint();
 
 /**
+ * `appearance.theme`, as `data-theme` on the root — which is all a theme is:
+ * web/css/base.css keeps one colour block per id under `:root[data-theme]`.
+ *
+ * Not called at boot: the bridge wrote the attribute into the page it served
+ * (themeHtml in bridge/server.js), before the first paint, which a module never
+ * runs before. This is for a save, in this window or another. What reads a
+ * colour as a value rather than as CSS listens for the attribute itself: the
+ * terminal (web/terminal.js) and the titlebar overlay (web/titlebar.js).
+ * Graphite is :root with no attribute, as served.
+ */
+export function applyTheme() {
+    const theme = BOOT_PREFS.appearance && BOOT_PREFS.appearance.theme;
+    const root = document.documentElement;
+    if (!theme || theme === 'graphite') root.removeAttribute('data-theme');
+    else if (root.dataset.theme !== theme) root.dataset.theme = theme;
+}
+
+/**
  * `transcript.clock`, told to web/format.js (which draws every clock but may
  * not read `state`) and to the root (whose `data-clock` widens the gutter a
  * 12-hour clock needs — see web/css/base.css). What is already drawn keeps the
@@ -3329,6 +3347,7 @@ function connect() {
             Object.assign(BOOT_PREFS[block], p[block]);
         }
         keys.apply(BOOT_PREFS.keyboard);
+        applyTheme();
         paintShortcutHints();
         paintComposerHint();
         paintToolbar();

@@ -223,6 +223,9 @@ settings files, Codex's `config.toml`, and the memory files (`CLAUDE.md`,
 - **Subagents** — `.claude/agents` as a form: name, description, tools, model and
   prompt.
 
+**Themes.** Graphite, the dark default, or Paper, a light one, under Settings ›
+Appearance.
+
 **Snippets, templates and project commands.** Canned messages with
 `{{placeholders}}`, sessions kept for reuse, and the buttons a project declares in
 `.tgxcode/commands.json`.
@@ -308,6 +311,16 @@ full size.
 <td valign="top">
 <a href="docs/screenshots/new-session.png"><img src="docs/screenshots/new-session.png" alt="The Start a session dialog: directories on the left, the first message and its settings on the right"></a><br>
 <sub><b>Starting one.</b> Where on the left; on the right the message, in the composer's own box, and how to start it: a worktree, several attempts, an orchestrator.</sub>
+</td>
+<td valign="top">
+<a href="docs/screenshots/hero-paper.png"><img src="docs/screenshots/hero-paper.png" alt="A conversation and its diff in the light Paper theme"></a><br>
+<sub><b>Paper.</b> The light theme, picked under Settings › Appearance alongside the dark default.</sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<a href="docs/screenshots/appearance.png"><img src="docs/screenshots/appearance.png" alt="Settings, Appearance: a card per theme, each drawn in its own colours"></a><br>
+<sub><b>Appearance.</b> A card per theme, each drawn in that theme's own colours.</sub>
 </td>
 <td></td>
 </tr>
@@ -873,6 +886,7 @@ Two rules worth knowing before you send a patch:
 | `web/skills/import.js` | The import view on that page — search via `npx skills find`, a source box, the preview with its Safety section and files by folder, the target, and Install with a full-screen confirm for a red skill |
 | `web/mcp/page.js` | The MCP page — the rail by runtime and scope with status dots, the server form with masked values kept, the on/off switch, Import JSON with its preview, Check status |
 | `web/subagents/page.js` | The Subagents page — the form (name, description, tools, model, system prompt), the Source view, stamp and 409, New, copy a plugin's, delete to trash |
+| `web/settings/appearance.js` | The Appearance group's theme cards (`appearance.theme`), each drawn in its own theme through `data-swatch`, and only for the themes whose colour block `web/css/base.css` has |
 | `web/settings/window.js` | The Window group: *Use system titlebar*, kept by the shell rather than in `settings.json`, and drawn only in the desktop app |
 | `web/settings/updates.js` | The Updates group — where the shell looks for a build, what it found, Restart to update, and Build update |
 | `web/settings/memory.js` | The Memory group — the CLAUDE.md and AGENTS.md files — and the full-height dialog on the same file |
