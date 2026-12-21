@@ -13,7 +13,6 @@ import {
 } from './preview-agent.js';
 import { opensInPreview } from './link-policy.js';
 import { syncPairingQr, wirePairingQr } from './pairing-qr.js';
-import { openPagesMenu } from './preview-menu.js';
 import { loadPrOwners, wirePrRefs } from './pr-refs.js';
 import { liveOverDock, liveOverFixed } from './live-over.js';
 import { startupQuery } from './startup.js';
@@ -268,7 +267,6 @@ export const previewPane = new PreviewPane({
     onActive: (id) => { previewAgentActive(id); paintPreviewAgent(); },
     // The list of pages moved: the conversation's port strip leads with it.
     onPages: () => { if (state.current) renderChannels(); },
-    onPagesMenu: (anchor) => openPagesMenu(anchor),
     sessionName: (id) => {
         const row = state.sessions.find(s => s.sessionId === id);
         return (row && row.title) || null;
@@ -1179,12 +1177,12 @@ export function showPreviewPage(key) {
     return true;
 }
 
-/** The list of pages, under the preview's Pages button, from wherever asked. */
+/** The preview, with focus on its tab strip, from wherever asked. */
 export function openPreviewPages() {
     if (!previewPane.rows().length) { toast('No pages are open in the preview.', 'info'); return; }
     if (!state.preview.open) showPreview(true);
-    // After the paint that puts the toolbar on screen, or the button has no box.
-    requestAnimationFrame(() => openPagesMenu(previewPane.el.pages));
+    // After the paint that puts the strip on screen, or there is nothing to focus.
+    requestAnimationFrame(() => previewPane.focusTab());
 }
 
 /**
