@@ -63,9 +63,9 @@ instructions.
 questions surface as cards. Approve a plan, approve it with a note, or send it
 back with what to change — and pick the permission mode the work continues in.
 An MCP server asking for input mid-call gets its form as a card too, not a silent
-cancel, and [`sudo`](docs/manual.md#approving-sudo) and
-[secrets](docs/manual.md#secrets) are asked for the same way, so the agent never
-sees the password.
+cancel. [Secrets](docs/manual.md#secrets) are asked for the same way, so the agent
+never sees the value, and so is [`sudo`](docs/manual.md#approving-sudo), on an
+orange card of its own: type the password, or save it and approve with a hold.
 
 **New projects on request.** Ask an agent for a new workspace and it makes the
 folder, git, a GitHub repo if you asked (private by default) and a session there
@@ -83,7 +83,9 @@ the turn reads it after that step, the way a terminal does. Reorder, edit or dro
 anything still waiting, right up until the turn reads it.
 ([More](docs/manual.md#the-send-queue-holds-messages-back-on-purpose))
 **Steer now** doesn't wait for a step: it interrupts the turn and sends your message
-next, with the rest of the queue still behind it.
+next, with the rest of the queue still behind it. It also stops running subagents, so
+send instead when one is doing work you want. In Code Mode, sending moves a subagent the
+script is waiting on to the background, so you can talk to the agent without stopping it.
 ([More](docs/manual.md#steer-now-gets-a-message-in-front-of-the-agent-at-once))
 
 **Send later** holds a message until an hour you pick, and an agent can ask to be
@@ -249,6 +251,16 @@ full size.
 <td valign="top">
 <a href="docs/screenshots/orchestrator.png"><img src="docs/screenshots/orchestrator.png" alt="An orchestrator's page"></a><br>
 <sub><b>Orchestrators.</b> A goal, what needs you, the task queue with what each task waits on, the workers and the order their pull requests should merge in.</sub>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<a href="docs/screenshots/sudo-saved.png"><img src="docs/screenshots/sudo-saved.png" alt="An orange sudo card with Hold to approve"></a><br>
+<sub><b>Sudo.</b> The exact command an agent's <code>sudo -A</code> will run, as root. With a saved password, approving is a one-second hold.</sub>
+</td>
+<td valign="top">
+<a href="docs/screenshots/settings-sudo.png"><img src="docs/screenshots/settings-sudo.png" alt="Settings, Sudo: the saved password and the devices that can approve"></a><br>
+<sub><b>A saved password, keyed to the device.</b> The bridge keeps only ciphertext; this window and a linked phone hold the keys, so an agent holding the token cannot approve.</sub>
 </td>
 </tr>
 <tr>
@@ -632,7 +644,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/machine.js` | Dev servers, DevBrowser and Wispr Flow — the machine outside the app |
 | `bridge/routes/preview.js` | `/api/preview/*` (local only): a window registers the shell's CDP endpoint, and `open_in_preview` waits for a window to open the page or ask the user |
 | `bridge/routes/phone-installs.js` | `/api/phone-installs*`: filing an APK (local only), the list, the download with `Range`, the phone's status reports and progress heartbeats, cancel, retry |
-| `bridge/routes/sudo.js` | `/api/sudo*`: the askpass helper's held-open ask (session key, not the token; local only), the list, and the answer (local only unless `sudo.allowRemote`) and deny |
+| `bridge/routes/sudo.js` | `/api/sudo*`: the askpass helper's held-open ask (session key, not the token; local only), the list, a typed answer (local only, optionally remembered), approve with a device key (`X-TGXCode-Sudo-Device`; remote only for a linked phone with `sudo.allowRemote`), deny, saving and forgetting devices, and linking a phone with a one-time code. Wrong device keys are counted, logged by id and count, and lock the device |
 | `bridge/routes/secrets.js` | `/api/secrets*`: names (open), the agent's held-open ask, the answer, set, delete and reveal (local only), deny (open), and the wrapper's token-auth'd fetch (local only) |
 | `bridge/routes/projects.js` | `/api/projects/*`: create_project's held-open ask (local only), the card's approve (open, except a public repository) and deny (open), the open asks, and a dry run of the path rules (local only) |
 | `bridge/routes/files.js` | `/api/fs`, `mkdir`, `open`, `/api/attachments`, and the attachment helpers the session routes share |
@@ -760,7 +772,8 @@ Two rules worth knowing before you send a patch:
 | `bridge/usage.js` | How much of the 5-hour window and the week are gone, merged from turn events and the status line |
 | `bridge/beacon.js` | A `claude` started for four seconds and killed, so the quota percentages refresh with no terminal open |
 | `bridge/keepawake.js` | Holds off system sleep while an agent is working (`power.keepAwake`): one `powershell.exe` or `systemd-inhibit` child is the lock, with a stdin watchdog so a killed bridge cannot leak it |
-| `bridge/sudo.js` | Approving `sudo -A` from the app: the per-session key, `SUDO_ASKPASS` on a session's environment, reading and verifying the command from `/proc`, and the open asks. `bridge/sudo-askpass` (+ `.js`) is the helper sudo runs |
+| `bridge/sudo.js` | Approving `sudo -A` from the app: the per-session key, `SUDO_ASKPASS` on a session's environment, reading and verifying the command from `/proc`, and the open asks, which notice when sudo turned a saved password down. `bridge/sudo-askpass` (+ `.js`) is the helper sudo runs |
+| `bridge/sudo-vault.js` | The saved sudo password: `AES-256-GCM` per device under a random key the bridge never keeps (`STATE_DIR/sudo/devices-<port>.json`, `0600`), the one-time phone link codes, the wrong-key counter, and checking a password with `sudo -S -k -v` (`TGXCODE_SUDO_BIN` in tests) |
 | `bridge/code-mode.js` | Whether an orchestrator's Claude worker starts in Code Mode: the user's `codeMode.workers` setting against what `spawn_worker` passed, the 5.5-model check, and the wording of the result and the brief. Pure |
 | `bridge/secrets.js` | Secrets agents use as `$NAME` without seeing them: the per-project store outside the repo (keyed by the main repository, `0600`), name rules, the open asks, and the command rewrite. `bridge/secret-hook` (+ `.js`) is the PreToolUse hook that wraps a Bash command, and leaves alone one already wrapped (a Code Mode agent writes the wrapper itself); `bridge/secret-exec.js` runs it with the values and redacts them from its output |
 | `bridge/schedule.js` | Sessions that start on a clock — the store, the cron, and what counts as new since last time |
@@ -811,6 +824,7 @@ Two rules worth knowing before you send a patch:
 | `web/api.js` | `get`, `post`, `patch`, `put`, `del`, `postFile` — the fetch wrappers every call to the bridge goes through, and the CSRF header they send |
 | `web/boot.js` | What the page was handed in `<meta>` tags — `BOOT_PREFS` and its fallback, the host paths, the pairing token — read synchronously at load |
 | `web/state.js` | `state`, the page's one mutable store, and `DEFAULT_PERM`. What a surface remembers goes on here, not in a module-level `let` |
+| `web/sudo-device.js` | This window's sudo device key, the one exception to that rule: a closure, never in `state`, storage, the DOM or a URL, and sent only as the approve request's header |
 | `web/capabilities.js` | `can(flag, summary)`: whether a session supports a feature, from its `capabilities` (a missing flag is true). Every control that a runtime may lack is hidden through this, never by asking which runtime it is. `agentOf(summary)`: what to call its agent (`{name, product}`), for every label that names one |
 | `web/agent-name.js` | The bridge's `agent` field read with Claude's names for none — pure, so `test/agent-name.test.js` loads it under node |
 | `web/dom.js` | `dom` (every id in index.html, looked up once), `el`, `toast`, and the rules modal dialogs share |
@@ -862,6 +876,7 @@ Two rules worth knowing before you send a patch:
 | `web/settings/memory.js` | The Memory group — the CLAUDE.md and AGENTS.md files — and the full-height dialog on the same file |
 | `web/settings/codex-config.js` | The Codex group, shown where Codex is installed: one key saved per change |
 | `web/settings/project-commands.js` | The Commands group — a project's `.tgxcode/commands.json`, as a form and as JSON |
+| `web/settings/sudo.js` | Settings › Sudo's saved password — save it on this window, the devices that can approve with Forget and Forget everywhere, and Link a phone with its one-time code |
 | `web/settings/secrets.js` | The Secrets group — a project's secrets by name, with Reveal (30 seconds), Update, Delete and Add; values are never kept in state |
 | `web/settings/brief.js` | The Agent brief group — the switches, each text as a draft with Reset to default, and a preview with what is left out struck through |
 | `web/settings/review-types.js` | The Code reviews group — which skills count as reviews, edited as a list and saved whole |
@@ -878,7 +893,7 @@ Two rules worth knowing before you send a patch:
 | `web/transcript/images.js` | The Images pane beside the transcript: every image in the chat once each, as a thumbnail grid with a ×N for repeats |
 | `web/transcript/approvals.js` | A blocked turn — the permission card, the plan pane and the question dock — and answering it |
 | `web/transcript/elicitation.js` | The MCP input card in the ask dock: the server's form as native controls, or its link with an explicit Open, answered Submit, Decline or Cancel |
-| `web/transcript/sudo.js` | The sudo card at the foot of the log: the exact command, as whom and where, the Bash command it is part of, a password field sent once and cleared |
+| `web/transcript/sudo.js` | The orange sudo card at the foot of the log: the exact command, as whom and where, the Bash command it is part of, then Hold to approve with a saved password, or a password field (sent once and cleared) with Remember on this window |
 | `web/transcript/secret.js` | The secret card: the name an agent asked for, why, and a masked field sent once and cleared |
 | `web/transcript/project.js` | The new-project card: the folder, git, the GitHub repository (red when public), each seed file's text and the session it starts, with Create and Deny |
 | `web/transcript/review.js` | Reviewing a plan or a question after the fact |

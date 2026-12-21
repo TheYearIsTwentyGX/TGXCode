@@ -926,6 +926,12 @@ const HOME = os.homedir();
         (await call('DELETE', '/api/notify/requested', { headers: PHONE })).status, 400);
     check('set a session\'s budget (404 = no such session, not refused)',
         (await call('PUT', '/api/sessions/abc/budget', { headers: PHONE, body: { budget: null } })).status, 404);
+    // Moving a script's subagent to the background is open, as Stop is, and
+    // gentler; with no live process it is a 404, not a refusal.
+    check('move a subagent to the background (404 = no live process, not refused)',
+        (await call('POST', '/api/sessions/abc/background', { headers: PHONE, body: {} })).status, 404);
+    check('and the same from the desktop',
+        (await call('POST', '/api/sessions/abc/background', { headers: LOCAL, body: {} })).status, 404);
     check('start an ordinary session (reaches its own validation)',
         (await call('POST', '/api/sessions', { headers: PHONE, body: { cwd: HOME } })).status, 400);
 

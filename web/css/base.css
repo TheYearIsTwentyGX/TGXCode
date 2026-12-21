@@ -88,6 +88,15 @@
     --on-yellow:            #241f07;   /* on solid --yellow */
     --amber-cont:           #46331a;   /* the dev badge — not a warning */
 
+    /* Root. The sudo card and what names it, and nothing else: it is not "the
+       turn waits on you" (yellow) or "something went wrong" (red) but "this asks
+       for the machine", so it gets a hue of its own between the two. */
+    --orange:             #ffab5c;
+    --orange-tint:        #291c10;   /* the card's ground */
+    --orange-cont:        #4a2e12;   /* Hold to approve, at rest */
+    --orange-cont-hover:  #5c3916;
+    --on-orange:          #2e1600;   /* on solid --orange: the ROOT pill */
+
     --green-tint: #14211a;
     --green-edge: #3f6b4c;
 
@@ -1072,6 +1081,7 @@ html[data-titlebar="custom"][data-window-focus="off"] :is(
 
 /* Pace, under a popover row: an estimate, so quieter than the reading above
    it, and amber only when it says the window runs out before it resets. */
+.q-resets { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .q-pace { margin-top: 2px; font-size: var(--fs-sm); color: var(--text-3); }
 .q-pace.warn { color: var(--yellow); }
 .q-pace .q-est {

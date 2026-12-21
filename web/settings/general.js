@@ -43,6 +43,7 @@ import { mutedProjectsList, notifyCard } from './notifications.js';
 import { pushCard } from './push.js';
 import { renderCmdConfig } from './project-commands.js';
 import { secretsCard } from './secrets.js';
+import { sudoPanel } from './sudo.js';
 import { briefCard } from './brief.js';
 import { reviewTypesCard } from './review-types.js';
 import { renderKeymap } from './shortcuts.js';
@@ -248,8 +249,9 @@ export const SETTINGS = [
     },
     {
         title: 'Sudo', section: 'sudo', category: 'workspace', userOnly: true,
-        note: 'Agents run sudo -A, and a card shows the exact command for you to approve with your '
-            + 'password or deny. The password goes to that one sudo and is never stored.',
+        note: 'Agents run sudo -A, and an orange card shows the exact command for you to approve or '
+            + 'deny — with your password, or with a saved one (below). A typed password goes to that '
+            + 'one sudo and is not kept unless you tick Remember.',
         rows: [
             { key: 'enabled', type: 'bool',
                 label: 'Approve sudo commands from TGXCode',
@@ -257,10 +259,11 @@ export const SETTINGS = [
                     + 'reuses the password for your sudoers timestamp_timeout (usually 15 minutes).' },
             { key: 'allowRemote', type: 'bool',
                 when: (p) => p.sudo && p.sudo.enabled === true,
-                label: 'Let the phone answer them too',
-                note: 'Off, a phone sees the card and can deny it, but the password can only '
-                    + 'be typed at this computer.' },
+                label: 'Let a linked phone approve',
+                note: 'A phone you link below approves with a key of its own; your password is never '
+                    + 'sent to it or from it. Off, a phone sees the card and can only deny it.' },
         ],
+        status: () => sudoPanel(),
     },
     {
         title: 'Live board', section: 'live', category: 'workspace',

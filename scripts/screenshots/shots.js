@@ -97,6 +97,65 @@ async function openWorker(page, orchestrator, worker) {
     await openSession(page, worker, { after: 2200 });
 }
 
+// ── sudo ──────────────────────────────────────────────────────────────────
+
+/**
+ * A sudo ask, drawn by the real card (web/transcript/sudo.js). A real one needs
+ * a setuid sudo whose argv the bridge reads out of /proc, which the demo cannot
+ * fake, so the card's module is handed a demo ask directly: the object
+ * `/api/events` carries (docs/api.md §Approving sudo), for the open session.
+ * Nothing goes round the UI to the bridge.
+ */
+async function showSudoAsk(page, ask) {
+    await page.evaluate(async (a) => {
+        const [{ state }, card] = await Promise.all([import('/state.js'), import('/transcript/sudo.js')]);
+        card.refreshSudo({ ...a, sessionId: state.current.sessionId, cwd: state.current.cwd,
+            askedAt: Date.now() });
+    }, ask);
+    await page.mouse.move(700, 760);
+    await settle(page, 900);
+}
+
+/** Close any toast, so it does not sit over the picture. */
+async function dismissToasts(page) {
+    for (const b of await page.locator('.toast-close').all()) await b.click().catch(() => {});
+    await settle(page, 500);
+}
+
+const SUDO_ASK = {
+    id: 'demoSudoAsk1', requestId: 'demoSudoAsk1', kind: 'sudo', tool: 'sudo', displayName: 'sudo',
+    command: 'cp deploy/nginx.conf /etc/nginx/sites-available/taskly',
+    sudoLine: 'sudo -A cp deploy/nginx.conf /etc/nginx/sites-available/taskly',
+    argv: ['sudo', '-A', 'cp', 'deploy/nginx.conf', '/etc/nginx/sites-available/taskly'],
+    user: 'root', group: null, chdir: null, mode: 'run', runsShell: false,
+    context: 'sudo -A cp deploy/nginx.conf /etc/nginx/sites-available/taskly && sudo -A systemctl reload nginx',
+    attempt: 1, remoteAnswer: false, remoteApprove: true, saved: false, savedFailed: false,
+};
+
+/** Settings › Sudo, scrolled to its top. */
+async function openSudoSettings(page) {
+    await page.click('#btn-settings');
+    await settle(page, 1500);
+    await sudoGroupToTop(page);
+}
+
+async function sudoGroupToTop(page) {
+    await page.locator('#set-g-sudo').evaluate(n => n.scrollIntoView({ block: 'start' }));
+    await settle(page, 600);
+}
+
+/** Save a made-up password in Settings › Sudo, as a person would. The demo's sudo says yes to anything. */
+async function saveSudoPassword(page) {
+    await openSudoSettings(page);
+    await page.fill('.sudo-save input[type=password]', 'correct-horse');
+    await page.click('.sudo-save button[type=submit]');
+    await page.waitForSelector('.sudo-this');
+    await dismissToasts(page);
+}
+
+/** Start each sudo picture from nothing saved: the demo bridge outlives a shot. */
+const forgetSudo = (ctx) => ctx.api('/api/sudo/devices', { method: 'DELETE' });
+
 /** The tool rows of a run, opened — the fold is "15 tool calls". */
 async function openRun(page) {
     const run = page.locator('.trun').first();
@@ -208,6 +267,87 @@ const shots = [
             await boot(page, ctx);
             await openWorker(page, 'Taskly 1.4 release', 'Keyboard shortcuts');
             return page.screenshot();
+        },
+    },
+
+    // sudo, with a saved password: Hold to approve, caught half-way through the hold.
+    {
+        name: 'sudo-saved',
+        async run(page, ctx) {
+            await forgetSudo(ctx);
+            await boot(page, ctx);
+            await saveSudoPassword(page);
+            await openSession(page, 'Add due dates to tasks', { after: 1500 });
+            await showSudoAsk(page, { ...SUDO_ASK, saved: true });
+            const hold = page.locator('.sudo-hold');
+            const box = await hold.boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.down();
+            await settle(page, 600);
+            const shot = await page.screenshot();
+            await page.mouse.up();
+            return shot;
+        },
+    },
+    // sudo, with nothing saved on this window: type the password, and Remember.
+    {
+        name: 'sudo-typed',
+        async run(page, ctx) {
+            await forgetSudo(ctx);
+            await boot(page, ctx);
+            await openSession(page, 'Add due dates to tasks', { after: 1500 });
+            await showSudoAsk(page, SUDO_ASK);
+            return page.screenshot();
+        },
+    },
+    // sudo turned the saved password down: dropped everywhere, so type it.
+    {
+        name: 'sudo-failed',
+        async run(page, ctx) {
+            await forgetSudo(ctx);
+            await boot(page, ctx);
+            await openSession(page, 'Add due dates to tasks', { after: 1500 });
+            await showSudoAsk(page, { ...SUDO_ASK, attempt: 2, savedFailed: true });
+            return page.screenshot();
+        },
+    },
+    // Settings › Sudo: this window and a linked phone.
+    {
+        name: 'settings-sudo',
+        async run(page, ctx) {
+            await forgetSudo(ctx);
+            await boot(page, ctx);
+            await saveSudoPassword(page);
+            await page.getByRole('button', { name: 'Link a phone…' }).click();
+            await page.getByRole('button', { name: 'Show a code' }).click();
+            const code = (await page.locator('.sudo-code').textContent()).trim();
+            // The phone's half: redeeming the code, which only the phone app does.
+            const r = await ctx.api('/api/sudo/devices/claim', { method: 'POST', body: { code, label: 'Pixel 8' } });
+            if (r.status !== 201) throw new Error(`could not claim the link code: ${r.status} ${r.raw}`);
+            await page.locator('.sudo-code-box button').click();
+            await settle(page, 900);
+            await sudoGroupToTop(page);
+            await page.mouse.move(700, 880);
+            return page.screenshot();
+        },
+    },
+    // Settings › Sudo: the one-time code for linking a phone.
+    {
+        name: 'settings-sudo-link',
+        async run(page, ctx) {
+            await forgetSudo(ctx);
+            await boot(page, ctx);
+            await saveSudoPassword(page);
+            await page.getByRole('button', { name: 'Link a phone…' }).click();
+            await settle(page, 400);
+            await page.getByRole('button', { name: 'Show a code' }).click();
+            await page.waitForSelector('.sudo-code');
+            await page.locator('.sudo-link').evaluate(n => n.scrollIntoView({ block: 'center' }));
+            await page.mouse.move(700, 880);
+            await settle(page, 600);
+            const shot = await page.screenshot();
+            await forgetSudo(ctx);
+            return shot;
         },
     },
 
@@ -355,6 +495,25 @@ const shots = [
             await openSession(page, 'Audit the forecast API calls');
             await openRun(page);
             return page.screenshot();
+        },
+    },
+
+    // A Code Mode script waiting on its subagents: the status line's button
+    // that moves them to the background. Not in the README; made for review.
+    {
+        name: 'code-mode-background',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await openSession(page, 'Audit the forecast API calls', { after: 1500 });
+            const r = await ctx.api(`/api/sessions/${ctx.world.id.audit}/send`, { method: 'POST', body: {
+                text: 'Now check both providers\' rate limits.' } });
+            if (r.status !== 200) throw new Error(`could not start the audit session: ${r.status} ${r.raw}`);
+            await page.getByRole('button', { name: /Move 2 subagents to background/ }).waitFor({ timeout: 10_000 });
+            await settle(page, 600);
+            const png = await page.screenshot();
+            // Idle again, so the shots after this one show the project as before.
+            await ctx.api(`/api/sessions/${ctx.world.id.audit}/stop`, { method: 'POST', body: { hard: true } });
+            return png;
         },
     },
 

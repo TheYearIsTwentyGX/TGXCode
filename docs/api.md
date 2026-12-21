@@ -263,8 +263,11 @@ for this by name, and a client should honour it: you should never be unsure whet
 the thing you are about to approve is running on a machine you are sitting at.
 
 **Refused for remote callers** (403, with `{"error": …, "remote": true}`):
-`POST /api/sudo/ask` (the askpass helper's route — always); `POST /api/sudo/:id/answer`
-**unless `sudo.allowRemote` is on** (`POST /api/sudo/:id/deny` and `GET /api/sudo` stay open);
+`POST /api/sudo/ask` (the askpass helper's route — always); `POST /api/sudo/:id/answer`,
+`POST /api/sudo/devices` and `POST /api/sudo/devices/link` (**always** — a password never
+crosses the network); `POST /api/sudo/:id/approve` **unless `sudo.allowRemote` is on**
+(`POST /api/sudo/:id/deny`, `GET /api/sudo`, `DELETE /api/sudo/devices[/:id]` and, while
+`sudo.allowRemote` is on, `POST /api/sudo/devices/claim` stay open — §*Approving sudo*);
 everything under `/api/secrets` except `GET /api/secrets`, `POST /api/secrets/asks/:id/deny`, and `POST /api/secrets/asks/:id/answer` **while `secrets.allowRemote` is on** (§*Secrets*);
 `permissionMode` of `bypassPermissions` or `dontAsk` on create, on send, on
 **saving or starting a draft**, and on **saving a snippet**; all
@@ -1195,6 +1198,26 @@ A long command a script waits on (Claude Code reports it as a `task_started` wit
 `is_backgrounded: false`) is not counted in `background`, and its end is not an
 `agent-done`; if it passes its timeout and moves to the background, it is counted from
 then on like any background command.
+
+**A subagent a script waits on** (`task_started` with `is_backgrounded: false` and
+`task_type: "local_agent"`, on a script call's `toolu_cc_` id) holds the whole turn
+until it ends. It is listed in `runner-status` **`foreground[]`**, and can be moved to the
+background — the CLI's Ctrl+B, the stream-json `background_tasks` request — with
+`POST /api/sessions/:id/background`. The script's call then returns at once with a
+launch receipt (`{isAsync: true, status: "async_launched", …}`) instead of the report,
+the turn goes on, and the report arrives later as a task notification, like a subagent
+started with `run_in_background`. Nothing is stopped. **A message handed to the running
+turn (`queue[].handed`) does this by itself**, for every subagent in `foreground[]`, so
+the agent reads the message at its next step rather than after the subagent; a `notice`
+with `kind: "subagent_backgrounded"` then says so, because the script got a receipt where
+it expected a report. A foreground *command* in a script is left alone, as the CLI leaves
+it alone for a message, and so is a subagent the model called itself (the CLI moves that
+one for a queued message on its own).
+
+Steer now does not do this. Its interrupt ends the script, and **an interrupt in Claude
+Code 2.1.337 kills every running subagent of the session** — one a script waits on, one
+moved to the background, and one started with `run_in_background` — reported as a task
+notification with `status: "killed"`. To keep a subagent running, send rather than steer.
 
 Counts — `toolCalls` on a summary and a Live board card, the tool tally in a worker's
 digest — are the calls scripts made, never the script or `Poll` around them.
@@ -2753,13 +2776,13 @@ actually doing is `keepAwake` in `GET /api/health`:
 |---|---|---|
 | `keepAwake` | **boolean**, default `false` | Hold off system sleep (not display sleep) while any turn is busy or starting — this bridge's, or a terminal's that Claude Code reports busy — and for two minutes after the last one ends. Under WSL the bridge runs a `powershell.exe` that calls `SetThreadExecutionState(ES_CONTINUOUS \| ES_SYSTEM_REQUIRED)`; on a Linux host, `systemd-inhibit --what=sleep:idle`. Takes effect without a restart. A closed laptop lid may still sleep the machine, per its power settings. |
 
-`sudo` is whether agents can ask you for a sudo password — §*Approving sudo*. **User
+`sudo` is whether agents can ask you to approve a sudo — §*Approving sudo*. **User
 file only**, and **applied by the bridge**:
 
 | Key | Type | |
 |---|---|---|
 | `enabled` | **boolean**, default `false` | Give each session `SUDO_ASKPASS`, so `sudo -A` raises a sudo ask. **Read when a session's process starts**: turning it on reaches sessions started (or restarted) afterwards; turning it off refuses new asks at once, from every session. |
-| `allowRemote` | **boolean**, default `false` | Let a remote caller send the password (`POST /api/sudo/:id/answer`). Off, a remote client may see and deny an ask but not approve it. |
+| `allowRemote` | **boolean**, default `false` | Let a **linked phone** approve (`POST /api/sudo/:id/approve` with its device key), and let a phone be linked (`POST /api/sudo/devices/link`, `…/claim`). **It no longer lets a remote caller send a password**: `POST /api/sudo/:id/answer` is refused to every remote caller. Off, a remote client may see and deny an ask but not approve it. |
 
 `secrets` is whether a phone may answer an agent's ask for a secret — §*Secrets*.
 **User file only**, and **applied by the bridge**:
@@ -5385,12 +5408,13 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `attention` | the whole `GET /api/attention` body, `{at, asks, unread}` — debounced, sent only when the lists move (§`GET /api/attention`). Replace your copy |
 | `permission-resolved` | `{sessionId, requestId, outcome, choice?}` — `choice` (string) is present only when the ask carried `decisions`: the `id` of the entry it was answered with, whoever answered it. `outcome` is then still one of the usual words (`allow`, `allow-always` for a `session` or `always` scope, `deny`, …) |
 | `sudo-ask` | a **sudo ask**, the object in §*Approving sudo* (`kind: "sudo"`, `id` = `requestId`). Ungated: every stream gets it. **Never carries a password**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `sudoAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
-| `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
+| `sudo-resolved` | `{id, requestId, sessionId, outcome, reason?}` — `outcome` is `"approved"` (a password was handed to sudo, typed or saved — not necessarily the right one; a wrong one comes back as a new `sudo-ask` with `attempt` one higher, and `savedFailed: true` if it was a saved one), `"denied"` or `"cancelled"` (sudo exited, the Bash call was stopped or timed out; `reason` says which). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
+| `sudo-devices` | `{saved: bool, devices: [device], linkPending: {expiresAt}\|null}` — the same three fields as `GET /api/sudo` (§*Approving sudo*), sent whenever a device is saved, linked, forgotten, dropped because sudo turned its password down, or refused a key. Replace your copy. **If your own device id is not in `devices`, your key opens nothing: delete it.** Never carries a key, a link code or a password |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `project-ask` | a **project ask**, the object in §*New projects* (`kind: "project"`, `id` = `requestId`): an agent called `create_project` and nothing is made until it is answered. Ungated: every stream gets it. **Carries the seed files' text** (each `content` capped at 4000 characters, `truncated` set when cut). Also files a `notification` row and pushes a `runner-status` for that session, whose `projectAsk` is this object **without** `files[].content`. Carries `notify`, the level (§*Notification levels*) |
 | `project-resolved` | `{id, requestId, sessionId, outcome, path, newSessionId?, reason?}` — `outcome` is `"created"`, `"failed"` (approved, and a step after the folder was made failed; `reason` names it — what was made stays), `"denied"` (by a person, or `reason: "nobody answered the card in time"` when a hold ran out) or `"cancelled"` (the agent's tool call went away). `newSessionId` is the session it started, when it started one. Take the card down. Its notification row is resolved `allow` (created or failed), `deny` or `cancelled` |
-| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred`, `session_moved` and `internal_dropped`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue), `internal_dropped` (`level: 'info'`; a message the bridge wrote — `queue[].origin` set — left the queue unsent, because the session was stopped or its process ended, and was dropped rather than handed back. **Carries `origins`**, an array of the dropped entries' `origin` strings. An orchestrator's message or a worker's first prompt is also filed to that orchestrator's inbox as a `note`, since it assumed delivery. `web/` toasts it only for the session on screen), `code_mode_hook` (Claude Code refused a Code Mode script in auto mode because a hook changed one of its calls — TGXCode's secrets hook; nothing in the script ran. `text` says so and what to do. **Carries `toolId`**, the script's `tool` event id, which also has `result.refusal: "hook"` — §*Code Mode*. Once per script), `code_mode` (Claude Code's word on Code Mode for this session: it refused the opt-in — model, provider, tool list — or the session is not in Code Mode, or a resume was refused because it is; quoted in `text`. **Only this kind carries `refusal`**, Claude Code's reason code — `not_asked_headless`, `model`, `provider`, `tools`, … — or null. `level` is `error` for a refused resume, `warn` otherwise. The bridge sets the session's `codeMode` to match: on for `not_asked_headless`, off for the rest) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
+| `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred`, `session_moved`, `internal_dropped` and `subagent_backgrounded`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue), `subagent_backgrounded` (`level: 'info'`; a message handed to a running Code Mode turn moved the subagents its script was waiting on to the background, so the script got a launch receipt instead of the report, which follows as a task notification — §*Code Mode*. `web/` toasts it only for the session on screen, and notes it on the status line until the session's `background` is 0), `internal_dropped` (`level: 'info'`; a message the bridge wrote — `queue[].origin` set — left the queue unsent, because the session was stopped or its process ended, and was dropped rather than handed back. **Carries `origins`**, an array of the dropped entries' `origin` strings. An orchestrator's message or a worker's first prompt is also filed to that orchestrator's inbox as a `note`, since it assumed delivery. `web/` toasts it only for the session on screen), `code_mode_hook` (Claude Code refused a Code Mode script in auto mode because a hook changed one of its calls — TGXCode's secrets hook; nothing in the script ran. `text` says so and what to do. **Carries `toolId`**, the script's `tool` event id, which also has `result.refusal: "hook"` — §*Code Mode*. Once per script), `code_mode` (Claude Code's word on Code Mode for this session: it refused the opt-in — model, provider, tool list — or the session is not in Code Mode, or a resume was refused because it is; quoted in `text`. **Only this kind carries `refusal`**, Claude Code's reason code — `not_asked_headless`, `model`, `provider`, `tools`, … — or null. `level` is `error` for a refused resume, `warn` otherwise. The bridge sets the session's `codeMode` to match: on for `not_asked_headless`, off for the rest) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
 | `claude-version` | **the whole `GET /api/claude-version` payload**, so there is nothing to refetch. Ungated, no `sessionId`. Sent when the summary moved: the hourly registry check found a newer version, an update finished, or a process started or ended on a version that changes `staleSessions`. Debounced by about a second |
 | `codex-version` | **the whole `GET /api/codex-version` payload**. Ungated, no `sessionId`. Sent when it moved, like `claude-version` |
 | `quota` | **the whole `GET /api/quota` payload** (`runtimes.codex` included, which moves on its own readings), so there is nothing to refetch. Ungated, like `drafts-changed`. Fires only when a reading actually moved — the CLI sends an identical `rate_limit_event` on every turn and those are dropped rather than pushed. Note it carries **no `sessionId`**: quota is account-wide, and which session happened to observe it says nothing. A window that has been near a limit for an hour will therefore push nothing at all, which is why `usedPercentAt` matters more than the arrival time of this event |
@@ -5443,6 +5467,7 @@ still hands it back in `dropped` if somebody typed it, since it was never writte
 | `canPrompt` | bool — whether this process supports permission prompts at all |
 | `busySince` | number or null — epoch ms, and null unless `state` is `busy` |
 | `background` | number — tasks the process started and has not finished: a command run with `run_in_background`, a subagent sent off on its own. **A session can be `idle` with this above zero**, and while it is the bridge will not restart or evict the process (see the send route). On a Codex session every spawned agent counts while it runs, including one its turn is waiting on, and `agent-done` (`status` `"completed"` or `"interrupted"`, `toolUseId` the agent's thread id) says when it stopped. `0` whenever there is no process. Carried over when a bridge adopts a process |
+| **`foreground`** | **array of objects** — `[{taskId: string, type: string, since: number}]`, the subagents a Code Mode script is waiting on, which hold the turn until they end (§*Code Mode*). `type` is Claude Code's task type, `local_agent` today; `since` is epoch ms. Empty when there are none, when there is no process, and always on Codex. A `runner-status` is sent when one starts, moves or ends. `POST /api/sessions/:id/background` moves them; a message handed over mid-turn does too. Absent from an older bridge; read absent as `[]`. **Only on the full `runner-status`**, not on the narrower `runner` objects of `/api/sessions` |
 | **`pendingSettings`** | **object or null** — `{model, effort}` (each a string or null), a model/effort change the bridge is holding until `background` reaches zero, because applying it restarts the process and would stop that work. When it is applied, a status with the new `model`/`effort` follows |
 | `claudeVersion` | string or null — the Claude Code version **of the running process**, from its `system/init` line (e.g. `"2.1.280"`). Null until the process has started and whenever there is none, so an idle session with no process is never "on an old binary": its next message starts whatever is installed then. This is not the summary's `version`, which is the first binary that ever wrote the transcript. Carried over when a bridge adopts a process from the session host. See `GET /api/claude-version` |
 | **`context`** | **object or null** — `{usedTokens: number, windowTokens: number\|null}`, the context window as the live process last reported it (Codex's `thread/tokenUsage/updated`, after each model request). Always null for Claude, and null with no process. Not on the narrow `runner` of list rows. See §*Context use* |
@@ -9150,6 +9175,7 @@ mode but `ask` only reads.
 | Route | Body | Notes |
 |---|---|---|
 | `POST /api/sessions/:id/stop` | `{hard?}` | `{ok, how, dropped[]}` — see below |
+| `POST /api/sessions/:id/background` | `{taskId?}` | **Move a Code Mode script's foreground subagent to the background** (§*Code Mode*): every entry of `runner-status` `foreground[]`, or the one whose `taskId` is given. Answers `{moved: number}`, how many Claude Code said it moved; `0` is possible when the subagent ended during the call. `404 {error}` with no live process; `409 {error}` when no such subagent is waiting in the foreground, and for a runtime that cannot do it (Codex). The script gets a launch receipt and the report comes later as a task notification; nothing is stopped, so unlike `/stop` this never loses work. No `notice` is sent for a move asked for here. Open to a remote caller, like `/stop` |
 | `POST /api/sessions/:id/restart` | `{force?}` | `{ok, restarted, status}` — replace the live process with a fresh `--resume`; see below |
 | `GET/DELETE /api/sessions/:id/queue[/:qid]` | | inspect, drop one, clear. Dropping one answers `{ok, removed, status}`, or `409` if the message has already been sent — including a `handed` one the running turn read first. Clearing answers `{ok, dropped[]}` with only what was actually dropped, so a handed message that lost that race stays out of the list |
 | `POST /api/sessions/:id/queue/reorder` | `{ids}` | A `handed` message and a `steer` one keep their places at the front, whatever `ids` says |
@@ -9291,9 +9317,25 @@ nothing new. Each also fires `session-settle` (§*The live channel*).
 An agent's Bash tool has no terminal, so `sudo` cannot prompt. With `sudo.enabled` on,
 each session the bridge starts gets `SUDO_ASKPASS` pointing at the bridge's askpass
 helper, and an agent that runs **`sudo -A …`** raises a **sudo ask**: a card showing the
-exact command, which the user answers with their password or a denial. The design,
-what was measured about sudo, and the threat model are in `docs/manual.md`
-§*Approving sudo*; this is the contract.
+exact command, which the user approves or denies. The design, what was measured about
+sudo, and the threat model are in `docs/manual.md` §*Approving sudo*; this is the
+contract.
+
+There are two ways to approve:
+
+- **Typed.** The user types their password into the card, and it goes to the waiting
+  sudo. **Only from this machine**: `POST /api/sudo/:id/answer` is refused to every
+  remote caller, whatever any setting says.
+- **Saved.** The user has saved the password, and approves with a **device key**. The
+  bridge keeps the password only as ciphertext (`AES-256-GCM`, a random 32-byte key per
+  device), and **does not keep the key**: each approving device holds its own, and sends
+  it with the approval. A desktop window gets one by saving the password; **a phone gets
+  one by being linked from a desktop window** (§*Linking a phone*), and then approves
+  with `POST /api/sudo/:id/approve` — the password never crosses the network.
+
+Why a device key and not the bridge token: every agent runs as the user and can read
+the token, so an approve route that took only the token would let any agent approve its
+own sudo. Nothing a token holder can do produces a device key.
 
 **A client that shows asks should show these.** They arrive on the live channel as
 `sudo-ask` / `sudo-resolved`, sit on `runner.sudoAsk` of the full runner status, and on
@@ -9302,6 +9344,12 @@ a board card's `ask` when nothing else is pending — so a phone polling `GET
 routes below** — a sudo ask's `requestId` means nothing to `/permission`. Like a
 permission ask, one raised while no client is watching (no SSE stream, no
 `X-TGXCode-Viewer` lease) is denied at once.
+
+**Draw it unlike any other ask.** The desktop draws it orange (not the yellow of a
+permission card), with a shield and a solid `ROOT` pill, and approving is a one-second
+**hold**, never a tap: a tap that lands on a card as it appears must not approve root. A
+phone should do the same, or put approval behind a biometric prompt
+(`BiometricPrompt`), and should not offer approval from a notification action.
 
 The ask:
 
@@ -9313,7 +9361,8 @@ The ask:
   "cwd": "/home/me/project", "user": "root", "group": null, "chdir": null,
   "mode": "run", "runsShell": false,
   "context": "sudo -A ls -la '/root/a b' && make install",
-  "attempt": 1, "askedAt": 1793220157720, "remoteAnswer": false }
+  "attempt": 1, "askedAt": 1793220157720,
+  "remoteAnswer": false, "remoteApprove": true, "saved": true, "savedFailed": false }
 ```
 
 | Field | Type | |
@@ -9327,29 +9376,129 @@ The ask:
 | `context` | string or null | The whole Bash command the sudo is part of (the parent shell's `-c` script, unwrapped from Claude Code's wrapper). **Show it**: sudo caches the password for the rest of that command, so `sudo -A true && sudo rm …` is approved by approving `true`. Null when the parent is not a shell. |
 | `attempt` | number | 1, then one higher each time **the same sudo** asks again — which it does only after a wrong password. Say so on the card. |
 | `askedAt` | number | Epoch ms. **No expiry**: the ask lasts as long as sudo waits, which ends when the agent's Bash call is stopped or times out (`sudo-resolved`, `cancelled`). |
-| **`remoteAnswer`** | bool | Whether a **remote** client may send the password — `sudo.allowRemote`. When false and you are remote, draw the ask read-only with "Approve at the desktop" and offer Deny only. |
+| `remoteAnswer` | bool | **Always `false`.** It used to say whether a remote client could send the password; none can now. Kept so an older client draws the card read-only rather than offering a password field that would be refused. |
+| **`remoteApprove`** | bool | `sudo.allowRemote`: whether a **linked phone** may approve with its key. When false and you are remote, draw the card read-only — "Approve at the computer" — and offer Deny only. |
+| **`saved`** | bool | Some device has a saved password. Whether **you** can approve also needs your own device key to be one of `GET /api/sudo`'s `devices` — see below. |
+| **`savedFailed`** | bool | This ask is sudo asking again right after a **saved** password was handed to it, so that password is wrong (changed, most likely). The bridge has already **removed it from every device** that held a copy — your key now opens nothing — and will not hand it out again. Say so: "The saved password was not accepted and has been removed." A phone can only deny; the desktop types it (and can save it again). |
+
+**Can this client approve?** A remote client may approve an ask when all of these hold:
+`remoteApprove` is true; it holds a device key; and its device id is in the `devices` of
+the latest `GET /api/sudo` or `sudo-devices`. Otherwise draw it read-only with Deny.
 
 ### `GET /api/sudo`
 
-`{enabled: bool, allowRemote: bool, asks: [ask]}` — the two settings and every open ask.
-Open to remote callers.
+```json
+{ "enabled": true, "allowRemote": true, "saved": true,
+  "devices": [
+    { "id": "kAh4p4rMoMDH", "kind": "window", "label": "Desktop app",
+      "createdAt": 1797786366401, "lastUsedAt": 1797786422013,
+      "refusedKeys": 0, "lockedUntil": null },
+    { "id": "Xq0Tn3c9mZ2L", "kind": "phone", "label": "Pixel 8",
+      "createdAt": 1797786380112, "lastUsedAt": null,
+      "refusedKeys": 0, "lockedUntil": null } ],
+  "linkPending": null,
+  "asks": [] }
+```
 
-### `POST /api/sudo/:id/answer`
+The two settings, the devices that can approve, and every open ask. Open to remote
+callers. A device is `{id: string, kind: "window"|"phone", label: string, createdAt:
+number, lastUsedAt: number|null, refusedKeys: number, lockedUntil: number|null}` —
+`refusedKeys` is how many wrong keys were tried for that id in the last ten minutes, and
+`lockedUntil` (epoch ms) is set while it is locked for it (below). `linkPending` is
+`{expiresAt}` while a link code is waiting to be claimed — never the code. **No field of
+this response, or of any event, is a key, a code, ciphertext or a password.**
 
-`{password: string}` → `200 {ok: true}`. The password goes to the waiting helper and
-nowhere else — not into an event, the notification log, a log line or a file — and the
-bridge keeps no copy. **Send it from the client that typed it; never relay or store it.**
+### `POST /api/sudo/:id/approve` — with a saved password
+
+No body. Header **`X-TGXCode-Sudo-Device: <deviceId>.<key>`** — your device id, a dot,
+and your key exactly as you were given it (43 characters of base64url). The bridge
+opens the saved password with it and hands it to the waiting sudo → `200 {ok: true}`.
+Send the key **only in this header**, never in a URL or a body, and never log it.
+
+| Status | Body | Meaning, and what to do |
+|---|---|---|
+| `200` | `{ok: true}` | Handed to sudo. `sudo-resolved` follows. As with a typed one, "handed" is not "right": a wrong saved password comes back as a new `sudo-ask` with `savedFailed: true`. |
+| `401` | `{error, device: "missing"}` | No header, or not of the form above. |
+| `401` | `{error, device: "unknown"}` | No such device, or your key does not open it (it was forgotten, or dropped as stale). **Delete your key** and show "Link again". Counted against that device id. |
+| `403` | `{error, remote: true}` | A remote caller while `sudo.allowRemote` is off. |
+| `409` | `{error}` | The ask was already answered or has gone. |
+| `429` | `{error, device: "locked", retryAfter}` | **Five wrong keys for one device id in ten minutes lock it** until `retryAfter` (epoch ms), right key and all. Each wrong key is logged by the bridge (the device id and a count — never the key) and counted in `refusedKeys`. A locked device means someone is trying keys; the desktop shows it. |
+
+### `POST /api/sudo/:id/answer` — typed, this machine only
+
+`{password: string, remember?: bool, label?: string}` → `200 {ok: true}`. The password
+goes to the waiting helper and nowhere else — not into an event, the notification log, a
+log line or a file. **Send it from the client that typed it; never relay or store it.**
 `400` if `password` is not a string of one line (no `\r`, `\n` or NUL; at most 4096
-characters). `403 {remote: true}` from a remote caller unless `sudo.allowRemote` is on.
-`409` when the ask was already answered or has gone. A `200` means "handed to sudo", not
-"correct": a wrong password produces a fresh `sudo-ask` for the same command with
-`attempt` + 1, up to sudo's own limit (3 by default).
+characters). **`403 {remote: true}` from any remote caller.** `409` when the ask was
+already answered or has gone. A `200` means "handed to sudo", not "correct": a wrong
+password produces a fresh `sudo-ask` for the same command with `attempt` + 1, up to
+sudo's own limit (3 by default).
+
+With **`remember: true`** the bridge first asks sudo whether the password is right
+(`sudo -S -k -v`, the password on stdin), **before** it goes near the waiting sudo:
+
+- right → it is handed to the sudo, saved for a new window device, and the answer is
+  `200 {ok: true, device, key}` — the only time that key is ever sent; keep it in memory;
+- wrong → `422 {error, wrong: true}`, and **the ask stays up** with all of sudo's tries
+  left;
+- `429 {error, retryAfter}` after three wrong passwords in five minutes (so typos cannot
+  trip `pam_faillock`); `503` when there is no sudo; `504` when it did not answer.
 
 ### `POST /api/sudo/:id/deny`
 
 No body → `200 {ok: true}`, `409` as above. **Open to remote callers** whatever
 `allowRemote` says: refusing grants nothing. The agent's sudo fails with a message telling
 it not to retry.
+
+### `POST /api/sudo/devices` — save the password, this machine only
+
+`{password: string, label?: string}` → `201 {device, key}`: a new **window** device, and
+its key. The password is checked with sudo first, as for `remember` above (`422`, `429`,
+`503`, `504` the same); nothing is saved if it is wrong. `403` from any remote caller.
+`label` is one line, at most 60 characters. A window keeps its key in page memory only,
+so a reload loses it — saving again makes a new device. At most four windows are kept,
+least recently used dropped first, and a window that has not approved anything for 30
+days is dropped at the next save.
+
+### `DELETE /api/sudo/devices/:id`, `DELETE /api/sudo/devices`
+
+Forget one device (`200 {ok: true}`, `404` if there is none) or every device and any
+pending link (`200 {ok: true, dropped: number}`). **Open to remote callers**: forgetting
+grants nothing, so a phone may forget itself. `sudo-devices` follows.
+
+### Linking a phone
+
+A phone gets a device key only through a **one-time code shown on the desktop**: the
+person reads it off their screen and types it into the phone. The code is minted only by
+a desktop window that holds a key (so it has had the password), only after the person
+confirms, and only while `sudo.allowRemote` is on. An agent can neither mint nor see one.
+
+1. **On the desktop** (Settings › Sudo › *Link a phone…*, then *Show a code*), the window
+   calls `POST /api/sudo/devices/link` with its own `X-TGXCode-Sudo-Device` header and no
+   body → `200 {code: "Q73C-BA6V", expiresAt: number}`. `403` from a remote caller or with
+   `allowRemote` off; `401`/`429` for its key as in *approve*; `409` when four phones are
+   linked already. The bridge decrypts the window's copy, seals a new one under a fresh
+   key for the phone, and holds both **in memory only** behind the code for **five
+   minutes**. One pending link at a time: a new one replaces it.
+2. **On the phone**, the person types the code. The phone calls
+   **`POST /api/sudo/devices/claim`** with `{code: string, label: string}` (a name for the
+   phone, one line, at most 60 characters; the code is case-insensitive, and spaces,
+   hyphens, `I`/`L` for `1` and `O` for `0` are forgiven) →
+   **`201 {device: {id, kind: "phone", label, createdAt, lastUsedAt}, key: string}`**.
+   That response is the **only** time the key exists outside the bridge's memory, and it
+   is not kept there afterwards. Only now is the phone's copy written to disk.
+3. Errors from claim: `403 {error}` for a wrong or expired code; **the fifth wrong code
+   voids the pending link** (`403 {error, locked: true}`) and the person starts again on
+   the desktop; `403` while `sudo.allowRemote` is off. A code works once.
+
+**What the phone does with the key.** Store `{deviceId, key}` encrypted with an Android
+Keystore key — ideally one that requires user authentication, so approving needs the
+fingerprint or PIN. Never log it, put it in a URL, back it up, or send it anywhere but
+the approve header. On `401 {device: "unknown"}`, or when `sudo-devices` arrives without
+your `deviceId` in `devices`, delete it and show "Linked phone removed — link again from
+the computer". The key opens only the saved password it was linked from: a password the
+user changes and saves again on the desktop needs the phone linked again.
 
 ### `POST /api/sudo/ask` — the helper's route, not a client's
 

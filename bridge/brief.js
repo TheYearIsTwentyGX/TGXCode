@@ -116,9 +116,11 @@ Attached files arrive as paths under attached_assets/. Scratch files belong in y
 
 Code Mode: in a REPL script use \`$\` for the shell, \`file()\`, \`edit()\` and \`write()\` for files, and \`tools.X({...})\` for any other tool. Await every call; one not started when the script ends never runs. Reach the tools above with \`searchTools('tgxcode')\` and \`describeTool(name)\`. The user still approves each call on its own card.
 
+Start a subagent with \`run_in_background: true\`: its \`await\` returns the launch, and the report comes after your turn, so the user can still talk to you. One the script waits on holds your whole turn; if the user writes meanwhile it is moved to the background, and the script gets the launch instead of the report.
+
 {{/if}}
 {{#if sudo}}
-To run something as root, use \`sudo -A …\` (plain sudo cannot prompt here) and give {{#if codeMode}}\`tools.Bash({command, timeout})\`{{else}}the Bash call{{/if}} a long timeout (up to 600000 ms): the user approves each command in the app, with their password. If it fails saying it was not approved, do not retry; tell the user what needed root.
+To run something as root, use \`sudo -A …\` (plain sudo cannot prompt here) and give {{#if codeMode}}\`tools.Bash({command, timeout})\`{{else}}the Bash call{{/if}} a long timeout (up to 600000 ms): the user approves each command in the app. If it fails saying it was not approved, do not retry; tell the user what needed root.
 {{/if}}
 {{#if servers}}
 Servers you start are detected by port and offered to the user to open.

@@ -54,10 +54,13 @@
 // this does not protect against: a process running as you can read a password
 // you type into anything.
 //
-// **The password** goes from the answering client's request body to the waiting
-// helper's response body and nowhere else: never into an event, a log line, the
-// notification log, prefs or disk. Every payload that leaves this module is built
-// by `publicAsk`, which has no field that could carry it.
+// **The password** reaches the waiting helper one of two ways: typed into the card
+// and carried in the answering client's request body, or — once you have saved it
+// — opened from bridge/sudo-vault.js with the key only an approving device holds.
+// Either way it goes to that helper's response body and nowhere else: never into an
+// event, a log line, the notification log or prefs, and never to disk except as
+// the vault's ciphertext. Every payload that leaves this module is built by
+// `publicAsk`, which has no field that could carry it.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -308,23 +311,29 @@ function readAsk(pid, key, { procRoot = '/proc', uid = process.getuid() } = {}) 
  *
  * Emits `ask` with the public form when one opens and `resolved`
  * `{id, sessionId, outcome, reason?}` when it closes, `outcome` being
- * `approved`, `denied` or `cancelled`.
+ * `approved`, `denied` or `cancelled`. Emits `saved-failed` `{gen}` — *before*
+ * the `ask` it belongs to — when a sudo that was handed a saved password asks
+ * again, which it does only when the password was wrong: the vault drops that
+ * password's every copy, so the new ask already says nothing is saved.
  */
 class SudoAsks extends EventEmitter {
     /**
-     * @param {{procRoot?: string, allowRemote?: () => boolean, sweepMs?: number,
-     *          now?: () => number}} [opts]
+     * @param {{procRoot?: string, allowRemote?: () => boolean, saved?: () => boolean,
+     *          sweepMs?: number, now?: () => number}} [opts]
      */
-    constructor({ procRoot = '/proc', allowRemote = () => false, sweepMs = 2000, now = Date.now } = {}) {
+    constructor({ procRoot = '/proc', allowRemote = () => false, saved = () => false, sweepMs = 2000,
+        now = Date.now } = {}) {
         super();
         this.procRoot = procRoot;
         this.allowRemote = allowRemote;
+        this.saved = saved;
         this.now = now;
         /** @type {Map<string, object>} */
         this.asks = new Map();
         // One sudo process asks again after a wrong password. Keyed on its pid and
-        // start time, so a recycled pid is a new sudo.
-        /** @type {Map<string, {tries: number, sudoPid: number}>} */
+        // start time, so a recycled pid is a new sudo. `gen` is the saved password
+        // it was last handed, if it was handed one.
+        /** @type {Map<string, {tries: number, sudoPid: number, gen: string|null}>} */
         this.tries = new Map();
         this.timer = sweepMs ? setInterval(() => this.sweep(), sweepMs) : null;
         if (this.timer && this.timer.unref) this.timer.unref();
@@ -341,10 +350,19 @@ class SudoAsks extends EventEmitter {
     open(sessionId, info, reply) {
         const id = crypto.randomBytes(9).toString('base64url');
         const sudoKey = `${info.sudoPid}:${info.sudoStart || ''}`;
-        const t = this.tries.get(sudoKey) || { tries: 0, sudoPid: info.sudoPid };
+        const t = this.tries.get(sudoKey) || { tries: 0, sudoPid: info.sudoPid, gen: null };
         t.tries++;
         this.tries.set(sudoKey, t);
-        const ask = { id, sessionId, info, attempt: t.tries, askedAt: this.now(), reply };
+        // Asked again after a saved password: sudo said no. Never handed out
+        // again without someone typing it — no loop, and one failed attempt per
+        // stale password rather than one per approval.
+        const savedFailed = t.tries > 1 && !!t.gen;
+        if (savedFailed) {
+            const gen = t.gen;
+            t.gen = null;
+            this.emit('saved-failed', { gen });
+        }
+        const ask = { id, sessionId, info, sudoKey, attempt: t.tries, askedAt: this.now(), reply, savedFailed };
         this.asks.set(id, ask);
         this.emit('ask', this.publicAsk(ask));
         return ask;
@@ -372,7 +390,16 @@ class SudoAsks extends EventEmitter {
             context: i.context,
             attempt: ask.attempt,
             askedAt: ask.askedAt,
-            remoteAnswer: !!this.allowRemote(),
+            // A password is never accepted from off this machine any more. Kept,
+            // false, so a phone build that reads it draws the card read-only.
+            remoteAnswer: false,
+            // A linked phone may approve with its own key.
+            remoteApprove: !!this.allowRemote(),
+            // Some device has a saved password. Whether *this* client holds one of
+            // their keys is the client's to know.
+            saved: !!this.saved(),
+            // The saved password was just refused by this very sudo, and removed.
+            savedFailed: !!ask.savedFailed,
         };
     }
 
@@ -396,8 +423,17 @@ class SudoAsks extends EventEmitter {
         return true;
     }
 
-    /** Hand the password to the helper. The string is not kept. */
-    approve(id, password) {
+    /**
+     * Hand the password to the helper. The string is not kept. `gen` is the saved
+     * password it came from, or null for one typed into the card; remembered
+     * against the sudo so a second ask from it means that password was wrong.
+     */
+    approve(id, password, { gen = null } = {}) {
+        const ask = this.asks.get(id);
+        if (ask) {
+            const t = this.tries.get(ask.sudoKey);
+            if (t) t.gen = gen;
+        }
         return this._settle(id, 'approved', { password });
     }
 

@@ -673,9 +673,83 @@
 }
 
 /* ── sudo card ───────────────────────────────────────────────────────── */
-/* web/transcript/sudo.js. The approval card's look, plus what only this one
-   has: who and where it runs as, a password field, and a red flag when the
-   command is a shell. */
+/* web/transcript/sudo.js. The approval card's shape in orange rather than
+   yellow, with a stripe, a shield and a ROOT pill, because it asks for the
+   machine and must not pass for an ordinary ask. Plus what only this one has:
+   who and where it runs as, a password field or a held Approve, and a red flag
+   when the command is a shell. */
+
+.sudo-ask {
+    background: var(--orange-tint);
+    border-color: var(--orange);
+    box-shadow: inset 4px 0 0 var(--orange);
+}
+.sudo-ask:focus-visible { box-shadow: inset 4px 0 0 var(--orange), 0 0 0 var(--focus-w) var(--focus-colour); }
+.sudo-head { flex-wrap: wrap; }
+.sudo-shield { flex: none; color: var(--orange); }
+.sudo-root {
+    padding: 0 var(--sp-3);
+    border-radius: var(--r-xs);
+    background: var(--orange);
+    color: var(--on-orange);
+    font: 700 var(--fs-xs)/1.6 var(--mono);
+    letter-spacing: 0.08em;
+}
+.sudo-ask .perm-tool { color: var(--orange); }
+.sudo-ask .perm-title { color: var(--text-2); }
+.sudo-line { color: var(--text); }
+.sudo-note {
+    margin-top: var(--sp-3);
+    font: 400 var(--fs-xs)/var(--lh-base) var(--sans);
+    color: var(--text-3);
+}
+.sudo-remember {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--sp-3);
+    margin-top: var(--sp-4);
+    font: 400 var(--fs-sm)/var(--lh-base) var(--sans);
+    color: var(--text-2);
+    cursor: pointer;
+}
+.sudo-remember-box { accent-color: var(--orange); }
+.sudo-remember-note { color: var(--text-3); }
+
+/* Hold to approve. The fill runs the length of the hold and snaps back if you
+   let go; with reduced motion it steps rather than sweeps. */
+.perm-btn.sudo-hold {
+    position: relative;
+    overflow: hidden;
+    background: var(--orange-cont);
+    color: var(--orange);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.perm-btn.sudo-hold:hover:not(:disabled) { background: var(--orange-cont-hover); }
+/* The typed card's Approve, in the card's colour rather than the blue of an
+   ordinary allow. */
+.sudo-ask .perm-btn.allow { background: var(--orange-cont); color: var(--orange); }
+.sudo-ask .perm-btn.allow:hover:not(:disabled) { background: var(--orange-cont-hover); }
+.sudo-hold-fill {
+    position: absolute;
+    inset: 0;
+    background: var(--orange);
+    opacity: 0.35;
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 120ms var(--ease);
+    pointer-events: none;
+}
+.sudo-hold.holding .sudo-hold-fill {
+    transform: scaleX(1);
+    transition: transform var(--hold-ms, 1000ms) linear;
+}
+.sudo-hold-label { position: relative; }
+@media (prefers-reduced-motion: reduce) {
+    .sudo-hold.holding .sudo-hold-fill { transition-timing-function: steps(4, end); }
+}
 
 .sudo-flag {
     margin-left: auto;

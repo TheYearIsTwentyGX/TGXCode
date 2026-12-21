@@ -62,7 +62,14 @@ lists what's stored per project.
 
 An agent's commands have no terminal, so a plain `sudo` can't ask for a password. Turn on
 **Settings → Sudo → Approve sudo commands from TGXCode** and an agent can run `sudo -A …`
-instead. A card shows the command, and you approve it by typing your password, or deny it.
+instead. An orange card shows the exact command, and you approve it by typing your password,
+or deny it.
+
+**Save the password** (tick *Remember on this window*, or Settings → Sudo) and approving
+becomes a one-second **Hold to approve**. The bridge keeps only ciphertext. The key that opens
+it lives in that window's memory, or a linked phone's keystore, never on this machine's disk.
+That matters because agents run as you and hold the bridge token: anything TGXCode could
+decrypt on its own, they could too.
 
 Gotchas:
 - **It's off by default.** It changes what an agent can do on your machine, so you decide.
@@ -70,8 +77,11 @@ Gotchas:
   helper.
 - **One approval covers the rest of that one shell command.** That's why the card shows the
   whole command.
-- **On the phone the card is read-only** unless you turn on the separate switch that lets
-  the phone send a password.
+- **Reloading the window forgets its key.** The next sudo asks for the password once more.
+- **A password sudo turns down is removed from every device**, and the card asks you to type
+  it.
+- **On the phone the card is read-only** unless you link the phone with a one-time code from
+  Settings → Sudo and turn on *Let a linked phone approve*. The phone never sends a password.
 
 ## Go deeper
 

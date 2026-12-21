@@ -411,6 +411,9 @@ function panelWindow(w, key, left) {
     const pct = w.usedPercent;
     const bar = quotaBar(pct, stale);
 
+    // The reset's title is the absolute time, in clockAt's words like the
+    // pace estimate's, so the two compare directly; it comes from resetsAt, not
+    // the countdown, so it does not move as the countdown ticks.
     // The reset gets an element of its own rather than being joined into
     // one string, so the countdown is one text node the tick's diff moves
     // and the overage note beside it is left alone.
@@ -423,7 +426,7 @@ function panelWindow(w, key, left) {
         <div class="q-row-sub">
             <span class=${stale ? 'warn' : ''}>${left}</span>
             <span class=${w.status === 'rejected' ? 'bad' : w.status === 'allowed_warning' ? 'warn' : ''}>
-                ${w.resetsAt ? html`resets in <span data-resets-at=${String(w.resetsAt)}>${fmtLeft(w.resetsAt)}</span>` : null}
+                ${w.resetsAt ? html`<span class="q-resets" title=${`Resets at ${clockAt(w.resetsAt)}`}>resets in <span data-resets-at=${String(w.resetsAt)}>${fmtLeft(w.resetsAt)}</span></span>` : null}
                 ${w.isUsingOverage ? (w.resetsAt ? ' · on overage' : 'on overage') : null}
             </span>
         </div>

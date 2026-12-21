@@ -200,6 +200,9 @@
 //   withdraw(uuid)             take back a turn written mid-turn; true only when
 //                              the process says it had not started it
 //   setPermissionMode(mode)    change the running process's mode
+//   background(toolUseId)      optional: move the foreground task that call
+//                              started to the background (Ctrl+B); true when
+//                              the process says it found one
 //
 // **Exits and the rest.**
 //
@@ -823,7 +826,8 @@ function read(msg) {
             // passing its timeout and really moving to the background.
             if (msg.subtype === 'task_started') {
                 if (msg.is_backgrounded === false && isScriptCall(msg.tool_use_id)) {
-                    return [{ type: 'task', id: msg.task_id, state: 'foreground', taskType: msg.task_type || null }];
+                    return [{ type: 'task', id: msg.task_id, state: 'foreground', taskType: msg.task_type || null,
+                        toolUseId: msg.tool_use_id }];
                 }
                 return [{ type: 'task', id: msg.task_id, state: 'started', taskType: msg.task_type || null }];
             }
@@ -994,6 +998,15 @@ class ClaudeAdapter {
     }
 
     setPermissionMode(mode) { return this.rpc('set_permission_mode', { mode }); }
+
+    // The control-request Ctrl+B: the blocking call that started the task gets a
+    // "running in the background" result at once and the turn goes on, while the
+    // task runs to its own `task_notification`. Named by the tool_use id that
+    // started it; the reply's `backgrounded` says whether one was found.
+    async background(toolUseId) {
+        const r = await this.rpc('background_tasks', { tool_use_id: toolUseId });
+        return !!(r && r.backgrounded);
+    }
 
     classifyExit(stderr, code) { return classifyError(stderr, code); }
 
