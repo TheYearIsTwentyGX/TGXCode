@@ -121,6 +121,9 @@
 .perm-btn.allow:hover:not(:disabled) { background: var(--blue); color: var(--on-blue); filter: brightness(1.08); }
 .perm-btn.deny { background: transparent; color: var(--text-2); }
 .perm-btn.deny:hover:not(:disabled) { background: var(--red-cont); color: var(--red); }
+/* A text button that is not a refusal: the plan footer's Approve with note. */
+.perm-btn.quiet { background: transparent; color: var(--text-2); }
+.perm-btn.quiet:hover:not(:disabled) { background: var(--s3); color: var(--text); }
 /* An answer the agent keeps beyond this session (Codex's execpolicy amendment).
    Outlined and labelled, so it never reads as the same weight as a one-off
    allow; see decisionButtons in web/transcript/approvals.js. */

@@ -53,7 +53,13 @@ select.settings-select, #set-scope, #set-project, #set-notes, #new-scrim select,
 /* Panes and the cards inside them: preview, hooks, skills, the pasted-in. */
 .pv-group, .pv-tab.on, .term-tab.on, .hkp-recipes, .hkp-recipe, .hkp-fm-yaml, .hkp-ev-n,
 .skp-pre, .skp-step, .skp-card, .skp-dest-grid, .skp-will-dest, .skp-results-panel,
-.skp-risk-skill, .code-block, .del-what, .restart-problems > li, .cfg-sub .cfg-reach
+.skp-risk-skill, .code-block, .del-what, .restart-problems > li, .cfg-sub .cfg-reach,
+/* The activity layout (activity.css): its column, the rail on --s1, the side
+   panel, the strip's pills and the rail's chips. The column's buttons are
+   `.bar-btn` and already above. */
+.app[data-layout="activity"] .bar, .app[data-layout="activity"] .rail, .side, .side-empty,
+.crumb-k, .srv-pill, .app[data-layout="activity"] .conv-sub > .pr, .rail-chip[aria-pressed="true"], .rail-chip:hover,
+.app[data-layout="activity"] #quota-pill:hover, .layout-sketch i
 ) {
     outline: var(--bw) solid var(--outline-soft);
     outline-offset: calc(-1 * var(--bw));

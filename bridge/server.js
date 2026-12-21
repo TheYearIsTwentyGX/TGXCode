@@ -24,7 +24,7 @@ const { SessionRegistry } = require('./registry');
 const { RunnerPool, PERMISSION_MODES } = require('./runner');
 const hostClient = require('./host-client');
 const { Flags } = require('./flags');
-const { Prefs, themeHtml } = require('./prefs');
+const { Prefs, themeHtml, layoutHtml } = require('./prefs');
 const { ClaudeConfig } = require('./claude-config');
 const { ClaudeVersion } = require('./claude-version');
 const { CodexVersion } = require('./codex/version');
@@ -1124,8 +1124,9 @@ function serveStatic(req, res, pathname, who) {
         // apply: modules run after the first paint, so a light theme set by
         // script would flash the dark one on every load. The id has passed
         // SHAPE in prefs.js, so it is one of five plain words.
-        body = Buffer.from(themeHtml(body.toString('utf8'),
-            userPrefs.appearance && userPrefs.appearance.theme), 'utf8');
+        // The layout too, on `.app`, for the same reason (layoutHtml in prefs.js).
+        const look = userPrefs.appearance || {};
+        body = Buffer.from(layoutHtml(themeHtml(body.toString('utf8'), look.theme), look.layout), 'utf8');
         // The models every picker offers (bridge/models.js), for the same
         // reason: the composer's selector is painted before any fetch returns.
         body = Buffer.from(auth.injectMeta(body.toString('utf8'),

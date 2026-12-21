@@ -1617,11 +1617,43 @@ it always sat.
 Like the keys, this is kept in your own settings file only, as `toolbar.items`,
 and a project's file cannot change it.
 
+#### The activity layout
+
+Settings › Appearance › *Layout* has two cards. **Classic** is the bar above.
+**Activity bar** moves the same buttons into a 60px column down the left edge,
+as icons: Sessions, Tasks, Live, Dashboard, Schedules, Skills and MCP, then ⋯
+for the rest, with the quota as a ring and Settings at the foot. Each button
+keeps its tooltip, its shortcut and its count on the corner. The *Toolbar*
+settings apply to the column too; Skills and MCP start in it rather than in
+More, since a column has height to spare, unless you have placed them
+yourself. A window too short for every icon puts them into ⋯ from the end.
+
+There is no top bar. The rail gets a *Sessions* heading with a filled **+**,
+the filter field, and three chips: **All**, **Needs you** (stopped on a
+question, plan or permission) and **Running**. The chips are a glance, not a
+setting, and are not kept. Each row's meta line starts with its state in a
+word: *Needs you*, *Plan ready*, *Running*. The version, phone and DevBrowser
+pills sit at the foot of the rail.
+
+Over the conversation is a 48px strip: *project › title* and the branch, then
+the servers pill, the PR, a **Ctrl+K** pill for the command palette, and ⋯.
+The model, turns, context and path are left out of it. On the right is a 280px
+panel with **Changes**, **Terminal** and **Preview** as one control and the
+Changes list under it. Terminal still opens the terminal under the
+conversation, and Preview opens the browser preview with the pages it holds, or
+the servers pill if it holds none. Below 1100px the panel folds to its three
+tabs as icons, and an open Changes list comes out over the transcript's edge
+rather than narrowing it.
+
+It is kept as `appearance.layout` (`"classic"` or `"activity"`), in your own
+settings file only, and applies to every window on the bridge as soon as it is
+saved.
+
 #### The conversation toolbar
 
 The *Conversation toolbar* group, right after *Toolbar*, covers the buttons at
 the top right of an open conversation. Changes and Terminal sit beside the title
-as one segmented control; the rest are rows of the ⋯ menu after it, in three
+as one segmented control, with Preview after them; the rest are rows of the ⋯ menu after it, in three
 groups: Orchestrator, Pin and Restart process, then Checklist, Reviews, Images
 and Open folder, then Archive and Delete. Each row has **Shown** or **Hidden**, and ↑/↓ moves a button within
 its own group (never into another one). Hiding is applied after the usual rules,
@@ -4038,11 +4070,15 @@ npm run screenshots -- --only hero,preview  # some
 npm run screenshots -- --out /tmp/shots     # somewhere else; nothing in the repo changes
 npm run screenshots -- --keep               # leave the demo bridge up and print its URL
 npm run screenshots -- --theme paper        # in another theme, as <name>-paper.png
+npm run screenshots -- --layout activity    # in the activity layout, as <name>-activity.png
 ```
 
 `--theme` puts `data-theme` on the page from the init script rather than saving
 `appearance.theme`, so the demo's settings file, and the Settings pictures, stay
-as they are. Graphite writes the plain names.
+as they are. Graphite writes the plain names. `--layout` cannot do the same,
+because the page arranges itself from the saved preference as it loads, so it
+saves `appearance.layout` into the demo's throwaway settings before the first
+shot. The two combine, as `<name>-activity-<theme>.png`.
 
 **Nothing of yours is in them, and nothing of yours can be.** The script starts a
 bridge of its own on a free port (never 45888) with a temporary `HOME`, state, cache

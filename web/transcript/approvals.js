@@ -399,6 +399,9 @@ function paintPlanFoot() {
  * `pending` reaches these buttons and nothing else in the pane.
  */
 function planFoot(ask, pending, feedback) {
+    // Three weights, as on a permission card: the one filled button is the
+    // plain approval, the other approval sits on a surface, and the two that
+    // open a box first (a note, or keep planning) are text.
     // Read here, answered there. Which window is not something that can be said
     // — the registry names the process, not the bridge in front of it — so it
     // says what is true and stops.
@@ -410,11 +413,11 @@ function planFoot(ask, pending, feedback) {
         html`<div key="btns" class="perm-btns" hidden=${!!feedback}>
             <button class="perm-btn allow" type="button" disabled=${pending}
                 title="Start work, asking about calls that warrant it"
-                onClick=${() => answerAsk({ decision: 'allow', mode: 'auto' })}>Approve <kbd>Y</kbd></button>
+                onClick=${() => answerAsk({ decision: 'allow', mode: 'auto' })}>Approve plan <kbd>Y</kbd></button>
             <button class="perm-btn" type="button" disabled=${pending}
                 title="Start work, and let file edits through without asking"
                 onClick=${() => answerAsk({ decision: 'allow', mode: 'acceptEdits' })}>Approve, accept edits <kbd>A</kbd></button>
-            <button class="perm-btn" type="button" disabled=${pending}
+            <button class="perm-btn quiet" type="button" disabled=${pending}
                 title="Approve the plan, with something to bear in mind while doing it"
                 onClick=${() => openFeedback('approve')}>Approve with note <kbd>F</kbd></button>
             <button class="perm-btn deny" type="button" disabled=${pending}

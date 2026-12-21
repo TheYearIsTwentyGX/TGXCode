@@ -49,7 +49,7 @@ import { reviewTypesCard } from './review-types.js';
 import { renderKeymap } from './shortcuts.js';
 import { renderConvToolbarSettings, renderToolbarSettings } from './toolbar.js';
 import { windowCard, windowSettingsAvailable } from './window.js';
-import { themePicker } from './appearance.js';
+import { layoutPicker, themePicker } from './appearance.js';
 import { updatesCard, updatesSettingsAvailable } from './updates.js';
 
 // Whether this window can be driven by an agent (web/preview-agent.js): the
@@ -180,6 +180,9 @@ export const SETTINGS = [
             { key: 'theme', type: 'themes', wide: true,
                 label: 'Theme',
                 note: 'The colours of this window and every other one on this bridge.' },
+            { key: 'layout', type: 'layouts', wide: true,
+                label: 'Layout',
+                note: 'Where the views and the session’s panes sit. Both have the same buttons and shortcuts.' },
         ],
     },
     {
@@ -1094,6 +1097,7 @@ function settingControl(row, value, disabled, save, saveKey) {
             onChange=${(e) => save(e.target.value.trim() || null)} />`;
     }
     if (row.type === 'themes') return themePicker(value, disabled, save);
+    if (row.type === 'layouts') return layoutPicker(value, disabled, save);
     if (row.type === 'choice') {
         // `value` on the select rather than `selected` on an option: Preact
         // compares a select's value with the DOM, but an option's `selected`

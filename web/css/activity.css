@@ -1,0 +1,596 @@
+/* web/css/activity.css
+ *
+ * Layout B, the activity layout: `appearance.layout: "activity"`, which the
+ * bridge serves as `data-layout="activity"` on `.app` (layoutHtml in
+ * bridge/prefs.js). Every rule here is scoped under that attribute, so the
+ * classic layout (Layout A) is the rest of the stylesheets unchanged.
+ *
+ * The window, left to right: the top bar turned into a 60px column of icon
+ * buttons, the sessions rail on --s1, and the main column on --bg with a 48px
+ * breadcrumb strip over the conversation and a 280px side panel beside it. The
+ * grid itself is in base.css beside `.app`; the nodes that change parent are
+ * moved by web/layout.js. Narrow windows are in narrow.css, which is linked
+ * after this file so its rules win at equal specificity.
+ *
+ * Tokens only. The High contrast line round each new surface — the column,
+ * the rail, the side panel, the strip's pills, the chips — is in contrast.css's
+ * list with every other surface's.
+ */
+
+/* ── the activity column ─────────────────────────────────────────────── */
+
+.app[data-layout="activity"] .bar {
+    flex-direction: column;
+    align-items: center;
+    gap: var(--sp-3);
+    min-height: 0;
+    padding: var(--sp-6) 0;
+    /* Not the titlebar in this layout: the drag strip is its own (base.css). */
+    -webkit-app-region: no-drag;
+    user-select: none;
+}
+/* The bar's titlebar padding is the caption buttons' room along the top;
+   the column has none to leave. */
+html[data-titlebar="custom"] .app[data-layout="activity"] .bar { padding: var(--sp-6) 0; }
+/* The traffic lights sit at the top left, over the column and the rail. */
+html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"] .bar { padding-top: var(--tb-h); }
+
+/* The mark alone: the name is the window's title. The dev badge reads down. */
+.app[data-layout="activity"] .bar > .wordmark {
+    flex-direction: column;
+    gap: var(--sp-4);
+    min-width: 0;
+    margin-bottom: var(--sp-6);
+    font-size: 0;
+}
+.app[data-layout="activity"] .wordmark b { font-size: var(--fs-xl); line-height: var(--lh-none); }
+.app[data-layout="activity"] .wordmark .dev-badge {
+    margin: 0;
+    padding: var(--sp-4) var(--sp-1);
+    writing-mode: vertical-rl;
+    font-size: var(--fs-xs);
+}
+
+/* Until web/layout.js has moved it into the rail, the search box is not shown
+   anywhere rather than shown in a 60px column. */
+.app[data-layout="activity"] .bar > .bar-search { display: none; }
+
+.app[data-layout="activity"] .bar-nav {
+    flex-direction: column;
+    gap: var(--sp-3);
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+}
+
+/* 44px squares, icon only. The word stays as the accessible name, clipped
+   rather than removed, and paintToolbar() sets an aria-label on each as well;
+   the title is the tooltip. */
+.app[data-layout="activity"] :is(.bar-nav > .bar-btn, #bar-more, .bar-state > .bar-btn) {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    border-radius: var(--r);
+    background: transparent;
+    color: var(--text-3);
+}
+.app[data-layout="activity"] :is(.bar-nav > .bar-btn, #bar-more, .bar-state > .bar-btn):hover {
+    background: var(--s2);
+    color: var(--text);
+}
+.app[data-layout="activity"] :is(.bar-nav > .bar-btn, #bar-more, .bar-state > .bar-btn).on,
+.app[data-layout="activity"] #bar-more[aria-expanded="true"] {
+    background: var(--blue-cont);
+    color: var(--on-blue-cont);
+}
+.app[data-layout="activity"] :is(.bar-nav > .bar-btn, #bar-more, .bar-state > .bar-btn).on:hover { background: var(--blue-cont-hover); }
+.app[data-layout="activity"] .bar .bar-nav > .bar-btn > svg,
+.app[data-layout="activity"] .bar .bar-state > .bar-btn > svg,
+.app[data-layout="activity"] #bar-more .more-dots {
+    display: block;
+    width: 20px;
+    height: 20px;
+    color: inherit;
+}
+.app[data-layout="activity"] #bar-more .more-chev { display: none; }
+.app[data-layout="activity"] :is(.bar-nav > .bar-btn, #bar-more, .bar-state > .bar-btn) > span:not(.bar-badge) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+/* A label switched off in Settings would otherwise widen the square into a
+   pill around its count (base.css); here the count sits on the corner. */
+.app[data-layout="activity"] .bar .bar-btn.icon-only:has(> .bar-badge:not([hidden])) {
+    width: 44px;
+    padding: 0;
+    gap: 0;
+}
+
+/* A count on the corner of its icon. */
+.app[data-layout="activity"] :is(.bar-nav > .bar-btn, #bar-more, .bar-state > .bar-btn) > .bar-badge {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 var(--sp-2);
+    background: var(--s3);
+    color: var(--text-2);
+    font-size: 10px;
+}
+.app[data-layout="activity"] :is(.bar-nav > .bar-btn, #bar-more, .bar-state > .bar-btn).on > .bar-badge:not(.urgent) {
+    background: var(--blue-cont-active);
+    color: var(--on-blue-cont);
+}
+/* Live's count is sessions waiting on you: the column's one yellow. */
+.app[data-layout="activity"] #live-badge,
+.app[data-layout="activity"] .bar .bar-badge.urgent {
+    background: var(--yellow);
+    color: var(--bg);
+    font-weight: var(--fw-strong);
+}
+
+/* The overflow opens to the right of the column, top-aligned with its button. */
+.app[data-layout="activity"] .bar-more-menu {
+    top: 0;
+    left: calc(100% + var(--sp-4));
+    transform-origin: top left;
+}
+
+.app[data-layout="activity"] .bar-state {
+    flex-direction: column;
+    gap: var(--sp-3);
+}
+
+/* Quota as a ring round the 5-hour percentage (quotaRing in web/quota.js);
+   the pill's words are its popover's business here. */
+.q-ring { display: none; }
+.app[data-layout="activity"] .bar #quota-pill {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+    background: transparent;
+    border-radius: 50%;
+}
+.app[data-layout="activity"] .bar #quota-pill:hover,
+.app[data-layout="activity"] .bar #quota-pill[aria-expanded="true"] { background: var(--s2); }
+.app[data-layout="activity"] .bar #quota-pill-body > :not(.q-ring) { display: none; }
+.app[data-layout="activity"] .bar .q-ring {
+    --q-fill: var(--blue);
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: conic-gradient(var(--q-fill) calc(var(--q) * 1%), var(--s3) 0);
+}
+.app[data-layout="activity"] .bar .q-ring[data-status="allowed_warning"] { --q-fill: var(--yellow); }
+.app[data-layout="activity"] .bar .q-ring[data-status="rejected"] { --q-fill: var(--red); }
+.app[data-layout="activity"] .bar .q-ring-num {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--bg);
+    color: var(--text-2);
+    font: 500 10px/var(--lh-none) var(--mono);
+    font-variant-numeric: tabular-nums;
+}
+.app[data-layout="activity"] .bar .q-ring.stale .q-ring-num { color: var(--text-4); }
+
+/* Its popover, and the version and phone ones, open to the right and upward
+   from the column's foot. */
+.app[data-layout="activity"] .bar .quota-menu {
+    top: auto;
+    bottom: 0;
+    left: calc(100% + var(--sp-4));
+    right: auto;
+    transform-origin: bottom left;
+}
+
+/* ── the sessions rail ───────────────────────────────────────────────── */
+
+.app[data-layout="activity"] .rail {
+    padding: 0 0 var(--sp-4);
+    background: var(--s1);
+}
+
+/* Title and buttons on one row, then the filter field, then the chips. The
+   filters' row is taken apart (display: contents) so its three buttons can
+   join the title's. */
+.rail-title, .rail-search-slot:empty, .rail-chips { display: none; }
+.app[data-layout="activity"] .rail-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto) auto;
+    grid-template-areas:
+        "title hide fold sort new"
+        "search search search search search"
+        "chips chips chips chips chips";
+    align-items: center;
+    gap: var(--sp-4) var(--sp-2);
+    padding: var(--sp-4) var(--sp-6) var(--sp-5);
+}
+.app[data-layout="activity"] .rail-title {
+    display: block;
+    grid-area: title;
+    min-height: 32px;
+    align-content: center;
+    font: var(--fw-strong) var(--fs-lg)/var(--lh-none) var(--sans);
+    color: var(--text);
+    -webkit-app-region: drag;
+}
+.app[data-layout="activity"] .rail-filters { display: contents; }
+.app[data-layout="activity"] #hide-done { grid-area: hide; }
+.app[data-layout="activity"] #rail-fold { grid-area: fold; }
+.app[data-layout="activity"] #rail-sort { grid-area: sort; }
+.app[data-layout="activity"] :is(#hide-done, .rail-sort) {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+    background: transparent;
+}
+.app[data-layout="activity"] :is(#hide-done, .rail-sort):hover { background: var(--s2); }
+.app[data-layout="activity"] #hide-done[aria-pressed="true"] { background: var(--blue-cont); }
+.app[data-layout="activity"] #hide-done > :is(.rail-filter-label, .rail-filter-count) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.app[data-layout="activity"] #hide-done { position: relative; }
+
+/* New session: a filled square, and its recent-directories caret beside it. */
+.app[data-layout="activity"] .new-wrap { grid-area: new; margin-left: var(--sp-2); }
+.app[data-layout="activity"] .btn-new {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    justify-content: center;
+    background: var(--blue);
+    color: var(--on-blue);
+    border-radius: var(--r-sm) 0 0 var(--r-sm);
+}
+.app[data-layout="activity"] .btn-new:hover { background: var(--blue); filter: brightness(1.08); box-shadow: none; }
+.app[data-layout="activity"] .btn-new svg { width: 14px; height: 14px; color: var(--on-blue); }
+.app[data-layout="activity"] .btn-new-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.app[data-layout="activity"] .btn-new-caret {
+    width: 20px;
+    height: 32px;
+    background: var(--blue);
+    color: var(--on-blue);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+.app[data-layout="activity"] .btn-new-caret:is(:hover, [aria-expanded="true"]) {
+    background: var(--blue);
+    color: var(--on-blue);
+    filter: brightness(1.08);
+}
+/* Its menu is as wide as the rail rather than as the two small buttons. */
+.app[data-layout="activity"] #new-menu {
+    left: auto;
+    right: 0;
+    width: calc(var(--rail) - 2 * var(--sp-6));
+}
+
+/* The search box, moved here by web/layout.js: a field, not a pill. */
+.app[data-layout="activity"] .rail-search-slot { display: block; grid-area: search; min-width: 0; }
+.app[data-layout="activity"] .rail-search-slot > .bar-search {
+    width: 100%;
+    min-width: 0;
+    height: var(--ctl);
+    border-radius: var(--r-sm);
+    background: var(--s2);
+}
+.app[data-layout="activity"] .rail-search-slot > .bar-search:is(:hover, :focus-within) { background: var(--s3); }
+/* The keycap would take half the field at the rail's width. */
+.app[data-layout="activity"] .rail-search-slot .bar-kbd { display: none; }
+
+.app[data-layout="activity"] .rail-chips {
+    display: flex;
+    grid-area: chips;
+    gap: var(--sp-2);
+    min-width: 0;
+}
+.rail-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-3);
+    height: 26px;
+    padding: 0 var(--sp-5);
+    border-radius: var(--pill);
+    background: transparent;
+    color: var(--text-3);
+    font: 500 var(--fs-sm)/var(--lh-none) var(--sans);
+    white-space: nowrap;
+    transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+.rail-chip:hover { background: var(--s2); color: var(--text); }
+.rail-chip[aria-pressed="true"] {
+    background: var(--s3);
+    color: var(--text);
+}
+.rail-chip-n { color: var(--text-4); font: 400 var(--fs-xs)/var(--lh-none) var(--mono); font-variant-numeric: tabular-nums; }
+.rail-chip[aria-pressed="true"] .rail-chip-n { color: var(--text-3); }
+
+/* The rail is --s1 here, so the project cards are headings and rows on it
+   rather than --s1 cards on --bg. A nested card keeps its --s2. */
+.app[data-layout="activity"] .rail-scroll { padding: 0 var(--sp-3); }
+.app[data-layout="activity"] .rail-group:not(.nested) {
+    background: transparent;
+    padding: 0;
+    margin-bottom: var(--sp-5);
+}
+
+/* The row's state in a word, first on its meta line: "Plan ready · 38m". */
+.strip-word, .strip-word-dot { display: none; }
+.app[data-layout="activity"] :is(.strip-word, .strip-word-dot) { display: inline; order: -1; }
+.app[data-layout="activity"] .strip-meta::before { order: -2; }
+.app[data-layout="activity"] .strip-word { color: var(--text-3); font-weight: var(--fw-medium); }
+.app[data-layout="activity"] .strip[data-asks="true"] .strip-word { color: var(--yellow); }
+.app[data-layout="activity"] .strip[aria-current="true"] .strip-word { color: inherit; }
+.app[data-layout="activity"] .strip .tag-ask { display: none; }
+
+/* The window-state pills that are words, at the rail's foot (paintToolbar). */
+.rail-state:empty { display: none; }
+.app[data-layout="activity"] .rail-state {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-3);
+    padding: var(--sp-4) var(--sp-6) 0;
+    border-top: 1px solid var(--outline-soft);
+}
+.app[data-layout="activity"] .rail-state :is(.quota-pill, .db-status) { height: var(--ctl-sm); padding: 0 var(--sp-5); font-size: var(--fs-sm); }
+.app[data-layout="activity"] .rail-state :is(.quota-menu) {
+    top: auto;
+    bottom: calc(100% + var(--sp-4));
+    left: 0;
+    right: auto;
+    transform-origin: bottom left;
+}
+
+/* ── the main column ─────────────────────────────────────────────────── */
+
+/* On the page's own ground, the rail and the side panel a step up either side. */
+.app[data-layout="activity"] .main {
+    background: var(--bg);
+    border-radius: 0;
+    box-shadow: none;
+}
+.app[data-layout="activity"] .scroll::before { background: linear-gradient(var(--bg), transparent); }
+
+/* The conversation: the strip over everything, then the transcript and the
+   terminal under it on the left and the side panel the full height on the right. */
+.app[data-layout="activity"] .conv {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--side-w, 280px);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "head head" "body side" "term side";
+}
+.app[data-layout="activity"] .conv[hidden] { display: none; }
+.app[data-layout="activity"] .conv > .conv-head { grid-area: head; }
+.app[data-layout="activity"] .conv > .conv-main { grid-area: body; min-width: 0; }
+.app[data-layout="activity"] .conv > .term-pane { grid-area: term; min-width: 0; }
+.app[data-layout="activity"] .conv > .side { grid-area: side; }
+
+/* ── the breadcrumb strip ──────────────────────────────────────────────
+   "project › title  branch", then the servers pill, the PR, the palette and
+   ⋯. The h1 is still there for a screen reader; the breadcrumb is its face. */
+.crumb-sep, .crumb-title, .crumb-spacer, .crumb-k { display: none; }
+.app[data-layout="activity"] .conv-head {
+    padding: 0 var(--sp-9);
+    border-bottom: 1px solid var(--outline-soft);
+}
+.app[data-layout="activity"] .conv-head > .crumb { margin: var(--sp-4) 0 0; }
+.app[data-layout="activity"] .conv-title-row { display: block; height: 0; }
+.app[data-layout="activity"] .conv-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.app[data-layout="activity"] .conv-sub-row {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--sp-4);
+    min-height: 48px;
+    margin: 0;
+    font-size: var(--fs-md);
+    white-space: nowrap;
+}
+/* Only the parts a breadcrumb has room for. The model, turns, context, spend
+   and path are in the session's ⋯ and the status line; a PR and its chips, an
+   attempt, an old binary or a read-only session are worth the room. */
+.app[data-layout="activity"] .conv-sub > :not(:first-child, .crumb-sep, .crumb-title, .branch, .pr, .prr-chip, .ap-chip, .try-sub, .cv-old, .runtime-chip) {
+    display: none;
+}
+.app[data-layout="activity"] .conv-sub > :first-child { color: var(--text-3); flex: none; }
+.app[data-layout="activity"] .crumb-sep { display: inline; color: var(--text-4); flex: none; }
+.app[data-layout="activity"] .crumb-title {
+    display: inline;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: var(--fw-strong) var(--fs-base)/var(--lh-base) var(--sans);
+    color: var(--text);
+}
+.app[data-layout="activity"] .conv-sub > .branch {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-left: var(--sp-2);
+    font: 400 var(--fs-xs)/var(--lh-base) var(--mono);
+    color: var(--text-4);
+}
+.app[data-layout="activity"] .crumb-spacer { display: block; flex: 1 1 0; order: 1; min-width: var(--sp-4); }
+.app[data-layout="activity"] .conv-sub-row > .srv-wrap { order: 2; margin: 0; }
+.app[data-layout="activity"] .conv-sub > :is(.pr, .prr-chip, .ap-chip) { order: 3; flex: none; }
+.app[data-layout="activity"] .conv-sub > .pr {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    height: 24px;
+    padding: 0 var(--sp-5);
+    border-radius: var(--pill);
+    background: var(--s2);
+    font-size: var(--fs-sm);
+}
+.app[data-layout="activity"] .conv-sub > .pr:hover { background: var(--s3); text-decoration: none; }
+.app[data-layout="activity"] .crumb-k {
+    display: inline-flex;
+    order: 4;
+    flex: none;
+    align-items: center;
+    height: 24px;
+    padding: 0 var(--sp-5);
+    border-radius: var(--pill);
+    background: var(--s2);
+    color: var(--text-3);
+    transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+.app[data-layout="activity"] .crumb-k:hover { background: var(--s3); color: var(--text); }
+.app[data-layout="activity"] .crumb-k kbd { font: 400 var(--fs-xs)/var(--lh-none) var(--mono); }
+.app[data-layout="activity"] .conv-sub-row > .conv-actions { order: 5; margin: 0; }
+/* The strip's own ⋯ is a step smaller than the header's was. */
+.app[data-layout="activity"] .conv-more-btn { width: 30px; height: 30px; }
+
+/* ── the side panel ──────────────────────────────────────────────────── */
+
+.side { display: none; }
+.app[data-layout="activity"] .side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    gap: var(--sp-5);
+    padding: var(--sp-7) var(--sp-6) var(--sp-6);
+    background: var(--s1);
+}
+
+/* The panes' segmented control, moved here by web/layout.js, as wide as the
+   panel with three equal tabs. Icons stay hidden while there is room for words. */
+.app[data-layout="activity"] .side-head > .conv-seg { display: flex; width: 100%; }
+.app[data-layout="activity"] .side-head > .conv-seg > .icon-btn { flex: 1 1 0; justify-content: center; min-width: 0; padding: 0 var(--sp-3); }
+.seg-count { margin-left: var(--sp-2); color: var(--text-4); font: 400 var(--fs-xs)/var(--lh-none) var(--mono); font-variant-numeric: tabular-nums; }
+.seg-count[hidden] { display: none; }
+.conv-seg > .icon-btn.on .seg-count { color: inherit; }
+
+.app[data-layout="activity"] .side-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+.side-empty {
+    margin: 0;
+    padding: var(--sp-6);
+    border-radius: var(--r);
+    background: var(--s2);
+    color: var(--text-3);
+    font: 400 var(--fs-sm)/var(--lh-prose) var(--sans);
+}
+.side-body:has(> #changes:not([hidden])) > .side-empty { display: none; }
+
+/* The Changes list, as the panel's body: no column width or edge of its own,
+   and the Changes tab rather than Hide is what puts it away. */
+.app[data-layout="activity"] .side-body > .tasks {
+    --pane-w: auto;
+    display: flex;
+    flex: 1;
+    width: auto;
+    min-height: 0;
+    border-left: 0;
+    transition: none;
+}
+.app[data-layout="activity"] .side-body > .tasks[hidden] { display: none; }
+.app[data-layout="activity"] .side-body > .tasks .tasks-head { padding: 0 var(--sp-2) var(--sp-4); }
+.app[data-layout="activity"] .side-body > .tasks .changes-hide { display: none; }
+.app[data-layout="activity"] .side-body > .tasks .changes-body { padding-left: 0; padding-right: 0; }
+/* Collapsed to its strip in the classic layout, it is a row here. */
+.app[data-layout="activity"] .side-body > .tasks.shut .tasks-strip {
+    flex: none;
+    flex-direction: row;
+    justify-content: center;
+    padding: var(--sp-5);
+    border-radius: var(--r);
+    background: var(--s2);
+}
+.app[data-layout="activity"] .side-body > .tasks.shut .tasks-strip-label { writing-mode: horizontal-tb; }
+
+/* ── a window under 1100px ───────────────────────────────────────────
+   The side panel folds to its three tabs, as icons in a column: 280px beside
+   the transcript is more than a window this size can spare. Open Changes and
+   the panel comes out over the transcript's right edge rather than taking its
+   room, the way a drawer does, so the transcript does not reflow under it.
+   The rail gives up 40px, its heading and the chips' counts. */
+@media (max-width: 1100px) {
+    .app[data-layout="activity"] { --rail: 232px; }
+    .app[data-layout="activity"] .conv { --side-w: 52px; position: relative; }
+    .app[data-layout="activity"] .conv:has(.side-body > #changes:not([hidden])) > .side {
+        position: absolute;
+        grid-column: 1 / -1;
+        grid-row: 2 / -1;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 280px;
+        z-index: var(--z-card);
+        box-shadow: var(--shadow-pop);
+    }
+    .app[data-layout="activity"] .rail-head {
+        grid-template-areas:
+            "search search search search new"
+            "chips chips chips chips chips"
+            ". . hide fold sort";
+    }
+    .app[data-layout="activity"] .rail-title { display: none; }
+    .app[data-layout="activity"] .rail-chip { padding: 0 var(--sp-4); }
+    .app[data-layout="activity"] .rail-chip-n { display: none; }
+    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side {
+        padding: var(--sp-6) var(--sp-2);
+        align-items: center;
+    }
+    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-body { display: none; }
+    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-head > .conv-seg {
+        flex-direction: column;
+        width: auto;
+    }
+    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-head > .conv-seg > .icon-btn {
+        position: relative;
+        flex: none;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+    }
+    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-head > .conv-seg > .icon-btn > svg { display: block; }
+    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-head > .conv-seg > .icon-btn > :is(.act-label, .seg-count) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}

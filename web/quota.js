@@ -199,9 +199,9 @@ function drawQuotaPill() {
         // The same label-then-number shape a window gets below, so an empty pill
         // reads as "quota: nothing yet" rather than as a stray mark in the bar.
         // The dash is already this file's word for a window with no percentage.
-        render(html`<span class="q-win" key="empty">
+        render([html`<span class="q-win" key="empty">
             <span class="q-label">Quota</span><span class="q-num">—</span>
-        </span>`, dom.quotaPillBody);
+        </span>`, quotaRing(null)], dom.quotaPillBody);
         return;
     }
 
@@ -220,7 +220,24 @@ function drawQuotaPill() {
     // the shape of a snapshot.
     const reset = pillReset(shown, 'reset');
 
-    render([...groups, reset, ...codexPill(codex, shown.length > 0)], dom.quotaPillBody);
+    render([...groups, reset, ...codexPill(codex, shown.length > 0), quotaRing(shown[0] || null)], dom.quotaPillBody);
+}
+
+/**
+ * The pill as the activity layout draws it: a ring round the first window's
+ * percentage, the 5-hour one in practice. Rendered in both layouts and shown
+ * by the stylesheet in that one, so a layout switch needs no redraw. A stale
+ * or missing reading is an empty ring with a dash, as the pill's own number.
+ */
+function quotaRing(w) {
+    const pct = w && w.usedPercent !== null ? Math.round(w.usedPercent) : null;
+    const age = w ? quotaAge(w.usedPercentAt) : null;
+    const stale = age !== null && age > QUOTA_STALE_AFTER;
+    const fill = pct === null || stale ? 0 : Math.max(0, Math.min(100, pct));
+    return html`<span key="ring" class=${'q-ring' + (stale ? ' stale' : '')} aria-hidden="true"
+        data-status=${(w && w.status) || ''} style=${`--q:${fill}`}>
+        <span class="q-ring-num">${pct === null ? '—' : `${pct}%`}</span>
+    </span>`;
 }
 
 // ── pace ─────────────────────────────────────────────────────────────────

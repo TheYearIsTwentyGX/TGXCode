@@ -85,6 +85,7 @@ import { paintShortcutHints, wireShortcuts } from './settings/shortcuts.js';
 import { paintToolbar, showBarMore, showConvMore, wireToolbar } from './settings/toolbar.js';
 import { showServers, wireServers } from './servers-pill.js';
 import { initTitlebar } from './titlebar.js';
+import { applyLayout, wireLayout } from './layout.js';
 import {
     answerAsk, answerAskFor, ASK_HEAD, isTyping, openFeedback, refreshAsk, renderAsk,
     resolveAsk, setPlanAside,
@@ -1195,6 +1196,9 @@ export function showPreviewPage(key) {
     showPreview(true);
     return true;
 }
+
+/** Whether the preview holds any page — the Preview tab's question (web/layout.js). */
+export const hasPreviewPages = () => previewPane.rows().length > 0;
 
 /** The preview, with focus on its tab strip, from wherever asked. */
 export function openPreviewPages() {
@@ -3090,6 +3094,10 @@ paintRailSort();
 // The top bar is the window's titlebar in the desktop app; web/titlebar.js.
 initTitlebar();
 
+// The window's arrangement, classic or activity (web/layout.js). Before the
+// bar's first paint, which sorts its pills by the layout this settles.
+wireLayout();
+
 // The Settings panel and everything it draws are in web/settings/. These two
 // wire listeners that used to be registered here, and run at the same point.
 // (Notifications had a third; its controls carry their own handlers now.)
@@ -3356,6 +3364,7 @@ function connect() {
         }
         keys.apply(BOOT_PREFS.keyboard);
         applyTheme();
+        applyLayout();
         paintShortcutHints();
         paintComposerHint();
         paintToolbar();

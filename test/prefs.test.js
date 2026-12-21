@@ -26,7 +26,7 @@ process.env.HOME = home;
 process.env.TGXCODE_ROOTS = home;
 
 const keymap = require('../bridge/keymap.js');
-const { Prefs, DEFAULTS, SHAPE, THEMES, USER_ONLY, VERSION, themeHtml } = require('../bridge/prefs.js');
+const { Prefs, DEFAULTS, SHAPE, THEMES, LAYOUTS, USER_ONLY, VERSION, themeHtml, layoutHtml } = require('../bridge/prefs.js');
 
 let pass = 0;
 const ok = (name) => { pass++; console.log(`  ok  ${name}`); };
@@ -120,6 +120,26 @@ assert.strictEqual(themeHtml(shell, undefined), shell);
 assert.strictEqual(themeHtml(shell, '"><script>'), shell);
 assert.strictEqual(themeHtml(themeHtml(shell, 'paper'), 'ember'), themeHtml(shell, 'paper'), 'not stamped twice');
 ok('a served page carries the theme on <html>, and only a known id');
+
+// --- appearance.layout ------------------------------------------------------
+// Classic by default. The attribute goes on `.app`, which is what the
+// stylesheet lays the window out from, and only for a known id.
+assert.strictEqual(DEFAULTS.appearance.layout, 'classic');
+assert.deepStrictEqual(LAYOUTS, ['classic', 'activity']);
+for (const l of LAYOUTS) assert.ok(SHAPE.appearance.layout(l), l);
+assert.ok(!SHAPE.appearance.layout('Activity') && !SHAPE.appearance.layout('')
+    && !SHAPE.appearance.layout(null) && !SHAPE.appearance.layout(true));
+const body = '<body>\n<div class="app">\n  <header class="bar">';
+assert.strictEqual(layoutHtml(body, 'activity'), '<body>\n<div class="app" data-layout="activity">\n  <header class="bar">');
+assert.strictEqual(layoutHtml(body, 'classic'), body);
+assert.strictEqual(layoutHtml(body, undefined), body);
+assert.strictEqual(layoutHtml(body, '"><script>'), body);
+assert.strictEqual(layoutHtml(layoutHtml(body, 'activity'), 'activity'), layoutHtml(body, 'activity'), 'not stamped twice');
+// And the page it is served into has the element it looks for, once: a class
+// added to `.app` in web/index.html would otherwise quietly turn the stamp off.
+const served = require('fs').readFileSync(require('path').join(__dirname, '..', 'web', 'index.html'), 'utf8');
+assert.strictEqual(served.split('<div class="app">').length - 1, 1, 'web/index.html has one plain <div class="app">');
+ok('appearance.layout is classic or activity, and a served page carries it on .app');
 
 // --- transcript.thinkingExpanded -----------------------------------------
 assert.strictEqual(DEFAULTS.transcript.thinkingExpanded, true, 'thinking should show expanded by default');
@@ -510,6 +530,17 @@ assert.throws(() => prefs.save({ scope: 'project', dir: project, patch: { appear
 prefs.save({ scope: 'user', patch: { appearance: { theme: null } } });
 assert.strictEqual(prefs.page('').appearance.theme, 'graphite', 'clearing it falls back to Graphite');
 ok('a theme saves into the page, refuses a non-id, and is user-only');
+
+const laid = prefs.save({ scope: 'user', patch: { appearance: { layout: 'activity' } } });
+assert.strictEqual(laid.prefs.appearance.layout, 'activity');
+assert.strictEqual(prefs.page('').appearance.theme, 'graphite', 'a layout leaves the theme alone');
+assert.throws(() => prefs.save({ scope: 'user', patch: { appearance: { layout: 'sidebar' } } }),
+    (e) => e.code === 'value');
+assert.throws(() => prefs.save({ scope: 'project', dir: project, patch: { appearance: { layout: 'activity' } } }),
+    (e) => e.code === 'readonly');
+prefs.save({ scope: 'user', patch: { appearance: { layout: null } } });
+assert.strictEqual(prefs.page('').appearance.layout, 'classic', 'clearing it falls back to classic');
+ok('a layout saves into the page, refuses a non-id, and is user-only');
 
 // --- user-only sections --------------------------------------------------
 // Documented for `quota` long before anything enforced it, which held only

@@ -18,6 +18,7 @@ import { saveSetting } from './index.js';
 import * as keys from '../keys.js';
 import { isUp, present } from '../motion.js';
 import { inGroups, planBar, resolveLayout } from '../bar-fit.js';
+import { isActivity } from '../layout.js';
 
 // ── the top bar's layout ─────────────────────────────────────────────────
 //
@@ -52,9 +53,11 @@ const TOOLBAR = [
     // that has never mentioned it puts it — see toolbarLayout().
     { id: 'hooks', node: 'btnHooks', name: 'Hooks', icon: true, start: 'more' },
     // Beside Hooks, for Hooks' reason: files you visit to configure.
-    { id: 'skills', node: 'btnSkills', name: 'Skills', icon: true, start: 'more' },
+    // `startActivity`: where the activity layout's column puts it instead,
+    // which has the height to spare that the bar has not the width for.
+    { id: 'skills', node: 'btnSkills', name: 'Skills', icon: true, start: 'more', startActivity: 'bar' },
     // And the MCP servers and subagents both runtimes load, for the same reason.
-    { id: 'mcp', node: 'btnMcp', name: 'MCP servers', icon: true, start: 'more' },
+    { id: 'mcp', node: 'btnMcp', name: 'MCP servers', icon: true, start: 'more', startActivity: 'bar' },
     { id: 'subagents', node: 'btnSubagents', name: 'Subagents', icon: true, start: 'more' },
     // Icon-only until somebody says otherwise, which is how it has always been
     // drawn: the one view that is not about work earns a place and not a word.
@@ -81,7 +84,9 @@ const TOOLBAR_PLACES = [['bar', 'Bar'], ['more', 'More menu'], ['hidden', 'Hidde
  * @returns {Array<{def, place, label}>}
  */
 function toolbarLayout() {
-    return resolveLayout(TOOLBAR, BOOT_PREFS.toolbar && BOOT_PREFS.toolbar.items);
+    const catalogue = isActivity()
+        ? TOOLBAR.map(d => (d.startActivity ? { ...d, start: d.startActivity } : d)) : TOOLBAR;
+    return resolveLayout(catalogue, BOOT_PREFS.toolbar && BOOT_PREFS.toolbar.items);
 }
 
 /** The layout as the settings file spells it. */
@@ -108,6 +113,7 @@ export function paintToolbar() {
  * paintBarMore()'s observer, no box changing size for fitBar()'s.
  */
 function place(spill) {
+    const activity = isActivity();
     const onBar = [];
     const inMenu = [];
     const spilled = [];
@@ -137,8 +143,9 @@ function place(spill) {
         if (def.icon) {
             node.classList.toggle('icon-only', !label);
             // With the text gone the title is all that is left of a name, and a
-            // title is not one a screen reader reliably reads.
-            if (label) node.removeAttribute('aria-label');
+            // title is not one a screen reader reliably reads. The activity
+            // layout's column is icons whatever the setting says.
+            if (label && !activity) node.removeAttribute('aria-label');
             else node.setAttribute('aria-label', def.name);
         }
     }
@@ -150,7 +157,12 @@ function place(spill) {
     const states = onBar.filter(n => isState(n));
     if (onBar.includes(dom.btnSettings)) states.push(dom.btnSettings);
     arrange(dom.barNav, views, dom.barMoreWrap);
-    arrange(dom.barState, states, null);
+    // The activity layout's column keeps the quota ring and Settings at its
+    // foot; the pills that are words (the versions, phone installs,
+    // DevBrowser) have no room in 60px and sit at the foot of the rail.
+    const column = activity ? states.filter(n => n === dom.quotaWrap || n === dom.btnSettings) : states;
+    arrange(dom.barState, column, null);
+    arrange(dom.railState, activity ? states.filter(n => !column.includes(n)) : [], null);
     arrange(dom.barMoreMenu, [...spilled, ...inMenu], null);
     dockPhoneInstalls();
     paintBarMore();
@@ -209,7 +221,10 @@ const CONV_SEG = new Set(['changes', 'terminal']);
 function paintConvToolbar() {
     const groups = dom.convMoreMenu.querySelectorAll(':scope > .conv-act-group');
     const layout = convLayout();
-    arrange(dom.convSeg, layout.filter(o => CONV_SEG.has(o.def.id)).map(o => dom[o.def.node]), null);
+    // Preview is not a placed button: it opens a panel rather than a pane, and
+    // has nowhere else to be put, so it is always the control's last tab.
+    arrange(dom.convSeg, [...layout.filter(o => CONV_SEG.has(o.def.id)).map(o => dom[o.def.node]),
+        dom.btnPreviewTab], null);
     groups.forEach((g, n) => arrange(g, layout.filter(o => !CONV_SEG.has(o.def.id) && o.def.group === n)
         .map(o => dom[o.def.node]), null));
     for (const { def, place: where } of layout) dom[def.node].toggleAttribute('data-bar-hidden', where === 'hidden');
@@ -308,6 +323,7 @@ function fitBar() {
     const bar = barOf();
     const focused = document.activeElement;
 
+    if (isActivity()) { fitColumn(bar, focused); return; }
     place([]);
     bar.classList.remove('compact');
     const full = measure(bar);
@@ -330,6 +346,49 @@ function fitBar() {
     place(next.spill);
     fit.prev = next;
     fit.prevAvail = full.avail;
+    if (focused && focused !== document.activeElement && focused.isConnected) focused.focus();
+}
+
+/**
+ * fitBar() for the activity layout's column: the same plan, in heights. The
+ * column has no words to give up, so there is no compact step — only buttons
+ * going into More from the end when a short window runs out of height.
+ */
+function fitColumn(bar, focused) {
+    place([]);
+    bar.classList.remove('compact');
+    const cs = getComputedStyle(bar);
+    const gap = parseFloat(cs.rowGap) || 0;
+    const avail = bar.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const byNode = new Map(TOOLBAR.map(d => [dom[d.node], d]));
+    const h = (n) => n.getBoundingClientRect().height + gap;
+    let fixed = 0;
+    const items = [];
+    let more = 0;
+    for (const n of bar.children) {
+        if (!n.getClientRects().length) continue;
+        const st = getComputedStyle(n);
+        if (st.position === 'absolute' || st.position === 'fixed' || n.classList.contains('bar-spacer')) continue;
+        if (n !== dom.barNav) { fixed += h(n); continue; }
+        const inner = parseFloat(getComputedStyle(n).rowGap) || 0;
+        for (const k of n.children) {
+            if (!k.getClientRects().length) continue;
+            const w = k.getBoundingClientRect().height + inner;
+            const def = byNode.get(k);
+            if (k === dom.barMoreWrap) more = w;
+            else if (def) items.push({ id: def.id, full: w, compact: w, spillable: !def.places || def.places.includes('more') });
+            else fixed += w;
+        }
+        fixed += gap;
+    }
+    if (!more) more = 50;
+    const next = planBar({
+        avail, fixed, fixedCompact: fixed, items, more,
+        moreShown: !dom.barMoreWrap.hidden, prev: fit.prev, prevAvail: fit.prevAvail, slack: SLACK,
+    });
+    place(next.spill);
+    fit.prev = next;
+    fit.prevAvail = avail;
     if (focused && focused !== document.activeElement && focused.isConnected) focused.focus();
 }
 

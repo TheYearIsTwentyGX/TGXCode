@@ -479,6 +479,11 @@ export function renderHeader() {
     const bits = [];
     const sep = (key, mark = '·') => html`<span key=${`${key}-sep`} class="sep">${mark}</span>`;
     bits.push(html`<span key="project">${s.projectName}</span>`);
+    // The activity layout's breadcrumb reads "project › title", since that
+    // layout has no big title over the conversation (the h1 is kept, for
+    // screen readers). Drawn in both; the classic stylesheet hides it.
+    bits.push(html`<span key="title-sep" class="crumb-sep" aria-hidden="true">›</span>`,
+        html`<span key="title" class="crumb-title" title=${s.title}>${s.title}</span>`);
     // The worktree's name is what the rail calls it; the branch is what git
     // does, and what a copy is wanted for — `worktree-<name>`, which the name
     // alone does not spell.
