@@ -2481,8 +2481,10 @@
      The dialog is the image itself, so the dark around it is the scrim and a
      click there closes it, the way closeOnClickOutside() closes every modal.
      The bar sits on the scrim rather than in the dialog for the same reason.
-     No Escape, by the rule above modalUp() in dom.js. -->
-<div id="img-scrim" class="scrim img-scrim" hidden>
+     No Escape, by the rule above modalUp() in dom.js.
+     `data-swatch="graphite"`: a picture is looked at in a dark room whatever the
+     window's theme, so the bar on it takes Graphite's text colours (base.css). -->
+<div id="img-scrim" class="scrim img-scrim" data-swatch="graphite" hidden>
   <div class="img-bar">
     <span id="img-title" class="img-title"></span>
     <!-- Drawn only when the Images pane opened this: the places the picture

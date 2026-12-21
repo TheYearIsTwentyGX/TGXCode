@@ -10,6 +10,8 @@
 //   npm run screenshots -- --keep        leave the demo bridge running and the temp
 //                                        directory in place, and print the URL
 //   npm run screenshots -- --setup       install what capturing needs (see below)
+//   npm run screenshots -- --theme paper  the same shots in another colour theme,
+//                                        written as <name>-<theme>.png beside the rest
 //
 // **It never touches anything of yours.** The bridge it starts runs on a free
 // port with a temporary HOME, its own state and cache directories and its own
@@ -194,6 +196,17 @@ async function main() {
     const only = (option('only') || '').split(',').map(s => s.trim()).filter(Boolean);
     const outDir = path.resolve(option('out') || path.join(REPO, 'docs', 'screenshots'));
     const wanted = shots.filter(s => (only.length ? only.includes(s.name) : !s.extra));
+    // A colour theme for every shot — appearance.theme, put on <html> by the
+    // init script in shots.js rather than saved, so the demo's settings file
+    // stays what the Settings pictures show. Graphite is the default and
+    // writes the plain names.
+    const theme = option('theme');
+    const THEMES = require('../../bridge/prefs').THEMES;
+    if (theme && !THEMES.includes(theme)) {
+        console.error(`--theme must be one of ${THEMES.join(', ')}`);
+        process.exit(2);
+    }
+    const suffix = theme && theme !== 'graphite' ? `-${theme}` : '';
     if (!wanted.length) {
         console.error(`No shot named ${only.join(', ')}. Known: ${shots.map(s => s.name).join(', ')}`);
         process.exit(2);
@@ -333,7 +346,7 @@ async function main() {
                 && row(world.id.flaky)?.state === 'busy';
         }, 'the stub sessions to reach their states');
 
-        const ctx = { browser, port, api, world, token, root, home, outDir, request };
+        const ctx = { browser, port, api, world, token, root, home, outDir, request, theme: suffix ? theme : null };
 
         if (flag('keep')) {
             console.log(`\nLeft running. Open http://127.0.0.1:${port}/ — Ctrl-C stops it and removes ${root}`);
@@ -348,7 +361,7 @@ async function main() {
             process.stdout.write(`  ${shot.name} … `);
             const page = await browser.newPage({
                 viewport: shot.viewport || { width: 1440, height: 900 }, deviceScaleFactor: 2,
-                colorScheme: 'dark', reducedMotion: 'reduce',
+                colorScheme: theme === 'paper' ? 'light' : 'dark', reducedMotion: 'reduce',
             });
             page.setDefaultTimeout(15_000);
             const errors = [];
@@ -357,7 +370,7 @@ async function main() {
                 const png = await shot.run(page, ctx);
                 await assertClean(page, ctx);
                 const out = await finish(browser, png, shot);
-                fs.writeFileSync(path.join(outDir, `${shot.name}.png`), out.png);
+                fs.writeFileSync(path.join(outDir, `${shot.name}${suffix}.png`), out.png);
                 report.push({ name: shot.name, bytes: out.png.length, width: out.width, height: out.height });
                 console.log(`${(out.png.length / 1024).toFixed(0)} KB  ${out.width}×${out.height}${out.lossy ? '  (256 colours)' : ''}`);
             } catch (err) {

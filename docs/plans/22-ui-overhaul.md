@@ -58,12 +58,16 @@ here is not a token: do not invent one in a surface file. If you need one, see
 
 ### Colour (the first `:root` block — the dark theme)
 
-The first block is every colour the app uses. **A light theme is a second copy of
-that block under `:root[data-theme="light"]` and nothing else**, which holds only
-while no other file writes a colour literal. Do not add a global
+The first block is every colour the app uses, and it is Graphite, the default
+theme. **Every other theme is a copy of that block under `:root[data-theme="<id>"]`
+and nothing else** (Paper, the light one, is the second block; `appearance.theme`
+picks one), which holds only while no other file writes a colour literal. Each
+block also answers to `[data-swatch="<id>"]`, which is how the Settings picker
+draws a card in a theme the window is not wearing. Do not add a global
 `color-scheme`: `boards.css` explains why (it repaints every scrollbar and
 native control). Set it per surface where a native control needs it, as
-`boards.css` and `orchestrator.css` do.
+`boards.css` and `orchestrator.css` do, to `var(--scheme)` — `dark` or `light` by
+theme.
 
 | Token | Use it for |
 |---|---|
@@ -85,7 +89,12 @@ native control). Set it per surface where a native control needs it, as
 | `--scrim`, `--scrim-strong` | Behind a dialog; the darker base the project tint mixes into. |
 | `--recess` | A keycap sunk into a button of any colour. |
 | `--scroll-thumb`, `--scroll-thumb-hover` | Scrollbars. |
-| `--inverse-bg`, `--inverse-fg`, `--inverse-{err,ok,warn}-{bg,fg}` | Toasts, the one light surface. |
+| `--inverse-bg`, `--inverse-fg`, `--inverse-{err,ok,warn}-{bg,fg}` | The opposite of the page: the badge over an image. |
+| `--toast-bg`, `--toast-hover` | A toast's ground and a hover inside it: `--s4`/`--s5` in a dark theme, `--s2`/`--s3` in a light one. |
+| `--scheme` | `color-scheme` for a surface with a native picker. |
+| `--bw` | A border width every tonally separated surface may wear: `0px` except in High contrast. |
+| `--term-*` | The terminal's ANSI colours the palette has no name for. |
+| `--theme-id` | Which block this is; the Settings picker reads it to know which themes exist. |
 | `--syn-*` | Syntax roles: comment, punct, string, regex, number, keyword, builtin, fn, type, var, flag, add, del. `.tok-*` in `tools.css` maps the highlighter's token names onto these. |
 | `--diff-{add,del}-{bg,fg,hl,edge}`, `--diff-change-bg` | Diff lines, shared by `tools.css` and the diff2html overrides in `viewers.css`. |
 | `--focus-colour` | The focus ring. |
@@ -102,8 +111,8 @@ with `color-mix(in srgb, var(--proj-accent) N%, var(--s2))`, never against
   a web page is white;
 - the label on a project-colour swatch (`colours.css`, `#000000b8` and
   `#0000004d`), drawn over whatever colour somebody picked;
-- `web/terminal.js`'s ANSI palette (cyan and the bright variants), which is
-  xterm's, not ours.
+- (once) `web/terminal.js`'s ANSI palette. It is `--term-*` tokens now, because a
+  light theme cannot use a dark terminal's bright white.
 
 ### Type
 

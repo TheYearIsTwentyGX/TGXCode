@@ -4037,7 +4037,12 @@ npm run screenshots                         # all of them, into docs/screenshots
 npm run screenshots -- --only hero,preview  # some
 npm run screenshots -- --out /tmp/shots     # somewhere else; nothing in the repo changes
 npm run screenshots -- --keep               # leave the demo bridge up and print its URL
+npm run screenshots -- --theme paper        # in another theme, as <name>-paper.png
 ```
+
+`--theme` puts `data-theme` on the page from the init script rather than saving
+`appearance.theme`, so the demo's settings file, and the Settings pictures, stay
+as they are. Graphite writes the plain names.
 
 **Nothing of yours is in them, and nothing of yours can be.** The script starts a
 bridge of its own on a free port (never 45888) with a temporary `HOME`, state, cache

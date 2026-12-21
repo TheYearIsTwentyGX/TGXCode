@@ -32,7 +32,7 @@ const SEL = {
  */
 async function boot(page, ctx, { width, height } = {}) {
     const root = ctx.root;
-    await page.addInitScript(({ pairs }) => {
+    await page.addInitScript(({ pairs, theme }) => {
         const fix = (s) => {
             if (typeof s !== 'string' || !s.includes('/var/tmp/')) return s;
             for (const [from, to] of pairs) s = s.split(from).join(to);
@@ -52,7 +52,12 @@ async function boot(page, ctx, { width, height } = {}) {
             }
             for (const c of node.childNodes) walk(c);
         };
+        // `--theme`: the attribute the bridge would have served for that
+        // appearance.theme. Set once the parser has made <html> (there is no
+        // document element yet when this runs) and before anything is
+        // captured; web/app.js only moves it on a save, which no shot makes.
         const start = () => {
+            if (theme) document.documentElement.dataset.theme = theme;
             const style = document.createElement('style');
             style.textContent = '.dev-badge { display: none !important; }';
             document.head.append(style);
@@ -76,6 +81,7 @@ async function boot(page, ctx, { width, height } = {}) {
             [`${root}/cache`, '/home/demo/.cache'],
             [root, '/home/demo'],
         ],
+        theme: ctx.theme || null,
     });
     if (width && height) await page.setViewportSize({ width, height });
     await page.goto(`http://127.0.0.1:${ctx.port}/`);
@@ -457,6 +463,19 @@ const shots = [
             await page.getByText('Live & sessions', { exact: true }).first().click();
             await settle(page, 600);
             await page.getByText('Orchestrators', { exact: true }).first().click();
+            await settle(page, 1200);
+            return page.screenshot();
+        },
+    },
+
+    // Settings › Appearance: the theme cards, each in its own colours.
+    {
+        name: 'appearance',
+        async run(page, ctx) {
+            await boot(page, ctx);
+            await page.click('#btn-settings');
+            await settle(page, 1500);
+            await page.getByText('Appearance', { exact: true }).first().click();
             await settle(page, 1200);
             return page.screenshot();
         },

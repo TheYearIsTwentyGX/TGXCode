@@ -180,7 +180,7 @@
     font: inherit;
     transition: background var(--dur-fast) var(--ease-standard);
 }
-.orch-settings input[type="number"] { width: 56px; color-scheme: dark; }
+.orch-settings input[type="number"] { width: 56px; color-scheme: var(--scheme); }
 .orch-settings select { cursor: pointer; }
 .orch-settings select:hover { background: var(--s4); }
 .orch-settings input[type="number"]:focus-visible { outline: none; box-shadow: var(--ring-inset); }

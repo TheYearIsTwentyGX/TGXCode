@@ -24,18 +24,40 @@
    read from here, never written out — docs/plans/22-ui-overhaul.md has the
    reference, the exceptions, and which token to reach for when.
 
-   Two blocks. The first is the palette and everything else that is a colour,
-   and it is the dark theme: a light theme would be a second copy of that block
-   under `:root[data-theme="light"]` and nothing more, which only works while no
-   other file writes a colour of its own. The second block is the scales —
-   type, spacing, radii, layers, elevation, motion — which do not change with
-   the theme.
+   The colour block comes first, and it is Graphite, the default theme. Every
+   other theme is a copy of it under `:root[data-theme="<id>"]` and nothing
+   more (Paper is the next block), which only works while no other file writes
+   a colour of its own. `appearance.theme` in bridge/prefs.js picks one, and the
+   bridge writes it onto <html> as it serves the page, so the first paint is
+   already in it; web/app.js applyTheme() moves it after a save. A theme id
+   without a block here falls back to this one, because nothing overrides it.
+
+   Each block also answers to `[data-swatch="<id>"]`: the Appearance picker in
+   Settings (web/settings/appearance.js) draws every theme's card in that
+   theme's own colours, whatever the window is wearing; the image preview's
+   scrim wears Graphite the same way, so it stays a dark room in a light theme.
+   A new theme adds both selectors and gets a card for it.
+
+   After the theme blocks comes the scales — type, spacing, radii, layers,
+   elevation, motion — which do not change with the theme.
 
    The older names (--s1…--s5, --text-*, --t-fast, --t-med, --ease) are kept as
    they were. Other branches are written against them, and --t-* and --ease are
    now aliases into the motion scale rather than values of their own. */
 
-:root {
+:root, [data-swatch="graphite"] {
+    /* Which theme this block is. The Appearance picker asks a probe for it to
+       learn which blocks exist (a theme with no block gets no card), and a
+       future reader of a screenshot can ask the page the same. */
+    --theme-id: graphite;
+    /* The scheme native controls are drawn in: date and number pickers, and
+       nothing global — see `.when-in` in boards.css for why it is per surface. */
+    --scheme: dark;
+    /* A border every tonal surface wears, so a theme that cannot tell surfaces
+       apart by a step in lightness alone can draw the line. 0 here: Graphite
+       separates by surface, not hairline. */
+    --bw: 0px;
+
     /* Tonal surface ramp — each step is a lift, not a line. --s6 is the top
        of it: a scrollbar thumb under the pointer, an idle dot on --s3. */
     --bg:      #131314;
@@ -52,7 +74,7 @@
     --text:   #e3e3e3;
     --text-2: #c4c7c5;
     --text-3: #9aa0a6;
-    --text-4: #6f7579;
+    --text-4: #878d92;   /* 4.7:1 on --s2; #6f7579 was 3.5:1 */
 
     --blue:      #a8c7fa;
     --blue-deep: #0b57d0;
@@ -74,7 +96,7 @@
     --on-blue-deep:     #ffffff;   /* on solid --blue-deep */
     --on-blue-cont:     #dbe6fb;   /* on --blue-cont: titles, labels */
     --on-blue-cont-2:   #b3c7ea;   /* … secondary text */
-    --on-blue-cont-3:   #9db3d8;   /* … meta, the quietest line */
+    --on-blue-cont-3:   #b0c3e4;   /* … meta, the quietest line; AA on -active too */
 
     --red-cont:       #3a2422;     /* destructive hover, a failed thing */
     --red-cont-hover: #4a2b28;
@@ -112,7 +134,15 @@
     --scroll-thumb:       var(--s5);
     --scroll-thumb-hover: var(--s6);
 
-    /* The one light surface in a dark app — toasts — and its three moods. */
+    /* A toast's ground, and the hover inside it (web/css/dialogs.css). A step
+       up from the page in every theme, which on a dark one is --s4 and on a
+       light one the white of --s2. */
+    --toast-bg:    var(--s4);
+    --toast-hover: var(--s5);
+
+    /* The opposite of the page: the count badge over an image (images.css).
+       Toasts wore these once and wear --toast-bg now; the three moods are kept
+       for the next thing that needs a surface that is plainly not the page. */
     --inverse-bg: #e3e3e3;
     --inverse-fg: #1f1f1f;
     --inverse-err-bg:  #f9dedc;  --inverse-err-fg:  #410e0b;
@@ -122,7 +152,7 @@
     /* Code: syntax roles (web/highlight.js names the tokens) and diffs, which
        web/css/tools.css and the diff2html overrides in viewers.css share. */
     --syn-comment: var(--text-4);
-    --syn-punct:   #8b9094;
+    --syn-punct:   #8f9498;
     --syn-string:  #95d3a5;
     --syn-regex:   #86cfc4;
     --syn-number:  #f0b96b;
@@ -159,6 +189,173 @@
        not the dialog one. */
     --scrim-image:  #000000d9;
     --scrim-danger: color-mix(in oklab, var(--red-cont) 70%, var(--bg));
+
+    /* The terminal's ANSI colours that the palette above has no name for
+       (web/terminal.js reads them; xterm wants plain colours, so no
+       color-mix). Black and white are the pane's own surfaces rather than
+       #000 and #fff, so a program that paints a black ground sinks into the
+       pane instead of punching a hole in it. */
+    --term-black:          var(--s1);
+    --term-white:          var(--text-2);
+    --term-cyan:           #7fd1d9;
+    --term-bright-black:   var(--text-4);
+    --term-bright-red:     #ffa39c;
+    --term-bright-green:   #87eaa4;
+    --term-bright-yellow:  #ffe083;
+    --term-bright-blue:    #c2d9ff;
+    --term-bright-magenta: #e4d4ff;
+    --term-bright-cyan:    #9fe6ed;
+    --term-bright-white:   #ffffff;
+}
+
+/* Paper — the light theme. The same tokens as the block above, re-derived for
+   a light page rather than inverted from it:
+
+   - Raised surfaces get *lighter*: white cards (--s1, --s2) on an off-white
+     page (--bg). --s3 and up get darker again, because they are hover and
+     pressed, and a hover that lightened white would be invisible.
+   - Shadows do more of the work a tonal step does in the dark themes, and are
+     a warm brown at low alpha rather than black.
+   - Every hue is dark enough to be text on white (AA, 4.5:1 or better on --s2,
+     --s1 and --bg, checked); the -cont grounds are pale, and their --on-*
+     text is the dark end of the same hue.
+   - Toasts are white (--toast-bg) with the coloured edge, not inverse.
+   - --scheme is light, so a native date picker is drawn light on light.
+
+   `--blue` is still called blue; in Paper it is a blue, in other themes the
+   name is kept even when the accent is not. */
+:root[data-theme="paper"], [data-swatch="paper"] {
+    --theme-id: paper;
+    --scheme: light;
+    --bw: 0px;
+
+    --bg:      #f4f2ed;
+    --s1:      #fbfaf7;
+    --s2:      #ffffff;
+    --s3:      #ece9e2;
+    --s4:      #e2ded5;
+    --s5:      #d3cec3;
+    --s6:      #bab3a5;
+
+    --outline:      #c4bdaf;
+    --outline-soft: #ddd8cd;
+
+    --text:   #1d1c1a;
+    --text-2: #3d3a35;
+    --text-3: #5f5b53;
+    --text-4: #736e65;
+
+    --blue:      #1a56c4;
+    --blue-deep: #14469f;
+    --blue-cont: #dbe6fb;
+    --blue-tint: #edf2fc;
+
+    --green:  #1e7a3e;
+    --yellow: #7a5600;
+    --red:    #b3261e;
+    --purple: #6b4fbb;
+    --peach:  #a1432b;
+
+    --blue-cont-hover:  #cddcf7;
+    --blue-cont-active: #bdd0f2;
+    --on-blue:          #ffffff;
+    --on-blue-deep:     #ffffff;
+    --on-blue-cont:     #0d2f6e;
+    --on-blue-cont-2:   #1f4486;
+    --on-blue-cont-3:   #2f5390;
+
+    --red-cont:       #fbe4e2;
+    --red-cont-hover: #f6d2ce;
+    --red-soft:       #8c1d18;
+    --on-red:         #ffffff;
+
+    --yellow-tint:          #fdf7e4;
+    --yellow-cont:          #fbefc9;
+    --yellow-cont-hover:    #f7e5b0;
+    --yellow-cont-strong:   #f1d993;
+    --on-yellow:            #ffffff;
+    --amber-cont:           #fbefc9;
+
+    --orange:             #a34a00;
+    --orange-tint:        #fdf2e8;
+    --orange-cont:        #fde3cc;
+    --orange-cont-hover:  #fbdbbf;   /* a small step: --orange on it stays AA */
+    --on-orange:          #ffffff;
+
+    --green-tint: #e8f4ec;
+    --green-edge: #7bb38e;
+
+    --mark-bg: #fbe6a0;
+    --mark-fg: #3d2e00;
+
+    --selection: #c6d7f5;
+    --on-selection: #1d1c1a;
+    --scrim:        #2a251c59;
+    --scrim-strong: #2a251c8c;
+    --recess: #3b30201a;
+    --scroll-thumb:       var(--s5);
+    --scroll-thumb-hover: var(--s6);
+
+    --toast-bg:    var(--s2);
+    --toast-hover: var(--s3);
+
+    --inverse-bg: #2e2c29;
+    --inverse-fg: #f4f2ed;
+    --inverse-err-bg:  #5c1612;  --inverse-err-fg:  #fbe4e2;
+    --inverse-ok-bg:   #133d22;  --inverse-ok-fg:   #e3f3e6;
+    --inverse-warn-bg: #4a3500;  --inverse-warn-fg: #fbefc9;
+
+    /* A shade under --text-4 and --green, because code sits on --s3 here
+       and those two fall just short of AA on it. */
+    --syn-comment: #6b665d;
+    --syn-punct:   #5f5b53;
+    --syn-string:  #1b7038;
+    --syn-regex:   #0b6b60;
+    --syn-number:  #8f4c00;
+    --syn-keyword: #7b3fc4;
+    --syn-builtin: var(--blue);
+    --syn-fn:      #1a56c4;
+    --syn-type:    #0b6570;
+    --syn-var:     #9a3f0e;
+    --syn-flag:    #6b4fbb;
+    --syn-add:     #1e5e33;
+    --syn-del:     #8c1d18;
+
+    --diff-add-bg:   #e3f3e6;
+    --diff-add-fg:   #1e5e33;
+    --diff-add-hl:   #c3e6cb;
+    --diff-add-edge: #a8d4b3;
+    --diff-del-bg:   #fbe4e2;
+    --diff-del-fg:   #8c1d18;
+    --diff-del-hl:   #f5c6c1;
+    --diff-del-edge: #ebb5af;
+    --diff-change-bg: #fbf1d6;
+
+    /* Warm brown, not black: a black shadow on cream reads as dirt. */
+    --shadow-1:      0 1px 3px #3b302024;
+    --shadow-toast:  0 4px 14px #3b302029;
+    --shadow-pop:    0 8px 24px #3b30201f;
+    --shadow-float:  0 6px 22px #3b302024, 0 0 0 1px var(--outline-soft);
+    --shadow-dialog: 0 24px 64px #3b302033;
+
+    --focus-colour: var(--blue);
+
+    --scrim-image:  #000000d9;
+    --scrim-danger: color-mix(in oklab, var(--red-cont) 70%, var(--bg));
+
+    /* A light terminal: black is ink and white is the faint end, the way a
+       light terminal profile maps them, so `ls` colours stay readable. */
+    --term-black:          #3d3a35;
+    --term-white:          #8a8478;
+    --term-cyan:           #0b6b74;
+    --term-bright-black:   var(--text-4);
+    --term-bright-red:     #c8372d;
+    --term-bright-green:   #2a8c4a;
+    --term-bright-yellow:  #8f6700;
+    --term-bright-blue:    #2f6bd6;
+    --term-bright-magenta: #8456d0;
+    --term-bright-cyan:    #0f8088;
+    --term-bright-white:   #a39d91;
 }
 
 :root {
