@@ -2,12 +2,13 @@
 //
 // DevBrowser (~/Other/dev-browser) was the only way to look at what an agent
 // started, and it is a second app on the Windows host: a click here raised a
-// window over there. This is the same toolbar, left to right — Home, Back,
-// Forward, Reload, Screenshot, Pick, the address bar, the viewport presets and
-// the orientation toggle — without DevBrowser's OS-window presets, which resize
+// window over there. This is the same toolbar, left to right — Back,
+// Forward, Reload, Open in Default Browser, Screenshot, Pick, the address bar,
+// the viewport presets and the orientation toggle — without DevBrowser's OS-window presets, which resize
 // the whole window and make no sense for a pane inside this one. At the far
-// right, after Maximize, a Close ×: the same thing Home does, but where a
-// window's exit is looked for, since a house did not read as "get me out".
+// right, after Maximize, a Close ×, which hands the pane back to the
+// conversation with the page still loaded. With two or more pages open a tab
+// strip hangs under the bar, one tab a page.
 //
 // Two ways to hold a page, chosen once per load:
 //
@@ -41,6 +42,7 @@
 // meaning of what you type, the list of pages (the way back to one you left)
 // and why a page an agent is on outlives its keep-alive.
 
+import { html, render } from './vendor/preact.js';
 import { PICKER_SOURCE } from './preview-picker.js';
 import { displayAddress, embeddedSignInRefusal, originOf, pageRows, parseAddress, pinnedPage } from './preview-pages.js';
 
@@ -97,14 +99,13 @@ export class PreviewPane {
      * @param {(webContentsId: number|null) => void} [o.onActive]  the page on screen
      *   changed — web/preview-agent.js tells the shell, which lists it first to an agent
      * @param {() => void} [o.onPages]  the list of pages, or something it shows, changed
-     * @param {(anchor: HTMLElement) => void} [o.onPagesMenu]  the toolbar's Pages button
      * @param {(id: string) => string|null} [o.sessionName]
      */
     constructor(o) {
         this.o = o;
         const q = (sel) => o.root.querySelector(sel);
         this.el = {
-            home: q('[data-pv="home"]'),
+            external: q('[data-pv="external"]'),
             close: q('[data-pv="close"]'),
             back: q('[data-pv="back"]'),
             forward: q('[data-pv="forward"]'),
@@ -113,8 +114,7 @@ export class PreviewPane {
             pick: q('[data-pv="pick"]'),
             title: q('[data-pv="title"]'),
             path: q('[data-pv="address"]'),
-            pages: q('[data-pv="pages"]'),
-            pageCount: q('[data-pv="page-count"]'),
+            tabs: q('[data-pv="tabs"]'),
             viewports: [...o.root.querySelectorAll('[data-pv-device]')],
             orient: q('[data-pv="orient"]'),
             output: q('[data-pv="output"]'),
@@ -140,14 +140,14 @@ export class PreviewPane {
         this.pagesSig = '';
 
         const e = this.el;
-        e.home.onclick = () => o.onHome();
+        e.external.onclick = () => this.openExternal();
         e.close.onclick = () => o.onHome();
         e.back.onclick = () => this.withView(v => v.canGoBack() && v.goBack());
         e.forward.onclick = () => this.withView(v => v.canGoForward() && v.goForward());
         e.reload.onclick = () => this.reload();
         e.shot.onclick = () => this.screenshot();
         e.pick.onclick = () => (this.picking ? this.cancelPick() : this.pick());
-        e.pages.onclick = () => o.onPagesMenu && o.onPagesMenu(e.pages);
+        e.tabs.addEventListener('keydown', (ev) => this.tabKey(ev));
         // Editing shows the whole URL, scheme included; see web/preview-pages.js.
         e.path.addEventListener('focus', () => {
             if (this.active) e.path.value = this.active.url || '';
@@ -495,6 +495,14 @@ export class PreviewPane {
         else if (!HAS_WEBVIEW) a.node.src = a.url;
     }
 
+    /** The page on screen, in the default browser. `entry.url` is the real
+     *  address, the one the field shows, never an internal wrapper. The shell
+     *  routes window.open to shell.openExternal; a plain tab opens a new one. */
+    openExternal() {
+        const url = this.active && this.active.url;
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
     withView(fn) {
         if (HAS_WEBVIEW && this.active && this.active.ready) fn(this.active.node);
     }
@@ -527,6 +535,7 @@ export class PreviewPane {
         e.back.title = 'Back' + why;
         e.forward.title = 'Forward' + why;
         e.reload.disabled = !a;
+        e.external.disabled = !(a && a.url);
         e.shot.disabled = !view;
         e.shot.title = 'Copy a screenshot to the clipboard' + why;
         e.pick.disabled = !view;
@@ -575,14 +584,63 @@ export class PreviewPane {
         e.path.value = a ? displayAddress(a.url) : '';
     }
 
-    /** The Pages button: there once there is a page, counting them past one. */
+    /**
+     * The tab strip: one tab a page, there only while the pane holds more than
+     * one. Drawn with Preact like web/rail.js, keyed by the page's key, so a
+     * title arriving or an agent's state coming round does not rebuild a tab
+     * the pointer is on. The close × is a sibling of the tab, not inside it:
+     * a button in a button is not allowed, and a tab's role would swallow it.
+     */
     paintPages(rows = this.rows()) {
         const e = this.el;
-        e.pages.hidden = !rows.length;
-        e.pageCount.hidden = rows.length < 2;
-        e.pageCount.textContent = String(rows.length);
-        e.pages.classList.toggle('agent', rows.some(r => r.agent));
-        e.pages.title = `Preview pages — ${rows.length} open${rows.some(r => r.agent) ? ', an agent is using one' : ''}`;
+        e.tabs.hidden = rows.length < 2;
+        if (rows.length < 2) { render(null, e.tabs); return; }
+        const tab = (r) => html`
+            <div class=${'pv-tab' + (r.active ? ' on' : '') + (r.agent ? ' agent' : '')} key=${r.key} role="presentation">
+                <button class="pv-tab-main" type="button" role="tab" data-key=${String(r.key)}
+                        aria-selected=${r.active ? 'true' : 'false'} tabindex=${r.active ? 0 : -1}
+                        title=${r.url + (r.agent ? ' — an agent is using this page' : '')}
+                        onClick=${() => this.show(r.key)}>
+                    <span class="pv-tab-title">${r.label}</span>
+                </button>
+                <button class="pv-tab-x" type="button" tabindex="-1"
+                        aria-label=${'Close ' + r.label} title="Close this tab"
+                        onClick=${() => this.closeTab(r.key)}>
+                    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                </button>
+            </div>`;
+        render(html`${rows.map(tab)}`, e.tabs);
+    }
+
+    /** Close a tab. The one on screen hands over to its neighbour first. */
+    closeTab(key) {
+        const rows = this.rows();
+        const i = rows.findIndex(r => r.key === key);
+        if (i < 0) return;
+        if (this.active && this.active.key === key) {
+            const next = rows[i + 1] || rows[i - 1];
+            if (next) this.show(next.key);
+        }
+        this.discard(key);
+    }
+
+    /** Arrow keys, Home and End move between tabs, as a tablist does. */
+    tabKey(ev) {
+        const keys = { ArrowLeft: -1, ArrowRight: 1, Home: -Infinity, End: Infinity };
+        if (!(ev.key in keys) || !ev.target.closest('[role="tab"]')) return;
+        const rows = this.rows();
+        const at = rows.findIndex(r => r.active);
+        const to = Math.max(0, Math.min(rows.length - 1, Number.isFinite(keys[ev.key]) ? at + keys[ev.key] : (keys[ev.key] < 0 ? 0 : rows.length - 1)));
+        ev.preventDefault();
+        if (rows[to]) this.show(rows[to].key);
+        // The strip re-renders on select; focus follows once it has.
+        requestAnimationFrame(() => this.focusTab());
+    }
+
+    /** Put focus on the tab on screen — what "show the pages" means now. */
+    focusTab() {
+        const t = this.el.tabs.querySelector('[role="tab"][aria-selected="true"]');
+        if (t) t.focus();
     }
 
     setDevice(name) {
