@@ -670,8 +670,11 @@ async function handle(req, res, url, pathname, seg, who) {
         // Never a 404 for "nothing recorded yet": an empty list is a real answer,
         // and it lets the menu say so quietly instead of raising an error at
         // somebody who only pressed a key.
-        if (runtime === 'codex') return send(res, 200, await require('../codex/skills').list(cwd));
-        return send(res, 200, slashCommands.for(cwd));
+        // Each runtime's own palette (`palette` in bridge/runtimes/index.js); one
+        // without a palette has nothing to offer, which is the same empty answer.
+        const rt = runtimes.lookup(runtime || runtimes.DEFAULT);
+        if (!rt || typeof rt.palette !== 'function') return send(res, 200, []);
+        return send(res, 200, await rt.palette(cwd, { slashCommands }));
     }
 
     // --- file search (composer `@` completion) ------------------------------

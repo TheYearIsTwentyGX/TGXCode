@@ -339,10 +339,12 @@ class TurnIndex {
      *
      * `runtime: "codex"` reads a Codex rollout instead (see the header). The
      * runtime is recorded on the index, and a stored index for the other one is
-     * rebuilt rather than extended.
+     * rebuilt rather than extended. Any other runtime but Claude's has no turn
+     * index yet: null, as for a file that cannot be read, never Claude's parse.
      */
     update(sessionId, file, { runtime = null } = {}) {
         if (runtime === 'codex') return this._updateCodex(sessionId, file);
+        if (runtime && runtime !== runtimes.DEFAULT) return null;
         let st;
         try { st = fs.statSync(file); } catch { return null; }
         let idx = this._load(sessionId);

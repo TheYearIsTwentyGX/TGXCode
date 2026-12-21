@@ -119,8 +119,10 @@ class SpendHistory {
         this._readOnly = false;
     }
 
+    /** Where a runtime's transcripts live, or null for one with no root here. */
     rootFor(runtime) {
-        return runtime === 'codex' ? this.roots.codex : this.roots.claude;
+        const name = runtime || 'claude';
+        return Object.prototype.hasOwnProperty.call(this.roots, name) ? this.roots[name] : null;
     }
 
     /** What is on disk now, as a map; empty when there is nothing usable. */

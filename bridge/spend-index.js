@@ -69,6 +69,7 @@ const path = require('path');
 const { CACHE_DIR } = require('./config');
 const { costOf, tokensOf, normalizeModel } = require('./pricing');
 const codex = require('./runtimes/codex/transcript');
+const runtimes = require('./runtimes');
 const { projectName, isTemp } = require('./sessions');
 const { keyOf, closedDays } = require('./spend-history');
 
@@ -224,7 +225,6 @@ function mergeBuckets(list) {
 }
 
 const round = (t) => ({ ...t, costUsd: Math.round(t.costUsd * 1e6) / 1e6 });
-const isCodexEntry = (e) => e.runtime === 'codex';
 
 /** The last `days` local dates, oldest first, ending with `now`'s. */
 function dayRange(days, now) {
@@ -244,19 +244,27 @@ function dayRange(days, now) {
  *
  * `entries` is `[{sessionId, projectCwd, projectName, runtime, buckets}]`;
  * every breakdown is restricted to the last `days` days ending today, and
- * `allTime` is the one figure that is not. Codex sessions are in none of those
- * figures: they have a rollup of their own under `codex`, in tokens, or null
- * when no Codex session has used any. See the header.
+ * `allTime` is the one figure that is not. Only the default runtime's sessions
+ * are in those figures, because only Claude's are priced. Every other runtime
+ * has a rollup of its own under its name (`codex`), in tokens, or null when no
+ * session of it has used any. See the header.
  */
 function rollup(entries, opts = {}) {
-    const theirs = entries.filter(isCodexEntry);
-    const out = sumUp(entries.filter(e => !isCodexEntry(e)), opts);
-    let codexOut = null;
-    if (theirs.length) {
-        const { days, unpricedTokens, ...rest } = sumUp(theirs, opts);
-        if (rest.allTime.tokens) codexOut = rest;
+    const runtimeOf = (e) => e.runtime || runtimes.DEFAULT;
+    const out = sumUp(entries.filter(e => runtimeOf(e) === runtimes.DEFAULT), opts);
+    const others = {};
+    for (const name of runtimes.names()) if (name !== runtimes.DEFAULT) others[name] = null;
+    const byRuntime = new Map();
+    for (const e of entries) {
+        const rt = runtimeOf(e);
+        if (rt === runtimes.DEFAULT) continue;
+        (byRuntime.get(rt) || byRuntime.set(rt, []).get(rt)).push(e);
     }
-    return { ...out, codex: codexOut };
+    for (const [rt, theirs] of byRuntime) {
+        const { days, unpricedTokens, ...rest } = sumUp(theirs, opts);
+        if (rest.allTime.tokens) others[rt] = rest;
+    }
+    return { ...out, ...others };
 }
 
 function sumUp(entries, { days = 30, now = Date.now(), top = TOP_SESSIONS } = {}) {
@@ -354,6 +362,12 @@ const wanted = (s) => s.includes('"usage"') && s.includes('"type":"assistant"');
 const wantedCodex = (s) => s.includes('"type":"token_usage_record"')
     || s.includes('"type":"turn_context"') || s.includes('"type":"session_meta"');
 
+/** Per runtime: which lines to parse, and how to fold them into a file's state. */
+const READERS = {
+    claude: { want: wanted, fold: absorb },
+    codex: { want: wantedCodex, fold: absorbCodex },
+};
+
 /** Complete lines of `buf` that `want` accepts, parsed; and how far it read. */
 function parseChunk(buf, want = wanted) {
     const entries = [];
@@ -388,11 +402,15 @@ async function headOf(fh, size) {
  * transcript does not hold the event loop.
  */
 async function updateFile(file, state) {
-    const isRollout = codex.isRollout(file);
+    const runtime = runtimes.runtimeOfFile(file);
+    // How each runtime's file is read for spend. A runtime with no entry here is
+    // not counted, rather than read as somebody else's format.
+    const reader = READERS[runtime];
+    if (!reader) return null;
+    const isRollout = runtime === 'codex';
     // A rollout read before rollouts were counted was consumed and kept nothing.
     if (state && isRollout && !state.codex) state = null;
-    const want = isRollout ? wantedCodex : wanted;
-    const fold = isRollout ? absorbCodex : absorb;
+    const { want, fold } = reader;
     const fresh = (head) => ({ ...freshState(head), ...(isRollout && { codex: true }) });
     let fh;
     try {
@@ -498,8 +516,9 @@ class SpendIndex {
             const files = map.get(id) || map.set(id, []).get(id);
             files.push(...paths);
         };
+        // Claude: a file per copy, named by the session, with its subagents' files beside it.
         for (const rec of index.byFile.values()) {
-            if (codex.isRollout(rec.file)) continue;
+            if (runtimes.runtimeOfFile(rec.file) !== runtimes.DEFAULT) continue;
             add(path.basename(rec.file, '.jsonl'), rec.file, ...SpendIndex.subagentFiles(rec.file));
         }
         // Codex: one file per thread, taken from the chosen records so that a
@@ -635,7 +654,8 @@ class SpendIndex {
 
     /**
      * `{sessionId, totals, models, firstDay, lastDay, priced}`, or null if
-     * unknown. `priced` false is a Codex session: tokens, and no cost.
+     * unknown. `priced` false is a session on a runtime counted in tokens, with
+     * no cost (Codex's).
      */
     forSession(index, sessionId) {
         const files = (this._map && this._map.get(sessionId))
@@ -644,7 +664,7 @@ class SpendIndex {
         const kept = this.history
             ? this.history.gone(this._statesOf(files)).filter(([, r]) => r.sessionId === sessionId)
             : [];
-        return { sessionId, priced: !codex.isRollout(files[0]),
+        return { sessionId, priced: runtimes.budgetUnitOf(runtimes.runtimeOfFile(files[0])) === 'usd',
             ...sessionTotals(mergeBuckets([this._bucketsOf(files), ...kept.map(([, r]) => r.days)])) };
     }
 

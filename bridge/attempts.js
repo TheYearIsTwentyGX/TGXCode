@@ -48,6 +48,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 
 const { STATE_DIR } = require('./config');
+const runtimes = require('./runtimes');
 
 const STATE_FILE = path.join(STATE_DIR, 'attempts.json');
 const VERSION = 1;
@@ -62,7 +63,6 @@ const FRESH_MS = 5 * 60_000;
 /** Longest name kept, flags.js's TITLE_MAX. */
 const NAME_MAX = 200;
 
-const RUNTIME_NAMES = { claude: 'Claude', codex: 'Codex' };
 
 /** Title case for an alias: `opus` → `Opus`, `gpt-5-codex` → `Gpt-5-codex`. */
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -73,7 +73,8 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  * model is the runtime's `default`.
  */
 function labelFor(runtime, model) {
-    const rt = RUNTIME_NAMES[runtime] || cap(String(runtime || 'claude'));
+    const name = runtime || runtimes.DEFAULT;
+    const rt = runtimes.readable(name) ? runtimes.agentOf(name).name : cap(String(name));
     const m = typeof model === 'string' ? model.trim() : '';
     if (!m) return `${rt} · default`;
     const full = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(m);

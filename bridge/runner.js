@@ -2893,6 +2893,8 @@ class Runner extends EventEmitter {
             // life. See bridge/runtimes/index.js and docs/api.md.
             runtime: this.runtime,
             capabilities: this.capabilities,
+            // The permission modes it offers, only when not all six.
+            ...(runtimes.modesOf(this.runtime) && { modes: runtimes.modesOf(this.runtime) }),
             // What clients call this CLI: `{name, product}`.
             agent: this.agent,
             state: prep ? 'busy' : this.state,
@@ -3345,7 +3347,9 @@ class RunnerPool extends EventEmitter {
         // Quota is account-wide, so this one deliberately does not carry a
         // sessionId: which session happened to observe it says nothing.
         r.on('quota', (info) => this.emit('quota', info));
-        r.on('limits', (limits) => this.emit('limits', limits));
+        // Usage windows are account-wide too, but per runtime: the pool says whose
+        // they are, so each lands on its own runtime's meter (server.js).
+        r.on('limits', (limits) => this.emit('limits', limits, r.runtime));
         r.on('hook-run', (h) => this.emit('hook-run', h));
         r.on('permission-request', (p) => this.emit('permission-request', p));
         r.on('permission-resolved', (p) => this.emit('permission-resolved', p));

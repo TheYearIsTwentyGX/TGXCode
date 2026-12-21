@@ -50,13 +50,16 @@ const fs = require('fs');
 const path = require('path');
 
 const { HOME } = require('./config');
-const claude = require('./transcript');
-const codex = require('./runtimes/codex/transcript');
+const { readerFor } = require('./transcript');
+const runtimes = require('./runtimes');
 
-/** The reader whose `todoList`/`todoProgress` fit `file`. */
-const readerOf = (file) => (codex.ROLLOUT_RE.test(path.basename(String(file))) ? codex : claude);
-const todoProgress = (file) => readerOf(file).todoProgress(file);
-const todoList = (file) => readerOf(file).todoList(file);
+/**
+ * The reader whose `todoList`/`todoProgress` fit `file`, by which runtime wrote
+ * it. A reader without them (a runtime with no checklist) gives none: null.
+ */
+const readerOf = (file) => readerFor(runtimes.runtimeOfFile(String(file)));
+const todoProgress = (file) => { const r = readerOf(file); return r.todoProgress ? r.todoProgress(file) : null; };
+const todoList = (file) => { const r = readerOf(file); return r.todoList ? r.todoList(file) : null; };
 
 const TASKS_DIR = process.env.TGXCODE_TASKS_DIR
     || path.join(HOME, '.claude', 'tasks');

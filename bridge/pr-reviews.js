@@ -48,6 +48,7 @@ const { verdictOf } = require('./schedule');
 const { parseLines } = require('./transcript');
 const codexReview = require('./codex/review');
 const codexReader = require('./runtimes/codex/transcript');
+const runtimes = require('./runtimes');
 const { broadcast } = require('./events');
 
 const STORE_FILE = path.join(CACHE_DIR, 'pr-reviews.json');
@@ -309,9 +310,8 @@ function codexReviewText(buf) {
     return output ? codexReview.withVerdict(text, output) : text;
 }
 
-/** The last thing the main conversation said, from a transcript's bytes. */
-function lastAssistantText(buf, file = null) {
-    if (file && codexReader.isRollout(file)) return codexReviewText(buf);
+/** Claude's: the last text block of the main conversation, sidechains left out. */
+function claudeLastText(buf) {
     let last = '';
     for (const e of parseLines(buf).entries) {
         if (!e || e.isSidechain || e.type !== 'assistant') continue;
@@ -322,6 +322,19 @@ function lastAssistantText(buf, file = null) {
         }
     }
     return last;
+}
+
+/** Per runtime, how the review is read back from its transcript's bytes. */
+const LAST_TEXT = { claude: claudeLastText, codex: codexReviewText };
+
+/**
+ * The last thing the main conversation said, from a transcript's bytes, read as
+ * the runtime that wrote `file` writes it (Claude's without a file). A runtime
+ * with no reader here gives '', which reads as "no review", never as a Claude one.
+ */
+function lastAssistantText(buf, file = null) {
+    const read = LAST_TEXT[file ? runtimes.runtimeOfFile(file) : runtimes.DEFAULT];
+    return read ? read(buf) : '';
 }
 
 // ---------------------------------------------------------------------------

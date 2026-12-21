@@ -254,8 +254,9 @@ function modelBrief(settings, ownRuntime = runtimes.DEFAULT) {
     const fixed = (v, word) => (v && v !== CHOOSE ? `fixed by the user to ${v} — every worker runs at it `
         + `whatever you pass, and spawn_worker says when it overrode you` : `yours to choose per worker${word}`);
     return [
-        `- spawn_worker takes runtime: "claude" (Claude Code) or "codex" (Codex). Left out, a worker runs on`,
-        `  ${ownRuntime === 'codex' ? 'Codex' : 'Claude Code'}, as you do. A task the user handed you keeps the runtime they picked.`,
+        `- spawn_worker takes runtime: ${runtimes.orList(Object.keys(runtimes.RUNTIMES)
+            .map(n => `"${n}" (${runtimes.agentOf(n).product})`))}. Left out, a worker runs on`,
+        `  ${runtimes.agentOf(ownRuntime).product}, as you do. A task the user handed you keeps the runtime they picked.`,
         ...codexModelLines(),
         '- spawn_worker takes model and effort. The Claude models you may name:',
         ...models.guideLines().map(l => `  ${l}`),
@@ -794,32 +795,35 @@ async function spawn(orchId, opts) {
     const taskRuntime = taskItem && taskItem.task ? taskItem.task.runtime || runtimes.DEFAULT : null;
     const runtime = taskRuntime || (opts.runtime ? String(opts.runtime) : runtimeOfSession(orchId));
     if (!runtimes.known(runtime)) {
-        throw refuse(400, `unknown runtime "${runtime}" — use claude or codex, or leave it out`);
+        throw refuse(400, `unknown runtime "${runtime}" — use ${runtimes.orList(Object.keys(runtimes.RUNTIMES))}, or leave it out`);
     }
-    // A Codex worker's models are Codex's own (`model/list`), so Settings' worker
-    // model, which names Claude's, does not apply to it. A Codex task keeps the
-    // user's pick, as before; anything else is checked against Codex's list, and
-    // when that list cannot be had the name is passed on for Codex to judge.
-    const codex = runtime !== runtimes.DEFAULT;
-    if (codex && taskRuntime) { asked.model = null; asked.effort = null; }
-    if (codex && (asked.model || asked.effort)) {
-        const list = await codexModels.list();
+    // Another runtime's models are its own (Codex's `model/list`), so Settings'
+    // worker model, which names Claude's, does not apply to it. Such a task keeps
+    // the user's pick, as before; anything else is checked against that runtime's
+    // list (its `models` in bridge/runtimes/index.js), and when the list cannot be
+    // had, or the runtime has none, the name is passed on for the runtime to judge.
+    const claudeWorker = runtime === runtimes.DEFAULT;
+    if (!claudeWorker && taskRuntime) { asked.model = null; asked.effort = null; }
+    if (!claudeWorker && (asked.model || asked.effort)) {
+        const provider = runtimes.lookup(runtime).models;
+        const list = (provider ? await provider({}) : null) || {};
         const ids = (list.models || []).map(m => m.id);
+        const name = runtimes.agentOf(runtime).name;
         if (asked.model && ids.length && !ids.includes(asked.model)) {
-            throw refuse(400, `unknown Codex model "${asked.model}" — use one of: ${ids.join(', ')}, `
-                + 'or leave it out for Codex\'s default');
+            throw refuse(400, `unknown ${name} model "${asked.model}" — use one of: ${ids.join(', ')}, `
+                + `or leave it out for ${name}'s default`);
         }
         const efforts = list.efforts && list.efforts.length ? list.efforts : null;
         if (asked.effort && efforts && !efforts.includes(asked.effort)) {
-            throw refuse(400, `unknown Codex effort "${asked.effort}" — use one of: ${efforts.join(', ')}, `
+            throw refuse(400, `unknown ${name} effort "${asked.effort}" — use one of: ${efforts.join(', ')}, `
                 + 'or leave it out');
         }
     }
-    if (!codex && asked.model && !models.isModel(asked.model)) {
+    if (claudeWorker && asked.model && !models.isModel(asked.model)) {
         throw refuse(400, `unknown model "${asked.model}" — use one of: ${models.MODEL_IDS.join(', ')}, `
             + 'or leave it out');
     }
-    if (!codex && asked.effort && !models.isEffort(asked.effort)) {
+    if (claudeWorker && asked.effort && !models.isEffort(asked.effort)) {
         throw refuse(400, `unknown effort "${asked.effort}" — use one of: ${models.EFFORTS.join(', ')}, `
             + 'or leave it out');
     }
@@ -834,13 +838,13 @@ async function spawn(orchId, opts) {
     if (item) opts = spawnOptsFromTask(item.task, opts);
     opts = { ...opts, runtime };
     // Decided now rather than at start, so a queued spawn's reply can say it too.
-    const chosen = codex
+    const chosen = !claudeWorker
         ? resolveWorkerModel({ ...o.settings, workerModel: CHOOSE, workerEffort: CHOOSE,
             workerDefaultModel: null, workerDefaultEffort: null }, asked, item ? item.task : null)
         : resolveWorkerModel(o.settings, asked, item ? item.task : null);
     opts = { ...opts, model: chosen.model, effort: chosen.effort, modelSource: chosen.source };
     const said = { model: chosen.model, effort: chosen.effort, modelSource: chosen.source,
-        overridden: chosen.overridden, ...(codex ? { runtime } : {}) };
+        overridden: chosen.overridden, ...(!claudeWorker ? { runtime } : {}) };
     if (!opts.prompt || !String(opts.prompt).trim()) throw refuse(400, 'prompt is required');
     // Code Mode: the user's policy against what the orchestrator asked. Decided
     // here, on the model it will run with, so a task and a plain spawn agree and

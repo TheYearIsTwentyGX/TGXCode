@@ -67,7 +67,6 @@ const { pluginRoots } = require('./slash-commands');
 const trash = require('./trash');
 
 const SKILL_FILE = 'SKILL.md';
-const RUNTIMES = ['claude', 'codex'];
 /** One cap for reading and writing a file: claude-docs' number. */
 const MAX_FILE_BYTES = 256 * 1024;
 /** How much of SKILL.md is read for the list. */
@@ -100,12 +99,29 @@ function projectDir(project) {
 }
 
 /**
+ * Per runtime, its skills roots for a project (`proj`, null when there is none
+ * this bridge can read), in the order they are listed. A runtime with no entry
+ * has no skills here, and writing one for it is refused by name.
+ */
+const ROOTS = {
+    claude: claudeRoots,
+    codex: codexRoots,
+};
+
+/** The runtimes a skill can be listed for and written to. */
+const RUNTIMES = Object.keys(ROOTS);
+
+/**
  * Every skills root for this project, editable or not, whether or not it exists.
  * @returns {{runtime, scope, dir, editable, reason?, label}[]}
  */
 function roots(project) {
     const h = homes();
     const proj = projectDir(project);
+    return RUNTIMES.flatMap(rt => ROOTS[rt](h, proj));
+}
+
+function claudeRoots(h, proj) {
     const out = [];
     const claudeUser = path.join(h.claude, 'skills');
     out.push({ runtime: 'claude', scope: 'user', dir: claudeUser, editable: true, label: '~/.claude/skills' });
@@ -121,6 +137,11 @@ function roots(project) {
         out.push({ runtime: 'claude', scope: 'plugin', dir: path.join(dir, 'skills'), editable: false,
             reason: `Part of the ${name} plugin — the next plugin update replaces it.`, label: name, plugin: name });
     }
+    return out;
+}
+
+function codexRoots(h, proj) {
+    const out = [];
     const codexUser = path.join(h.codex, 'skills');
     out.push({ runtime: 'codex', scope: 'user', dir: codexUser, editable: true, label: '$CODEX_HOME/skills' });
     out.push({ runtime: 'codex', scope: 'system', dir: path.join(codexUser, '.system'), editable: false,

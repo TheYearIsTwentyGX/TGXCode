@@ -2,7 +2,8 @@
 
 // The bridge process itself: `/api/health`, `/api/shutdown`, `/api/restart`,
 // the installed Claude Code (`/api/claude-version`, and `/update`), the
-// installed Codex (`/api/codex-version`), and `/api/pairing`, which says how this bridge can be reached.
+// installed Codex (`/api/codex-version`), the runtimes this bridge knows
+// (`/api/runtimes`), and `/api/pairing`, which says how this bridge can be reached.
 //
 // **The most refused module there is.** Shutdown, restart (both methods) and the
 // update are refused to a remote caller by remoteRefusal() in server.js before
@@ -27,6 +28,7 @@ const { PERMISSION_MODES } = require('../runner');
 const tailscale = require('../tailscale');
 const shellBuild = require('../shell-build');
 const { isWsl } = require('../platform');
+const runtimes = require('../runtimes');
 
 // Handed over by server.js — see the note above ROUTES there.
 let claudeVersion = null;
@@ -37,12 +39,14 @@ let markClaudeVersionSent = null;
 let pool = null;
 let registry = null;
 let runs = null;
+let runtimeVersions = null;
 let shutdown = null;
 let terminals = null;
 
 function init(deps) {
     ({
-        claudeVersion, codexVersion, index, keepAwake, markClaudeVersionSent, pool, registry, runs, shutdown, terminals,
+        claudeVersion, codexVersion, index, keepAwake, markClaudeVersionSent, pool, registry, runs, runtimeVersions,
+        shutdown, terminals,
     } = deps);
 }
 
@@ -260,6 +264,22 @@ async function handle(req, res, url, pathname, seg, who) {
     // was tested with. No update route: see bridge/codex/version.js.
     if (pathname === '/api/codex-version' && req.method === 'GET') {
         return send(res, 200, await codexVersion.summary({ fresh: url.searchParams.get('refresh') === '1' }));
+    }
+
+    // Every runtime a session here can be on, so a client draws its Agent
+    // picker, its skills and MCP tabs and its budget field from this rather than
+    // from a list of its own (docs/plans/27-gemini.md, D1). `installed` is the
+    // version `--version` printed, cached as the version routes cache it, and
+    // null where the CLI is not on this machine. Open to a remote caller: it says
+    // which programs are installed and nothing about any session or file.
+    if (pathname === '/api/runtimes' && req.method === 'GET') {
+        const rows = await Promise.all(runtimes.names().map(async (name) => {
+            const v = runtimeVersions && runtimeVersions[name];
+            let installed = null;
+            try { installed = v ? (await v.installed()) || null : null; } catch { /* not here */ }
+            return { ...runtimes.summaryOf(name), installed };
+        }));
+        return send(res, 200, { default: runtimes.DEFAULT, runtimes: rows });
     }
 
     // `claude update`, on the machine. It replaces the binary new processes start
