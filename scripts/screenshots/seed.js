@@ -727,6 +727,19 @@ The hourly chart will add \`GET /forecast/hourly\`, at about 0.4s, so a cold pag
             { task_id: 'demo-agent-b', task_type: 'local_agent', tool_use_id: 'toolu_cc_demo_agent_b', is_backgrounded: false },
         ] };
 
+    // A turn with work sent off to the background, a subagent and a command,
+    // while it runs a check of its own: the status line offers to stop them,
+    // since Stop and Steer now leave them running. The background-stop shot
+    // sends it a message.
+    stubPlan[id.hourly] = { kind: 'working', tool: 'Bash', toolUseId: 'toolu_demo_hourly_check',
+        text: 'A subagent is checking the chart against the provider\'s hourly data, and the dev server is up; '
+            + 'running the unit tests meanwhile.',
+        input: { command: 'npm test', description: 'Run the unit tests' },
+        tasks: [
+            { task_id: 'demo-hourly-agent', task_type: 'local_agent', tool_use_id: 'toolu_demo_hourly_agent', is_backgrounded: true },
+            { task_id: 'demo-hourly-server', task_type: 'local_bash', tool_use_id: 'toolu_demo_hourly_server', is_backgrounded: true },
+        ] };
+
     // An MCP server asking for input in the conversation the README leads with —
     // the elicitation shot sends it a message, and the stub asks.
     stubPlan[id.dueDates] = { kind: 'elicitation', request: {

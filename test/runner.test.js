@@ -153,6 +153,15 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (m.type === 'control_request') {
         const req = m.request || {};
         let response = {};
+        // Every control request, in order, for the cases about which comes first.
+        if (LOG) fs.appendFileSync(LOG + '.req', JSON.stringify(req) + '\\n');
+        if (req.subtype === 'interrupt' && script) setTimeout(() => endScript('interrupted'), 10);
+        // A background task stopped on request ends as the CLI's do: a
+        // notification saying \`killed\`.
+        if (req.subtype === 'stop_task') {
+            setTimeout(() => out({ type: 'system', subtype: 'task_notification', task_id: req.task_id,
+                status: 'killed', summary: 'stopped', session_id: sessionId }), 20);
+        }
         if (LOG && req.subtype === 'set_permission_mode') {
             fs.appendFileSync(LOG + '.ctl', JSON.stringify({ pid: process.pid, mode: req.mode }) + '\\n');
         }
@@ -534,6 +543,56 @@ function runner() {
         assert.strictEqual(r.inFlight.length, 0);
         await until(() => !r.hasBackground, 3000, 'the moved subagent to report in');
         ok('moveToBackground moves a script\'s foreground subagent on request');
+    }
+
+    // Steer now with a script waiting on a subagent: the subagent is moved to
+    // the background first, and only then is the turn interrupted, with
+    // background tasks spared, so the subagent outlives the steer and reports.
+    {
+        reset();
+        fs.rmSync(logFile + '.req', { force: true });
+        const r = runner();
+        r.send('FGAGENT5000 script');
+        await until(() => r.status().foreground.length === 1, 5000, 'the subagent to show as foreground');
+        const out = await r.steer('change of plan');
+        assert.strictEqual(out.how, 'interrupted');
+        const reqs = fs.readFileSync(logFile + '.req', 'utf8').split('\n').filter(Boolean).map(JSON.parse)
+            .filter(q => q.subtype === 'background_tasks' || q.subtype === 'interrupt');
+        assert.deepStrictEqual(reqs.map(q => q.subtype), ['background_tasks', 'interrupt'],
+            'moved first, interrupted after');
+        assert.strictEqual(reqs[0].tool_use_id, 'toolu_cc_agent1');
+        assert.strictEqual(reqs[1].spare_background_tasks, true);
+        await until(() => r.lastResultText === 'change of plan', 5000, 'the steering message as the next turn');
+        await until(() => !r.hasBackground, 3000, 'the moved subagent to report in');
+        assert.strictEqual(r.inFlight.length, 0);
+        assert.strictEqual(r.queue.length, 0);
+        ok('Steer now moves a script\'s subagent to the background, then interrupts sparing it');
+    }
+
+    // The per-task stop that lets Stop spare background work: one `stop_task`
+    // per task, and each leaves `background` on its own `killed` notification.
+    {
+        reset();
+        fs.rmSync(logFile + '.req', { force: true });
+        const r = runner();
+        assert.strictEqual(await r.stopBackground(), 0, 'nothing to stop before a process');
+        r.send('BG60000 one');
+        await until(() => r.lastResultText === 'BG60000 one', 5000, 'the first task');
+        r.send('BG60000 two');
+        await until(() => r.lastResultText === 'BG60000 two' && r.background.size === 2, 5000, 'two tasks');
+        const [first] = r.background.keys();
+        assert.strictEqual(await r.stopBackground({ taskId: 'nope' }), 0, 'an unknown task stops nothing');
+        assert.strictEqual(await r.stopBackground({ taskId: first }), 1);
+        await until(() => r.background.size === 1, 3000, 'the named task to end');
+        assert.ok(!r.background.has(first));
+        assert.strictEqual(await r.stopBackground(), 1);
+        await until(() => !r.hasBackground, 3000, 'the rest to end');
+        const stops = fs.readFileSync(logFile + '.req', 'utf8').split('\n').filter(Boolean).map(JSON.parse)
+            .filter(q => q.subtype === 'stop_task');
+        assert.strictEqual(stops.length, 2);
+        assert.strictEqual(stops[0].task_id, first);
+        assert.strictEqual(r.state, 'idle', 'stopping a task is not stopping a turn');
+        ok('stopBackground sends stop_task per task, and status follows the notifications');
     }
 
     // And with no subagent waiting, a hand-over asks the CLI for nothing.

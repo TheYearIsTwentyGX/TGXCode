@@ -932,6 +932,11 @@ const HOME = os.homedir();
         (await call('POST', '/api/sessions/abc/background', { headers: PHONE, body: {} })).status, 404);
     check('and the same from the desktop',
         (await call('POST', '/api/sessions/abc/background', { headers: LOCAL, body: {} })).status, 404);
+    // Stopping background tasks is open too: it is the per-task half of Stop.
+    check('stop background tasks (404 = no live process, not refused)',
+        (await call('POST', '/api/sessions/abc/background/stop', { headers: PHONE, body: {} })).status, 404);
+    check('and the same from the desktop',
+        (await call('POST', '/api/sessions/abc/background/stop', { headers: LOCAL, body: {} })).status, 404);
     check('start an ordinary session (reaches its own validation)',
         (await call('POST', '/api/sessions', { headers: PHONE, body: { cwd: HOME } })).status, 400);
 

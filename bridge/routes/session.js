@@ -946,8 +946,11 @@ async function handle(req, res, url, pathname, seg, who) {
             // Soft by default: ask the turn to stop rather than killing it, so
             // the session stays resumable. `hard` is the escalation, and the
             // answer says which one actually happened because the outcomes
-            // differ enough for the user to care.
-            const out = await r.stop({ hard: !!body.hard });
+            // differ enough for the user to care. `spareBackground` leaves
+            // background subagents and commands running, for a client that
+            // offers their own stop (`background/stop` below); a client that
+            // does not send it keeps the stop it always had, which ends them.
+            const out = await r.stop({ hard: !!body.hard, spareBackground: body.spareBackground === true });
             // Whatever was still queued never reached the process, so it goes
             // back to the composer rather than into the bin.
             return send(res, 200, { ...out, dropped: out.dropped.map(q => q.text) });
@@ -957,7 +960,27 @@ async function handle(req, res, url, pathname, seg, who) {
         // A Code Mode script that awaits a subagent holds the turn until it
         // ends; this is Ctrl+B for it (Runner#moveToBackground). Open to a
         // remote caller, as Stop is, and gentler: nothing ends.
-        if (tail === 'background' && req.method === 'POST') {
+        // --- stop background tasks ------------------------------------------
+        // The per-task stop that lets Stop and Steer now spare them
+        // (Runner#stopBackground): every background task, or the one `taskId`
+        // names. Open to a remote caller, as Stop is.
+        if (tail === 'background' && seg[4] === 'stop' && req.method === 'POST') {
+            const r = pool.get(sessionId);
+            if (!r) return send(res, 404, { error: 'no live process for this session' });
+            if (typeof r.adapter.stopTask !== 'function') {
+                return send(res, 409, { error: 'this runtime cannot stop a background task' });
+            }
+            const body = await readJson(req);
+            const taskId = body && typeof body.taskId === 'string' ? body.taskId : null;
+            if (![...r.background.keys()].some(id => !taskId || id === taskId)) {
+                return send(res, 409, { error: taskId ? 'no such background task is running'
+                    : 'no background task is running' });
+            }
+            const stopped = await r.stopBackground({ taskId });
+            return send(res, 200, { stopped });
+        }
+
+        if (tail === 'background' && !seg[4] && req.method === 'POST') {
             const r = pool.get(sessionId);
             if (!r) return send(res, 404, { error: 'no live process for this session' });
             if (typeof r.adapter.background !== 'function') {

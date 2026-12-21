@@ -103,6 +103,10 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         const answer = (response = {}) => out({ type: 'control_response',
             response: { subtype: 'success', request_id: m.request_id, response } });
         if (req.subtype === 'interrupt') {
+            // What the interrupt asked for, so a case can tell Steer now's
+            // (background tasks spared) from Stop's.
+            log({ interruptReq: { cancel_queued: req.cancel_queued === true,
+                spare: req.spare_background_tasks === true } });
             // LAZY: a CLI slow to get to the request — long enough for a bridge
             // to restart in between.
             const lazy = running && running.lazy;
@@ -196,6 +200,8 @@ function log() {
 /** Every turn the stub was handed, in order. */
 const turns = () => log().filter(l => l.text !== undefined).map(l => l.text);
 const interrupts = () => log().filter(l => l.interrupted !== undefined);
+/** What each interrupt request asked: `{cancel_queued, spare}`. */
+const interruptReqs = () => log().filter(l => l.interruptReq).map(l => l.interruptReq);
 const answers = () => log().filter(l => l.answer !== undefined);
 
 async function until(fn, ms, what) {
@@ -261,7 +267,10 @@ async function settlesAndDelivers(r, what) {
         assert.deepStrictEqual(turns(), ['TOOLS60000 build', 'stop, wrong file', 'handed one', 'waiting two'],
             'the steering message is the next turn, and the rest follow in order');
         assert.strictEqual(interrupts().length, 1, 'one interrupt');
+        assert.deepStrictEqual(interruptReqs(), [{ cancel_queued: true, spare: true }],
+            'Steer now leaves background subagents and commands running');
         ok('a steer mid-tool interrupts the tool and is the next turn');
+        ok('and its interrupt spares background tasks');
         ok('a message already handed to the CLI is reclaimed, not lost, and keeps its place');
         await settlesAndDelivers(r, 'a steer mid-tool');
         assert.strictEqual(turns().filter(t => t === 'TOOLS60000 build').length, 1,
@@ -516,10 +525,25 @@ async function settlesAndDelivers(r, what) {
         const out = await r.stop();
         assert.deepStrictEqual(out.dropped.map(q => q.text), ['steer', 'q'], 'Stop means stop');
         await steering;
+        assert.ok(interruptReqs().some(q => q.spare === false),
+            'a Stop that does not ask to spare background tasks does not');
         await settlesAndDelivers(r, 'a stop during a steer');
         assert.deepStrictEqual(turns().slice(0, 1), ['LAZY HANG long']);
         assert.ok(!turns().includes('steer'), 'the stopped steer is not sent');
         ok('Stop during a steer drops the queue to the composer, steering message included');
+    }
+
+    // --- Stop that spares background tasks: the desktop's ---------------------------------------
+    {
+        reset();
+        const r = runner();
+        r.send('HANG long');
+        await until(() => r.state === 'busy' && turns().length === 1, 5000, 'the turn');
+        const out = await r.stop({ spareBackground: true });
+        assert.strictEqual(out.how, 'soft');
+        assert.deepStrictEqual(interruptReqs(), [{ cancel_queued: true, spare: true }]);
+        await settlesAndDelivers(r, 'a stop that spares background tasks');
+        ok('stop({spareBackground}) asks the interrupt to leave background tasks running');
     }
 
     // --- reorder cannot move a steering message off the front ---------------------------------

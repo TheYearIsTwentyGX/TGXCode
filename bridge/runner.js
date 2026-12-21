@@ -1022,6 +1022,25 @@ class Runner extends EventEmitter {
     }
 
     /**
+     * End the background tasks this process is running: all of them, or the
+     * one `taskId` names. The per-task stop that lets Stop and Steer now leave
+     * them running (`spareBackground` in _halt): without one, a runaway
+     * subagent in an idle session could be ended only by ending the process.
+     *
+     * Each goes out as its own `stop_task`. The tasks leave `background` when
+     * their `task_notification` says `killed`, not here, so status() never
+     * claims a stop the process did not make.
+     *
+     * @returns {Promise<number>} how many the process took a stop for
+     */
+    async stopBackground({ taskId = null } = {}) {
+        if (!this.proc || typeof this.adapter.stopTask !== 'function') return 0;
+        const ids = [...this.background.keys()].filter(id => !taskId || id === taskId);
+        const results = await Promise.all(ids.map(id => this.adapter.stopTask(id).catch(() => false)));
+        return results.filter(Boolean).length;
+    }
+
+    /**
      * What the CLI did with a message we wrote, by the uuid we wrote it with.
      *
      *   queued     it is in the CLI's queue. Nothing to do; to us it already was.
@@ -1165,6 +1184,9 @@ class Runner extends EventEmitter {
      *     does — a steer that waits behind a process that is not listening is not
      *     steering — and the process is restarted with the queue. See the close
      *     handler.
+     *   - **Background work is spared** (_steerHalt): Claude's plain interrupt
+     *     ends every background subagent and command of the session, and a
+     *     steer is about the main agent's next step, not about those.
      *   - **Idle, it is Send**, at the front of the queue.
      *
      * No prefix is put on the text: both CLIs already record the interruption in
@@ -1230,7 +1252,7 @@ class Runner extends EventEmitter {
             for (const q of this.queue) if (q.handed) q.reclaim = true;
             this._queueChanged();
             if (!this._steering) {
-                this._steering = this._halt({ keepQueue: true })
+                this._steering = this._steerHalt()
                     .finally(() => { this._steering = null; });
             }
             how = (await this._steering) === 'hard' ? 'killed' : 'interrupted';
@@ -1241,6 +1263,25 @@ class Runner extends EventEmitter {
         this._queueChanged();
         this.emit('steered', { text: entry.text, how });
         return { entry: placed, how, merged };
+    }
+
+    /**
+     * Steer now's interrupt: the main agent's current step, and nothing the
+     * turn sent off. Background subagents and commands are spared, and a
+     * subagent a Code Mode script is waiting on is moved to the background
+     * first so that it is spared too. They report later, as task
+     * notifications. A foreground command is the current step, and is ended.
+     * A move that fails does not hold the steer up.
+     *
+     * With nothing to move, the interrupt is written before this returns, as
+     * it always was: a bridge shutting down straight after a steer hands the
+     * process over with the interrupt already on its way.
+     */
+    async _steerHalt() {
+        if (this.foregroundAgents().some(([, t]) => !t.moving)) {
+            await this.moveToBackground({ why: 'steer' }).catch(() => 0);
+        }
+        return this._halt({ keepQueue: true, spareBackground: true });
     }
 
     /** Put a steering message at the front, or into the one already there. */
@@ -1423,9 +1464,15 @@ class Runner extends EventEmitter {
      * messages are handed back rather than binned. They were never written to the
      * process, so the UI can put them back in the composer and nothing is lost.
      *
+     * Background subagents and commands end with the turn unless
+     * `spareBackground` is set, the desktop's Stop, which has stopBackground()
+     * beside it. The default is the halt the bridge's own callers mean (an
+     * orchestrator stopping a worker, an archive, the auto-deny stop). The hard
+     * path ends the process, and them with it, either way.
+     *
      * @returns {Promise<{ok:boolean, how:'soft'|'hard'|null, dropped:Array}>}
      */
-    async stop({ hard = false } = {}) {
+    async stop({ hard = false, spareBackground = false } = {}) {
         // Nothing to signal, but there can still be messages waiting: a process
         // that died leaves its queue behind, and Stop is the obvious thing to
         // press when a session looks stuck with chips on the composer. Returning
@@ -1463,7 +1510,7 @@ class Runner extends EventEmitter {
         // And a steer's kill still on its way down does not get to bring the
         // process back: there is nothing left for it to send.
         this._restartAfterStop = false;
-        const how = await this._halt({ hard });
+        const how = await this._halt({ hard, spareBackground });
         return { ok: true, how, dropped };
     }
 
@@ -1473,13 +1520,15 @@ class Runner extends EventEmitter {
      * only in what becomes of the queue — Stop has emptied it before calling, and
      * a steer keeps it (`keepQueue`), so a kill is followed by a fresh process
      * that sends it, steering message first. See the close handler.
+     * `spareBackground` asks the soft interrupt to leave background tasks
+     * running; the signal path cannot.
      *
      * @returns {Promise<'soft'|'hard'>}
      */
-    async _halt({ hard = false, keepQueue = false } = {}) {
+    async _halt({ hard = false, keepQueue = false, spareBackground = false } = {}) {
         if (!hard && this.caps.interrupt && !this._interruptTimedOut) {
             try {
-                await this.adapter.interrupt();
+                await this.adapter.interrupt({ spareBackground });
                 // Leave the state alone: the CLI answers an interrupt with a
                 // `result` like any other turn ending, and that is what should
                 // move us back to idle.
