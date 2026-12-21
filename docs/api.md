@@ -2421,7 +2421,7 @@ whether one agent may change another's permission mode, which is a grant of priv
 `appearance` is what your window looks like: a repository that could choose it would
 repaint the window whenever one of its sessions opened.
 
-`appearance` is one key today: `theme {string}`, one of `"graphite"`, `"paper"`,
+`appearance` has two keys. `theme {string}`, one of `"graphite"`, `"paper"`,
 `"midnight"`, `"ember"` or `"contrast"` (labelled *High contrast*), default
 `"graphite"` — the colour theme of the desktop window. Any other string is refused
 with `400` (`code: "value"`). **It is presentation in the desktop client alone**:
@@ -2432,6 +2432,15 @@ serves as `data-theme="<id>"` on `<html>` (nothing for `graphite`), so the first
 paint is in the right colours; a client that only reads the `tgx-prefs` `<meta>`
 gets the same value there. A client with themes of its own may follow it or not —
 the Android app does not need to.
+
+`layout {string}`, `"classic"` or `"activity"`, default `"classic"` — how the
+desktop window is arranged: the views along a top bar, or in a column down the
+left with the conversation's panes in a side panel. Refused with `400`
+(`code: "value"`) for any other string, and like `theme` it is presentation in
+the desktop client alone; no payload or route changes with it. The bridge writes
+it onto each page it serves as `data-layout="activity"` on the `<div class="app">`
+(nothing for `classic`), so the first paint has the right grid. The Android app
+can ignore it.
 
 `transcript` today: `groupToolCalls` (fold a run of tool calls into one row once
 a message closes it), `groupMinCalls` (how long a run has to be — at least 2),

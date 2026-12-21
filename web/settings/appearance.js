@@ -1,5 +1,5 @@
 // Settings → Appearance: the theme picker, `appearance.theme` in
-// bridge/prefs.js.
+// bridge/prefs.js, and the layout picker beside it, `appearance.layout`.
 //
 // A row type of its own (`themes`) inside an ordinary `rows` group rather than
 // a `card`, so the group keeps what every other group has for free — the User
@@ -70,5 +70,30 @@ export function themePicker(value, disabled, save) {
         </div>
         ${missing ? html`<div class="settings-row-note">${
             `${missing} is not in this version of TGXCode, so the window is wearing Graphite.`}</div>` : null}
+    </div>`;
+}
+
+// The two arrangements `appearance.layout` accepts (bridge/prefs.js), in its
+// order. The cards wear the window's own colours — a layout is not a palette —
+// and draw a sketch of where things go instead of a colour strip.
+export const LAYOUTS = [
+    { id: 'classic', name: 'Classic',
+        blurb: 'Views along a top bar; Changes and Terminal beside the title.' },
+    { id: 'activity', name: 'Activity bar',
+        blurb: 'Views in a column down the left; a breadcrumb strip and a side panel for Changes, Terminal and Preview.' },
+];
+
+/** The `layouts` control: one radio card per layout. */
+export function layoutPicker(value, disabled, save) {
+    const shown = LAYOUTS.some(l => l.id === value) ? value : 'classic';
+    return html`<div class="theme-cards layout-cards" role="radiogroup" aria-label="Layout">
+        ${LAYOUTS.map(l => html`<label key=${l.id} class="theme-card layout-card">
+            <input class="sr-only" type="radio" name="set-appearance-layout" value=${l.id}
+                checked=${l.id === shown} disabled=${disabled}
+                onChange=${() => save(l.id)} />
+            <span class=${`layout-sketch ${l.id}`} aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span class="theme-name">${l.name}</span>
+            <span class="theme-blurb">${l.blurb}</span>
+        </label>`)}
     </div>`;
 }

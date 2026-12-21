@@ -22,7 +22,7 @@
 // nothing read it and is a thrown error the moment something does.
 export const PREFS_FALLBACK = {
     version: 1,
-    appearance: { theme: 'graphite' },
+    appearance: { theme: 'graphite', layout: 'classic' },
     transcript: {
         groupToolCalls: true, groupMinCalls: 3, groupIncludesThinking: true,
         thinkingExpanded: true, clock: '24h',

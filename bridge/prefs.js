@@ -232,6 +232,14 @@ const DEFAULTS = {
         // Settings picker draws no card for it. Refusing it here would make a
         // settings file written by a newer build lose its theme on an older one.
         theme: 'graphite',
+        // How the window is arranged. `classic` is Layout A: views along a top
+        // bar, the session's panes in its header. `activity` is Layout B: the
+        // views in a 60px column down the left edge, no top bar, a breadcrumb
+        // strip over the conversation and its panes in a side panel on the
+        // right. Stamped onto the page's `.app` as it is served (layoutHtml),
+        // for the same reason as the theme: a column that appears after the
+        // first paint is the whole window jumping sideways.
+        layout: 'classic',
     },
     transcript: {
         // Fold a run of tool calls into one row once a message closes it.
@@ -774,12 +782,15 @@ const isLiveOver = (v) => LIVE_OVER.includes(v);
 // What `appearance.theme` may say: every theme the app ships, in the order the
 // Settings picker draws them. `contrast` is the one labelled "High contrast".
 const THEMES = ['graphite', 'paper', 'midnight', 'ember', 'contrast'];
+// What `appearance.layout` may say, in the order the Settings picker draws them.
+const LAYOUTS = ['classic', 'activity'];
 // What `startup.view` may say: the panels with an address form, and none.
 const STARTUP_VIEWS = ['conversation', 'taskboard', 'dashboard', 'drafts', 'schedules'];
 
 const SHAPE = {
     appearance: {
         theme: (v) => THEMES.includes(v),
+        layout: (v) => LAYOUTS.includes(v),
     },
     transcript: {
         groupToolCalls: (v) => typeof v === 'boolean',
@@ -1821,5 +1832,20 @@ function themeHtml(html, theme) {
     return html.replace(/<html(?![^>]*data-theme)([^>]*)>/i, `<html$1 data-theme="${theme}">`);
 }
 
-module.exports = { Prefs, DEFAULTS, SHAPE, SANITIZE, USER_ONLY, VERSION, TOOLBAR_IDS, CONV_TOOLBAR_IDS, THEMES, themeHtml,
+/**
+ * Put `data-layout="<id>"` on a page's `.app`, for `appearance.layout`.
+ *
+ * Beside themeHtml and for its reason: the stylesheet lays the window out
+ * from the attribute, so it has to be there at the first paint. Classic is
+ * the stylesheet's default and gets none. Only the first `<div class="app">`
+ * is touched — index.html has exactly one, and a page without it is left as
+ * it was.
+ */
+function layoutHtml(html, layout) {
+    if (!layout || layout === 'classic' || !LAYOUTS.includes(layout)) return html;
+    return html.replace(/<div class="app"(?![^>]*data-layout)>/, `<div class="app" data-layout="${layout}">`);
+}
+
+module.exports = { Prefs, DEFAULTS, SHAPE, SANITIZE, USER_ONLY, VERSION, TOOLBAR_IDS, CONV_TOOLBAR_IDS, THEMES, LAYOUTS,
+    themeHtml, layoutHtml,
     REVIEW_COLOURS };

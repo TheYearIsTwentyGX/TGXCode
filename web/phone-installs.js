@@ -304,7 +304,9 @@ export function renderPhoneInstalls() {
  */
 export function dockPhoneInstalls() {
     const bar = dom.barNav.closest('.bar');
-    const onBar = dom.piWrap.parentElement === dom.barState && !dom.piWrap.hasAttribute('data-bar-hidden');
+    // The rail's foot is its place in the activity layout (paintToolbar), and as good as the bar.
+    const onBar = (dom.piWrap.parentElement === dom.barState || dom.piWrap.parentElement === dom.railState)
+        && !dom.piWrap.hasAttribute('data-bar-hidden');
     const home = onBar ? dom.piWrap : bar;
     if (dom.piMenu.parentElement !== home) home.appendChild(dom.piMenu);
     dom.piMenu.classList.toggle('pi-detached', !onBar);

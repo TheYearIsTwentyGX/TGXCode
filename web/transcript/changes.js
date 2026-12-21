@@ -105,6 +105,7 @@ export function resetChanges() {
     state.changes.sessionId = null;
     state.changes.at = 0;
     state.changes.error = null;
+    paintChangesTab();
 }
 
 export async function loadChanges({ refresh = false } = {}) {
@@ -182,12 +183,26 @@ function rowMenu(e, open) {
     menuMark = dom.ctxMenu.firstElementChild;
 }
 
+/**
+ * The count on the Changes tab ("Changes 5"): the files this session changed,
+ * once the drawer has asked — never a guess, and nothing for a session whose
+ * answer is not in hand. The same number as the drawer's own count.
+ */
+function paintChangesTab() {
+    const d = state.changes.data;
+    const mine = !!d && !!state.current && state.changes.sessionId === state.current.sessionId;
+    const n = mine ? ((d.edits || []).length) : 0;
+    dom.changesTabCount.hidden = !n;
+    dom.changesTabCount.textContent = n ? String(n) : '';
+}
+
 export function renderChanges() {
     // No pending hold here: whether this drawer is up is a window property, so
     // it does not change when the conversation does and there is nothing to wait
     // for. It slides for the same reason the other two do — the header button.
     const present = !!state.changes.on && !!state.current;
     slidePane(dom.changes, present);
+    paintChangesTab();
     if (!present) return dropOrphanMenu(true);
 
     const d = state.changes.data;

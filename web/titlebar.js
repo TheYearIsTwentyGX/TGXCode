@@ -49,11 +49,20 @@ export function initTitlebar() {
     let fullscreen = false;
     let sent = '';
 
+    // The caption buttons are the height of the bar — except in the activity
+    // layout, whose "bar" is a full-height column: there they are the height
+    // of the drag strip over the main column, `--tb-h` on `.app` (base.css).
+    const app = document.querySelector('.app');
+    const barHeight = () => {
+        const strip = app && parseFloat(getComputedStyle(app).getPropertyValue('--tb-h'));
+        return Math.round(strip || bar.getBoundingClientRect().height) || 52;
+    };
+
     const push = () => {
         const o = {
             color: tokenColor('--bg'),
             symbolColor: tokenColor(focused ? '--text-2' : '--text-4'),
-            cssHeight: Math.round(bar.getBoundingClientRect().height) || 52,
+            cssHeight: barHeight(),
         };
         const key = JSON.stringify(o);
         if (key === sent) return;
@@ -99,6 +108,7 @@ export function initTitlebar() {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', push);
     // The bar's own height can change with a stylesheet edit or a narrow layout.
     new ResizeObserver(push).observe(bar);
+    if (app) new MutationObserver(push).observe(app, { attributes: true, attributeFilter: ['data-layout'] });
 
     geometry();
     push();

@@ -1568,3 +1568,30 @@
     color: var(--text-3);
 }
 .theme-pick .settings-row-note { margin-top: var(--sp-4); }
+
+/* The layout cards (layoutPicker): the theme card's shape in the window's own
+   colours, with a sketch of the arrangement where a theme has its strip. The
+   sketch is the window's surfaces in miniature — ground, rail, main, and the
+   bar or column — so it reads the same in every theme. */
+.layout-card { background: var(--s2); }
+.layout-sketch {
+    display: grid;
+    gap: 3px;
+    height: 72px;
+    padding: var(--sp-4);
+    background: var(--bg);
+}
+.layout-sketch i { border-radius: var(--r-2xs); background: var(--s3); }
+.layout-sketch.classic {
+    grid-template-columns: 1fr 3fr;
+    grid-template-rows: 10px 1fr;
+    grid-template-areas: "bar bar" "rail main";
+}
+.layout-sketch.classic i:nth-child(1) { grid-area: bar; background: var(--s4); }
+.layout-sketch.classic i:nth-child(2) { grid-area: rail; }
+.layout-sketch.classic i:nth-child(3) { grid-area: main; background: var(--s1); }
+.layout-sketch.classic i:nth-child(4) { display: none; }
+.layout-sketch.activity { grid-template-columns: 10px 1fr 2fr 1fr; }
+.layout-sketch.activity i:nth-child(1) { background: var(--s4); }
+.layout-sketch.activity i:nth-child(3) { background: var(--s1); }
+.layout-sketch.activity i:nth-child(4) { background: var(--blue-cont); }

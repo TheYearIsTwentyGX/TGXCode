@@ -171,6 +171,9 @@ export const state = {
     // localStorage rather than prefs, like everything else about how this rail is
     // drawn: it is a view of one window, and the bridge has no use for it.
     hideDone: localStorage.getItem('railHideDone') === '1',
+    // The activity layout's chips over the rail (web/layout.js): 'all', 'needs'
+    // (stopped on you) or 'running'. Not saved: a glance, like the search box.
+    railChip: 'all',
     // Where each row and each group card sits, decided once — see rememberOrder.
     order: new Map(),       // sessionId -> rank
     groupOrder: new Map(),  // group key -> rank

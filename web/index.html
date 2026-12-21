@@ -39,6 +39,7 @@
 <link rel="stylesheet" href="./css/hooks.css">
 <link rel="stylesheet" href="./css/skills.css">
 <link rel="stylesheet" href="./css/mcp.css">
+<link rel="stylesheet" href="./css/activity.css">
 <link rel="stylesheet" href="./css/narrow.css">
 <link rel="stylesheet" href="./css/viewers.css">
 <link rel="stylesheet" href="./css/colours.css">
@@ -60,7 +61,10 @@
   <header class="bar">
     <span class="wordmark"><b>◆</b> TGXCode</span>
 
-    <label class="bar-search">
+    <!-- The rail's filter in the activity layout (appearance.layout), where
+         web/layout.js moves this label into #rail-search-slot: a 60px column
+         has no room for a field. Same node, same id, same listeners. -->
+    <label id="search-wrap" class="bar-search">
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.6"/>
         <path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -80,6 +84,7 @@
          reaches them by position. -->
     <nav id="bar-nav" class="bar-nav bar-group" aria-label="Views">
       <button id="btn-sessions" class="bar-btn" type="button" aria-pressed="true"
+              aria-label="Sessions"
               title="The open conversation — closes whichever view covers it">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z"
@@ -429,12 +434,15 @@
          answers "where" and then hands over to the same dialog, because the
          first message still has to be typed. -->
     <div class="rail-head">
+      <!-- The activity layout's heading (appearance.layout): with no top bar,
+           the rail says what it is. Hidden in the classic layout. -->
+      <span class="rail-title" aria-hidden="true">Sessions</span>
       <div class="new-wrap">
-        <button id="btn-new" class="btn-new" type="button">
+        <button id="btn-new" class="btn-new" type="button" title="New session">
           <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M8 2.5v11M2.5 8h11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
           </svg>
-          New session
+          <span class="btn-new-label">New session</span>
         </button>
         <button id="btn-new-menu" class="btn-new-caret" type="button"
                 aria-haspopup="menu" aria-expanded="false" aria-controls="new-menu"
@@ -493,8 +501,27 @@
           </svg>
         </button>
       </div>
+      <!-- The activity layout only. Where web/layout.js puts the search box,
+           and three chips that narrow the rail to what is waiting on you or
+           running (state.railChip, applied in web/rail.js). Empty and hidden in
+           the classic layout, where the box is on the bar. -->
+      <div id="rail-search-slot" class="rail-search-slot"></div>
+      <div id="rail-chips" class="rail-chips" role="group" aria-label="Show">
+        <button id="rail-chip-all" class="rail-chip" type="button" data-chip="all" aria-pressed="true">
+          All <span class="rail-chip-n" id="rail-chip-all-n"></span></button>
+        <button id="rail-chip-needs" class="rail-chip" type="button" data-chip="needs" aria-pressed="false"
+                title="Sessions stopped on a question, a plan or a permission">
+          Needs you <span class="rail-chip-n" id="rail-chip-needs-n"></span></button>
+        <button id="rail-chip-running" class="rail-chip" type="button" data-chip="running" aria-pressed="false"
+                title="Sessions with a turn running">
+          Running <span class="rail-chip-n" id="rail-chip-running-n"></span></button>
+      </div>
     </div>
     <div id="rail" class="rail-scroll"></div>
+    <!-- The window-state pills in the activity layout — the version badges,
+         phone installs and DevBrowser — which a 60px column cannot hold.
+         paintToolbar() moves them here and back; empty in the classic layout. -->
+    <div id="rail-state" class="rail-state"></div>
 
     <!-- A project card's ⋮ menu. One element for every card, outside #rail and
          positioned from script against whichever button opened it — because
@@ -522,7 +549,7 @@
         </button>
         <div class="conv-title-row">
           <h1 id="conv-title" class="conv-title"></h1>
-          <div class="conv-actions">
+          <div id="conv-actions" class="conv-actions">
             <!-- An orchestrator's Overview | Conversation switch — web/orchestrator-page.js.
                  First, because it changes what the whole pane below is. -->
             <span id="orch-seg" class="orch-seg" hidden></span>
@@ -543,6 +570,9 @@
                   <path d="M9 17h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
                 <span class="act-label">Changes</span>
+                <!-- How many files this session changed, once the pane has
+                     counted them (renderChanges in web/transcript/changes.js). -->
+                <span id="changes-tab-count" class="seg-count" hidden></span>
               </button>
               <button id="btn-term" class="icon-btn" type="button"
                       title="Open a terminal in the working directory" aria-pressed="false">
@@ -555,6 +585,17 @@
                         stroke-linecap="round"/>
                 </svg>
                 <span class="act-label">Terminal</span>
+              </button>
+              <!-- The browser preview, from the conversation it belongs to: the
+                   pages already open there, or else the servers pill's list of
+                   ports to open one from (web/layout.js). -->
+              <button id="btn-preview-tab" class="icon-btn" type="button"
+                      title="Browser preview" aria-pressed="false">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect x="3" y="4.5" width="18" height="15" rx="2.5" stroke="currentColor" stroke-width="1.7"/>
+                  <path d="M3 9h18" stroke="currentColor" stroke-width="1.7"/>
+                </svg>
+                <span class="act-label">Preview</span>
               </button>
             </span>
             <div id="conv-more-wrap" class="conv-more-wrap">
@@ -684,8 +725,9 @@
              renderCommands) and the ports it started or named (#channels,
              renderChannels), both drawn into its popover by their own code.
              web/servers-pill.js reads what they drew to label the pill. -->
-        <div class="conv-sub-row">
+        <div id="conv-sub-row" class="conv-sub-row">
           <div id="conv-sub" class="conv-sub"></div>
+          <span class="crumb-spacer" aria-hidden="true"></span>
           <div id="srv-wrap" class="srv-wrap" hidden>
             <button id="srv-pill" class="srv-pill" type="button"
                     aria-expanded="false" aria-controls="srv-menu">
@@ -701,6 +743,11 @@
               <div id="channels" class="channels"></div>
             </div>
           </div>
+          <!-- The command palette, from the breadcrumb strip of the activity
+               layout, which has no top bar to put a search box on. Hidden in
+               the classic layout. -->
+          <button id="crumb-k" class="crumb-k" type="button" aria-label="Command palette"
+                  title="Command palette"><kbd id="crumb-k-kbd">⌘K</kbd></button>
         </div>
         <!-- The nightly review of one of this session's PRs, opened from its
              chip in #conv-sub. Drawn by web/pr-review.js. -->
@@ -1239,6 +1286,18 @@
         </div>
         <div id="term-body" class="term-body"></div>
       </section>
+
+      <!-- The activity layout's side panel (appearance.layout): the panes'
+           segmented control (#conv-seg) and the Changes list (#changes), both
+           moved here from the header and the transcript's row by web/layout.js,
+           and back again for the classic layout. Hidden there. -->
+      <aside id="side" class="side" aria-label="Session panes">
+        <div id="side-head" class="side-head"></div>
+        <div id="side-body" class="side-body">
+          <p id="side-empty" class="side-empty">Changes lists the files this session edited.
+            Terminal opens a shell under the conversation, and Preview shows a page it serves.</p>
+        </div>
+      </aside>
     </div>
 
     <!-- The browser preview: a dev server's page in the window. DevBrowser's

@@ -130,5 +130,13 @@
     /* The dialog is the whole window at this width, so the wrapper's padding
        is the only thing left holding it off the edges. */
     .modal.tall { height: 100%; max-height: 100%; }
+
+    /* The activity layout (activity.css), which has a column more to fit:
+       the rail comes down to 220px, and the breadcrumb strip tightens and
+       keeps the title over the branch. The side panel's fold to its tabs, and
+       the rail head's narrower arrangement, start at 1100px in activity.css. */
+    .app[data-layout="activity"] { --rail: 220px; }
+    .app[data-layout="activity"] .conv-head { padding: 0 var(--sp-7); }
+    .app[data-layout="activity"] .conv-sub > .branch { display: none; }
 }
 

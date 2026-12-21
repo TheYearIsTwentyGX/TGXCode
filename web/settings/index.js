@@ -29,6 +29,7 @@ import * as keys from '../keys.js';
 import { state } from '../state.js';
 import { termPane } from '../term-pane.js';
 import { syncPreviewAgent } from '../preview-agent.js';
+import { applyLayout } from '../layout.js';
 import {
     applyClock, applyTheme, closeOtherPanels, liveVisible, loadPairing, paintBackdropTint, paintDevBrowserPresence,
     paintPanels, paintRailSort, rememberView, renderLive, renderRail, saveDraft, syncBoardWatch,
@@ -302,7 +303,7 @@ function applyPrefsLive(prefs, section) {
         Object.assign(BOOT_PREFS[block], prefs[block]);
     }
     keys.apply(BOOT_PREFS.keyboard);
-    if (section === 'appearance') applyTheme();
+    if (section === 'appearance') { applyTheme(); applyLayout(); }
     paintShortcutHints();
     paintToolbar();
     paintBackdropTint();

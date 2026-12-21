@@ -12,6 +12,9 @@
 //   npm run screenshots -- --setup       install what capturing needs (see below)
 //   npm run screenshots -- --theme paper  the same shots in another colour theme,
 //                                        written as <name>-<theme>.png beside the rest
+//   npm run screenshots -- --layout activity  the same shots in the activity layout,
+//                                        written as <name>-activity.png (with --theme,
+//                                        <name>-activity-<theme>.png)
 //
 // **It never touches anything of yours.** The bridge it starts runs on a free
 // port with a temporary HOME, its own state and cache directories and its own
@@ -209,7 +212,19 @@ async function main() {
     // The scheme the browser reports, for the native controls a theme does not
     // paint (web/css/base.css `--scheme`): a light theme is listed here.
     const LIGHT_THEMES = ['paper'];
-    const suffix = theme && theme !== 'graphite' ? `-${theme}` : '';
+    // A layout for every shot — appearance.layout. Saved into the demo's
+    // settings rather than put on the page by the init script, because the
+    // page arranges itself from the saved preference as it loads (web/layout.js)
+    // and an attribute set from outside would be taken off again. The demo's
+    // settings are thrown away with it. Classic is the default and plain names.
+    const layout = option('layout');
+    const LAYOUTS = require('../../bridge/prefs').LAYOUTS;
+    if (layout && !LAYOUTS.includes(layout)) {
+        console.error(`--layout must be one of ${LAYOUTS.join(', ')}`);
+        process.exit(2);
+    }
+    const suffix = (layout && layout !== 'classic' ? `-${layout}` : '')
+        + (theme && theme !== 'graphite' ? `-${theme}` : '');
     if (!wanted.length) {
         console.error(`No shot named ${only.join(', ')}. Known: ${shots.map(s => s.name).join(', ')}`);
         process.exit(2);
@@ -349,7 +364,13 @@ async function main() {
                 && row(world.id.flaky)?.state === 'busy';
         }, 'the stub sessions to reach their states');
 
-        const ctx = { browser, port, api, world, token, root, home, outDir, request, theme: suffix ? theme : null };
+        if (layout && layout !== 'classic') {
+            const r = await api('/api/prefs', { method: 'PUT', body: { scope: 'user', patch: { appearance: { layout } } } });
+            if (r.status !== 200) throw new Error(`Could not set the layout: ${r.status} ${r.raw.slice(0, 300)}`);
+        }
+
+        const ctx = { browser, port, api, world, token, root, home, outDir, request,
+            theme: theme && theme !== 'graphite' ? theme : null };
 
         if (flag('keep')) {
             console.log(`\nLeft running. Open http://127.0.0.1:${port}/ — Ctrl-C stops it and removes ${root}`);

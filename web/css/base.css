@@ -1031,6 +1031,30 @@ a:hover { text-decoration: underline; }
     background: var(--bg);
 }
 
+/* The activity layout (appearance.layout, web/css/activity.css): no top bar,
+   and the bar's buttons in a column of their own down the left edge — so the
+   grid gains a column and loses a row. */
+.app[data-layout="activity"] {
+    --rail: 272px;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: 60px var(--rail) minmax(0, 1fr);
+    grid-template-areas: "bar rail main";
+}
+/* As the window's titlebar, the activity layout has no bar to drag by, so a
+   strip of the page's ground over the main column is the drag region, and
+   web/titlebar.js sizes the caption buttons to --tb-h rather than to the
+   (full-height) column. The rail's heading drags too (activity.css). */
+html[data-titlebar="custom"] .app[data-layout="activity"] {
+    --tb-h: 32px;
+    grid-template-rows: var(--tb-h) minmax(0, 1fr);
+    grid-template-areas: "bar rail drag" "bar rail main";
+}
+html[data-titlebar="custom"] .app[data-layout="activity"]::before {
+    content: "";
+    grid-area: drag;
+    -webkit-app-region: drag;
+}
+
 .bar {
     grid-area: bar;
     display: flex;

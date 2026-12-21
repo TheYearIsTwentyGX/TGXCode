@@ -57,6 +57,7 @@ import { flipAll } from './motion.js';
 import { allShut } from './rail-nav.js';
 import { openAttempts } from './attempts.js';
 import { isUnread } from './attention.js';
+import { isActivity } from './layout.js';
 
 /**
  * Draw the rail into #rail. Called only by renderRail() in app.js, which paints
@@ -138,7 +139,31 @@ function railTree() {
     }
 
     // Held order, not the order the bridge sent. See rememberOrder.
-    const ordered = [...state.sessions].sort((a, b) => rankOf(a) - rankOf(b));
+    let ordered = [...state.sessions].sort((a, b) => rankOf(a) - rankOf(b));
+
+    // The activity layout's chips (web/layout.js): counted always, so a switch
+    // of layout finds them right, and applied only there — the classic rail has
+    // no chips to say a filter is on. The session on screen stays, for the
+    // reason Hide finished keeps it below.
+    const live = ordered.filter(s => !s.archived);
+    const needs = live.filter(needsYou);
+    const running = live.filter(s => isRunning(s) && !needsYou(s));
+    dom.railChipAllN.textContent = String(live.length);
+    dom.railChipNeedsN.textContent = String(needs.length);
+    dom.railChipRunningN.textContent = String(running.length);
+    const chip = isActivity() && !state.query ? state.railChip : 'all';
+    if (chip !== 'all') {
+        const keep = new Set((chip === 'needs' ? needs : running).map(s => s.sessionId));
+        if (state.current) keep.add(state.current.sessionId);
+        ordered = ordered.filter(s => keep.has(s.sessionId));
+        if (!ordered.length) {
+            return {
+                finished: 0,
+                tree: html`<div key="empty" class="rail-empty">${
+                    chip === 'needs' ? 'Nothing is waiting on you.' : 'Nothing is running.'}</div>`,
+            };
+        }
+    }
 
     // Snoozed: out of every other card, into a fold of their own until they
     // wake (bridge/settle.js). A filter still finds them there.
@@ -497,6 +522,23 @@ function snoozeShort(until) {
     return d.toLocaleDateString(undefined, { weekday: 'short' });
 }
 
+/** A turn in flight, or starting. */
+const isRunning = (s) => !!s.runner && (s.runner.state === 'busy' || s.runner.state === 'starting');
+
+/** Stopped on a permission, a plan or a question — the bridge words the activity "Waiting for you: …". */
+const needsYou = (s) => isRunning(s) && /^Waiting for you\b/.test(s.runner.activity || '');
+
+/**
+ * The row's state in a word, for the activity layout's meta line ("Plan ready ·
+ * 38m"). The classic row says the same with its dot and a `needs you` tag, so
+ * the stylesheet shows this only in the activity layout.
+ */
+function stateWord(s, running, asks, stalled) {
+    if (asks) return /^Waiting for you: a plan\b/.test(s.runner.activity || "") ? "Plan ready" : "Needs you";
+    if (stalled) return null;   // the stalled badge says it louder
+    return running ? 'Running' : null;
+}
+
 function strip(s) {
     drawn.push(s.sessionId);
     const running = s.runner && (s.runner.state === 'busy' || s.runner.state === 'starting');
@@ -517,6 +559,7 @@ function strip(s) {
     // `attention` list (web/attention.js). A dot ahead of the title, where the
     // eye lands first, rather than another tag in a meta line that is cut.
     const unread = isUnread(state.attention, s.sessionId);
+    const word = stateWord(s, running, asks, stalled);
 
     // A row, not a button: it holds its own pin and archive controls, and
     // nesting buttons is not allowed.
@@ -549,6 +592,8 @@ function strip(s) {
                         ? html`<span class="tag-bg" title="A background agent">bg</span>` : null}
                     ${stalled ? stalledBadge() : null}
                     ${asks ? html`<span class="tag-ask" title=${s.runner.activity}>needs you</span>` : null}
+                    ${word ? html`<span class="strip-word">${word}</span>` : null}
+                    ${word ? html`<span class="dot strip-word-dot">·</span>` : null}
                     ${prBadge(s)}
                     ${s.worktree ? html`<span class="wt">${s.worktree.name}</span>` : null}
                     ${s.worktree ? html`<span class="dot">·</span>` : null}
@@ -571,6 +616,7 @@ function strip(s) {
             data-archived=${String(!!s.archived)}
             data-renaming=${renaming ? 'true' : null}
             data-stalled=${stalled ? 'true' : null}
+            data-asks=${asks ? 'true' : null}
             data-unread=${unread ? 'true' : null}
             aria-current=${current ? 'true' : null}>
             ${renaming
