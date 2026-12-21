@@ -3861,6 +3861,17 @@ electron-updater's differential downloads are the reason to adopt it at that poi
 reads this same feed, so that is one dependency and a config change, weighed against
 CLAUDE.md's rule about dependencies.
 
+### The shell's own log
+
+A packaged build has no console, so what the main process prints goes nowhere.
+An uncaught exception in it is written to `shell.log` in the shell's profile
+(`%APPDATA%\tgxcode\shell.log` on Windows, `~/.config/tgxcode/shell.log` on
+Linux; one rotation kept as `shell.log.1`), with every page that was open at the
+time: the window, each preview `<webview>` and pop-up, by URL. That list is what
+says which action did it. Most errors still get Electron's error box as well.
+The one that does not is "Render frame was disposed before WebFrameMain could
+be accessed", which is logged and survived (app/frame-guard.js).
+
 ### Picking up new code
 
 The bridge runs whatever was on disk when it started, so it keeps running old

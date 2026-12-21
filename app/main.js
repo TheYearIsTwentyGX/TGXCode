@@ -20,7 +20,7 @@
 // port-reclaim logic, the window, the single-instance lock — is the same on
 // both and does not know which it is on.
 
-const { app, BrowserWindow, shell, Menu, screen, ipcMain, clipboard, webContents, session, net } = require('electron');
+const { app, BrowserWindow, shell, Menu, screen, ipcMain, clipboard, webContents, session, net, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -30,6 +30,46 @@ const { PreviewCdp } = require('./preview-cdp');
 const { PreviewGrants, originOf, popupBounds, previewUserAgent, embeddedSignInRefusal } = require('./preview-grants');
 const { Updater } = require('./updater');
 const { Readable } = require('stream');
+const { guardWillFrameNavigate, installBackstop } = require('./frame-guard');
+
+// ── the shell's own log ──────────────────────────────────────────────────
+//
+// A packaged build has no console, so what the main process prints goes
+// nowhere. This file is where an error the shell survives gets written down:
+// `shell.log` in the profile (%APPDATA%\tgxcode on Windows), one rotation of
+// SHELL_LOG_MAX kept as shell.log.1.
+const SHELL_LOG_MAX = 1024 * 1024;
+function shellLog(line) {
+    try {
+        const file = path.join(app.getPath('userData'), 'shell.log');
+        try {
+            if (fs.statSync(file).size > SHELL_LOG_MAX) fs.renameSync(file, `${file}.1`);
+        } catch { /* no log yet */ }
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.appendFileSync(file, `${new Date().toISOString()} ${line}\n`);
+    } catch { /* a log that cannot be written must not become the next error */ }
+    console.error(`[tgxcode] ${line}`);
+}
+
+// Which pages were up when it happened: that is what says which action did it.
+function whatWasOpen() {
+    try {
+        const pages = webContents.getAllWebContents()
+            .filter(wc => !wc.isDestroyed())
+            .map(wc => `${wc.getType()}#${wc.id} ${wc.getURL()}`);
+        return pages.length ? `\n  open: ${pages.join('\n        ')}` : '';
+    } catch {
+        return '';
+    }
+}
+
+// The backstop for "Render frame was disposed" (app/frame-guard.js says where it
+// comes from): logged and survived. Any other uncaught exception gets the box
+// Electron would have shown, and is logged as well.
+installBackstop({
+    log: (line) => shellLog(line + whatWasOpen()),
+    showErrorBox: (title, body) => dialog.showErrorBox(title, body),
+});
 
 // ── the rename ───────────────────────────────────────────────────────────
 //
@@ -881,6 +921,12 @@ const agentDriven = (contents) => Boolean(previewCdp && previewCdp.isControlled(
 
 app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() !== 'webview') return;
+
+    // Electron registers its own will-frame-navigate forwarder right after this
+    // event returns, in the same tick, and on Electron 31 that forwarder throws
+    // "Render frame was disposed" for an iframe whose cross-site navigation never
+    // committed. app/frame-guard.js has the whole story.
+    process.nextTick(() => guardWillFrameNavigate(contents, process.versions.electron));
 
     // A link that leaves loopback, or the site a chat link opened, is somewhere
     // else on the internet, and that belongs in the real browser, exactly as it
