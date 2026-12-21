@@ -453,6 +453,9 @@ const shots = [
             await boot(page, ctx);
             await page.click('#btn-settings');
             await settle(page, 1500);
+            // Orchestrators is in the Live & sessions category since Settings was split.
+            await page.getByText('Live & sessions', { exact: true }).first().click();
+            await settle(page, 600);
             await page.getByText('Orchestrators', { exact: true }).first().click();
             await settle(page, 1200);
             return page.screenshot();
