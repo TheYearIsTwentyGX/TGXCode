@@ -60,8 +60,8 @@ here is not a token: do not invent one in a surface file. If you need one, see
 
 The first block is every colour the app uses, and it is Graphite, the default
 theme. **Every other theme is a copy of that block under `:root[data-theme="<id>"]`
-and nothing else** (Paper, the light one, is the second block; `appearance.theme`
-picks one), which holds only while no other file writes a colour literal. Each
+and nothing else** (Paper, the light one, is the second block, then Midnight, Ember and High
+contrast; `appearance.theme` picks one), which holds only while no other file writes a colour literal. Each
 block also answers to `[data-swatch="<id>"]`, which is how the Settings picker
 draws a card in a theme the window is not wearing. Do not add a global
 `color-scheme`: `boards.css` explains why (it repaints every scrollbar and
@@ -92,7 +92,7 @@ theme.
 | `--inverse-bg`, `--inverse-fg`, `--inverse-{err,ok,warn}-{bg,fg}` | The opposite of the page: the badge over an image. |
 | `--toast-bg`, `--toast-hover` | A toast's ground and a hover inside it: `--s4`/`--s5` in a dark theme, `--s2`/`--s3` in a light one. |
 | `--scheme` | `color-scheme` for a surface with a native picker. |
-| `--bw` | A border width every tonally separated surface may wear: `0px` except in High contrast. |
+| `--bw` | A line width every tonally separated surface may wear: `0px` except in High contrast. A new card, panel, field or pill adds its selector to the list in `web/css/contrast.css`, or writes `border: var(--bw) solid var(--outline-soft)` itself. |
 | `--term-*` | The terminal's ANSI colours the palette has no name for. |
 | `--theme-id` | Which block this is; the Settings picker reads it to know which themes exist. |
 | `--syn-*` | Syntax roles: comment, punct, string, regex, number, keyword, builtin, fn, type, var, flag, add, del. `.tok-*` in `tools.css` maps the highlighter's token names onto these. |

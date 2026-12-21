@@ -223,8 +223,9 @@ settings files, Codex's `config.toml`, and the memory files (`CLAUDE.md`,
 - **Subagents** — `.claude/agents` as a form: name, description, tools, model and
   prompt.
 
-**Themes.** Graphite, the dark default, or Paper, a light one, under Settings ›
-Appearance.
+**Themes.** Graphite, the dark default; Paper, a light one; Midnight, true black
+with a teal accent; Ember, warm browns with amber; or High contrast, black and
+white with a line round every surface. Under Settings › Appearance.
 
 **Snippets, templates and project commands.** Canned messages with
 `{{placeholders}}`, sessions kept for reuse, and the buttons a project declares in
@@ -991,6 +992,7 @@ Two rules worth knowing before you send a patch:
 | `web/rail.js` | The sessions rail, drawn with Preact — keyed by session and by group, so an update keeps the rows it did not change. The first surface moved off `app.js`'s rebuild-everything rendering, and the pattern for the next |
 | `web/css/` | The stylesheets, by area — once one `styles.css`, split along its section headers so a surface can be worked on without loading the rest. `index.html` links them in the order below, which *is* the cascade: in that order they concatenate back to the old file section for section, so moving a rule between files moves it in the cascade too |
 | `web/css/base.css` | The `:root` tokens (palette, radii, fonts, timings), the resets, the top bar and its menus, and the quota pill. First, because every other file reads its variables |
+| `web/css/contrast.css` | The one rule that gives High contrast its line (`--bw`, an outline in `--outline-soft`) round every surface a theme would otherwise tell apart by a tonal step. A list of selectors, 0px in every other theme |
 | `web/css/rail.css` | The sessions rail, and the pull-request vocabulary its rows share with the rest of the app |
 | `web/css/transcript.css` | The main pane and the conversation: header, log, loading skeleton, suggested follow-ups, what this session changed, the task list, the turn rail, find |
 | `web/css/prompts.css` | A blocked turn: the approval card, the plan view, the question dock, the review dialog |

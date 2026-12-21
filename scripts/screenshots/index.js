@@ -206,6 +206,9 @@ async function main() {
         console.error(`--theme must be one of ${THEMES.join(', ')}`);
         process.exit(2);
     }
+    // The scheme the browser reports, for the native controls a theme does not
+    // paint (web/css/base.css `--scheme`): a light theme is listed here.
+    const LIGHT_THEMES = ['paper'];
     const suffix = theme && theme !== 'graphite' ? `-${theme}` : '';
     if (!wanted.length) {
         console.error(`No shot named ${only.join(', ')}. Known: ${shots.map(s => s.name).join(', ')}`);
@@ -361,7 +364,7 @@ async function main() {
             process.stdout.write(`  ${shot.name} … `);
             const page = await browser.newPage({
                 viewport: shot.viewport || { width: 1440, height: 900 }, deviceScaleFactor: 2,
-                colorScheme: theme === 'paper' ? 'light' : 'dark', reducedMotion: 'reduce',
+                colorScheme: LIGHT_THEMES.includes(theme) ? 'light' : 'dark', reducedMotion: 'reduce',
             });
             page.setDefaultTimeout(15_000);
             const errors = [];

@@ -1,0 +1,60 @@
+/* web/css/contrast.css
+ *
+ * The line High contrast draws round every surface that is told apart from what
+ * it sits on only by a step in lightness: the rail's project cards, a selected
+ * row and a selected tab, boards and their cards, pills, chips, fields and
+ * selects. In High contrast the surface ramp is #000, #0a0a0a, #1a1a1a, close
+ * enough that a step is not a separator, so `--bw` is 1px there (base.css) and
+ * these draw `--outline-soft` at that width. In every other theme `--bw` is 0px
+ * and none of this paints.
+ *
+ * It is an outline, not a border, on purpose: an outline takes no room, so a 1px
+ * line in one theme moves nothing in the rest; it paints over the element's own
+ * children, which a background or an inset shadow does not; it follows the
+ * radius; and it cannot clobber a rule that already sets `border` or the
+ * `inset var(--edge-w)` accent edge on the same element, which a `border:`
+ * shorthand here would. Where a surface is a component of Layout A and was
+ * written with `border: var(--bw, 0px) solid …` of its own (the bar's nav, the
+ * header's segmented control, the composer), it is left to that rule.
+ *
+ * Written in :where(), so a component's own `outline` (a focus ring, a drop
+ * target, a dashed drag) always wins. Linked right after base.css. A
+ * new surface that is a card, a panel, a field, a pill or a selected state adds
+ * its selector to the list; a menu or dialog gets its line from `--shadow-pop`,
+ * `--shadow-float` or `--shadow-dialog`, which are rings in High contrast, and
+ * needs nothing here.
+ */
+
+/* Every selector below gets the same line; the groups are only for finding one.
+   :where() keeps the specificity at nothing, so a focus ring or any other outline
+   a component sets for itself wins, in every theme. */
+:where(
+/* The page: the rail's cards and controls, the bar's pills. */
+.rail-group, .rail-filter, .rail-sort, .btn-new, .btn-new-caret, .quota-pill,
+.bar-state > .bar-btn, .bar-btn.on, .bar-kbd, .dev-badge, .tag-orch, .tag-test,
+.strip[aria-current="true"], .bar-btn[aria-expanded="true"],
+/* A hover is one step up the surface ramp, which in High contrast is a step too
+   small to see, so a row or button under the pointer gets the line instead. */
+.strip:hover, .bar-btn:hover, .icon-btn:hover, .mini:hover, .picker-row:hover,
+/* Boards, the dashboard and the live column: cards, their pills and buttons. */
+.dproj, .lcard, .live-btn, .dash-btn, .sig, .schip, .ws-files, .tb-col, .tb-card,
+.tb-btn:not(.primary), .tb-tag, .tb-note, .tb-search, .tb-focus-btn, .note-row, .seg, .seg-btn[aria-pressed="true"], .dash-note,
+.digest-count, .digest-group .digest-row, .channel, .agent-chip, .op-seg, .op-bar, .op-plan,
+.op-stat, .op-reply input, .op-note textarea, .wt-note, .wt-tail, .try-note, .try-state,
+/* The transcript: a prompt that asks, a plan's aside, a diff, a tool row. */
+.perm-diff, .plan-aside, .ask-step, .perm-q-chip, .review-outcome, .ev-user .ev-body, .tool,
+.perm-btn:not(.allow, .deny), .find-subs, .attach-chip, .later-chip, .composer-readonly,
+/* Fields and selects, wherever they are: Settings, dialogs, the board. */
+.settings-select, .settings-num, .settings-text, .settings-locked, .settings-group-pick,
+.settings-key-combo, .cmd-orphan, .cmd-field-from, .sudo-kind, .sudo-mine,
+.settings-toc-link.on, .modal select, .modal .input-row, .opts select, .ways-row select,
+.when-args select, .pcolor-row, .gh-status, .gh-problem, .gh-select, .gh-radio,
+select.settings-select, #set-scope, #set-project, #set-notes, #new-scrim select,
+/* Panes and the cards inside them: preview, hooks, skills, the pasted-in. */
+.pv-group, .pv-tab.on, .term-tab.on, .hkp-recipes, .hkp-recipe, .hkp-fm-yaml, .hkp-ev-n,
+.skp-pre, .skp-step, .skp-card, .skp-dest-grid, .skp-will-dest, .skp-results-panel,
+.skp-risk-skill, .code-block, .del-what, .restart-problems > li, .cfg-sub .cfg-reach
+) {
+    outline: var(--bw) solid var(--outline-soft);
+    outline-offset: calc(-1 * var(--bw));
+}
