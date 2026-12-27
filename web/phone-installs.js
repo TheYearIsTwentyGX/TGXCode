@@ -44,6 +44,7 @@ import { isUp, present } from './motion.js';
 import { showCv, showQuota } from './quota.js';
 import { showNewMenu } from './new-session/recent.js';
 import { showBarMore } from './settings/toolbar.js';
+import { isActivity } from './layout.js';
 
 /** id → record, as the bridge last said. */
 state.phoneInstalls = new Map();
@@ -310,8 +311,17 @@ export function dockPhoneInstalls() {
     const home = onBar ? dom.piWrap : bar;
     if (dom.piMenu.parentElement !== home) home.appendChild(dom.piMenu);
     dom.piMenu.classList.toggle('pi-detached', !onBar);
-    if (onBar) { dom.piMenu.style.top = ''; dom.piMenu.style.right = ''; return; }
+    for (const k of ['top', 'right', 'left']) dom.piMenu.style[k] = '';
+    if (onBar) return;
     const r = !dom.barMoreWrap.hidden ? dom.barMore.getBoundingClientRect() : bar.getBoundingClientRect();
+    // Under ⋯ in the activity layout is under a button at the window's left edge:
+    // out to the right of the column, like the column's other popovers.
+    if (isActivity()) {
+        dom.piMenu.style.top = `${r.top}px`;
+        dom.piMenu.style.right = 'auto';
+        dom.piMenu.style.left = `${bar.getBoundingClientRect().right + 8}px`;
+        return;
+    }
     const pad = dom.barMoreWrap.hidden ? parseFloat(getComputedStyle(bar).paddingRight) || 0 : 0;
     dom.piMenu.style.top = `${r.bottom + 8}px`;
     dom.piMenu.style.right = `${window.innerWidth - r.right + pad}px`;

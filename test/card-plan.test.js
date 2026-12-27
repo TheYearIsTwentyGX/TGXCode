@@ -21,7 +21,7 @@ process.removeAllListeners('warning');
     // The arrangement only, for the checks written before there were widths.
     const planRow = (o) => { const p = m.planRow(o); return { over: p.over, side: p.side, conv: p.conv }; };
     const full = m.planRow;
-    const { movePair, moveSplit, overDrag, railWidth } = m;
+    const { COLUMN, LEAD, movePair, moveSplit, overDrag, railMax, railWidth } = m;
     const W = 1440 - 2 * GAP - 304 - GAP;
     assert.strictEqual(W, 1106);
 
@@ -216,6 +216,51 @@ process.removeAllListeners('warning');
     const floor = moveSplit([1, 1], 0, { a: 300, b: 300, d: 200, min: SIDE_MIN });
     assert.ok(Math.abs(floor[1] * 600 / 2 - SIDE_MIN) < 1e-9);
     ok('side cards dragged among themselves keep proportions, within their floor');
+
+    // ── the activity layout ─────────────────────────────────────────────
+    // No top bar, so the row is as tall as the window less its inset, and a
+    // 60px column of views stands before a 272px rail: at 1440 the row is
+    // 1440 − 2×10 − (60 + 10) − 272 − 10 = 1068px, 38 less than under the bar.
+    const RAIL_B = 272;
+    const rowB = (win, rail = RAIL_B) => win - 2 * GAP - LEAD.activity - rail - GAP;
+    assert.strictEqual(LEAD.classic, 0);
+    assert.strictEqual(LEAD.activity, COLUMN + GAP);
+    assert.strictEqual(rowB(1440), 1068);
+    assert.strictEqual(rowB(1440), W - 38);
+    ok('activity: the column and its gap come out of the row');
+
+    p = full({ width: rowB(1440), sides: 0, live: false, over: 'auto' });
+    assert.strictEqual(p.over, 'card');
+    assert.strictEqual(p.w.conv, CONV);
+    assert.ok(rowB(1440) - p.w.conv - GAP >= OVER_MIN);
+    p = full({ width: rowB(1440), sides: 1, live: false, over: 'auto' });
+    assert.deepStrictEqual([p.over, p.side, p.w.conv], ['strip', 'row', CONV]);
+    ok('activity at 1440: Overview card alone, its strip beside a side card, conversation 600');
+
+    // Two side cards still stand side by side, by taking from the conversation;
+    // the Live Board with them stacks them.
+    p = full({ width: rowB(1440), sides: 2, live: false, over: 'none' });
+    assert.strictEqual(p.side, 'row');
+    assert.ok(p.w.conv >= CONV_MIN && p.w.conv < CONV);
+    assert.strictEqual(p.w.conv + 2 * SIDE_MIN + 2 * GAP, rowB(1440));
+    assert.strictEqual(full({ width: rowB(1440), sides: 2, live: true, over: 'none' }).side, 'stack');
+    ok('activity at 1440: two side cards at 240 each; with the Live Board they stack');
+
+    // 1920: room for the lot. 1000 (its rail 232px): one card stacks beside the floor.
+    p = full({ width: rowB(1920), sides: 2, live: true, over: 'none' });
+    assert.deepStrictEqual([p.side, p.w.conv, p.w.live], ['row', CONV, LIVE]);
+    p = full({ width: rowB(1000, 232), sides: 1, live: false, over: 'none' });
+    assert.deepStrictEqual([p.side, p.conv], ['stack', 'floor']);
+    ok('activity at 1920 and 1000: all in a row, and one card beside the floor');
+
+    // The rail's ceiling leaves the conversation its floor after the column too.
+    assert.strictEqual(railMax(1440, LEAD.activity), RAIL_MAX);
+    const tight = 1000;
+    assert.strictEqual(railMax(tight, LEAD.activity), railMax(tight) - LEAD.activity);
+    assert.strictEqual(rowB(tight, railWidth(RAIL_MAX, tight, LEAD.activity)), CONV_MIN);
+    assert.strictEqual(railMax(600, LEAD.activity), RAIL_MIN);
+    assert.strictEqual(railWidth(null, tight, LEAD.activity), null);
+    ok('activity: the rail stops 70px sooner, for the column before it');
 
     console.log(`\ncard-plan: ${pass} passed`);
 })().catch((err) => { console.error(err); process.exit(1); });

@@ -86,7 +86,7 @@ import { paintToolbar, showBarMore, showConvMore, wireToolbar } from './settings
 import { showServers, wireServers } from './servers-pill.js';
 import { initTitlebar } from './titlebar.js';
 import { applyLayout, wireLayout } from './layout.js';
-import { cardsOn, paintToggles, wireCards } from './cards.js';
+import { paintToggles, wireCards } from './cards.js';
 import { wireCardResize } from './card-resize.js';
 import {
     answerAsk, answerAskFor, ASK_HEAD, isTyping, openFeedback, refreshAsk, renderAsk,
@@ -1151,7 +1151,7 @@ const previewAvailable = () => !state.remote;
  * otherwise says so rather than opening a blank page.
  *
  * @param {{port:number, title?:string, path?:string, runId?:string,
- *   from?:'live'|'session', http?:boolean, devbrowserTitle?:string}} o
+ *   http?:boolean, devbrowserTitle?:string}} o
  */
 export async function openPreview(o) {
     const db = BOOT_PREFS.devbrowser;
@@ -1183,7 +1183,7 @@ function showPortInline(o) {
         port: o.port, title: o.title || null, path: o.path || null, runId: o.runId || null,
         sessionId: state.current ? state.current.sessionId : null,
     });
-    showPreview(true, { from: o.from || 'session' });
+    showPreview(true);
 }
 
 /**
@@ -1249,13 +1249,9 @@ function explainStaleShell(href) {
  * Put the preview on screen, or take it off. Off keeps the page loaded for
  * `preview.keepAliveMinutes` — that clock is web/preview.js's.
  */
-export function showPreview(on, { from = 'session' } = {}) {
+export function showPreview(on) {
     if (on) {
         closeOtherPanels(null);
-        // Decided now and kept: a preview opened from a session and one opened
-        // from the board behave the same while you look at them, whatever the
-        // setting is changed to underneath.
-        state.preview.overLive = from === 'live' ? BOOT_PREFS.preview.overLive !== false : true;
     } else if (state.preview.max) {
         previewPane.setMaximized(false);
     }
@@ -1760,10 +1756,10 @@ function liveKeptOver() {
  * its setting fixes one, the dock toggle otherwise.
  */
 function liveDockNow() {
-    // The card layout's board is a card pinned at the right of the row: it has
-    // no strip under the conversation. A panel's own Live setting still decides
-    // over that panel.
-    return liveKeptOver() || (cardsOn() ? 'side' : state.live.dock);
+    // Beside a conversation the board is a card pinned at the right of the row;
+    // it has no strip under it. A panel's own Live setting still decides over
+    // that panel.
+    return liveKeptOver() || 'side';
 }
 
 /**
@@ -1825,16 +1821,10 @@ export function paintPanels() {
     // from the whole window to a column beside Tasks needs its cards rebuilt.
     const drawnFor = `${dom.live.hidden}/${dom.live.dataset.mode}/${dom.main.dataset.dock}`;
 
-    // The preview sits between the two: it covers the conversation as a panel
-    // would, and is itself covered by one. A docked board stays beside it unless
-    // this preview was opened to go over the board (preview.overLive), and a
-    // full-height board has nowhere to go but under it.
     const preview = state.preview.open && !covered;
-    // In the card layout the preview is a side card beside the conversation, so
-    // it covers neither that nor a docked board — unless it is maximized.
-    const cards = cardsOn();
-    const previewCovers = preview && (!cards || state.preview.max);
-    const liveUnder = preview && (cards ? state.preview.max : (state.preview.overLive || !docked || state.preview.max));
+    // The preview is a side card beside the conversation, so it covers neither
+    // that nor a docked board — unless it is maximized.
+    const previewCovers = preview && state.preview.max;
 
     // Every surface `main` can hold, as it stood before this paint — so whatever
     // this paint brings on screen can be played in. Only the arrival moves: the
@@ -1847,12 +1837,12 @@ export function paintPanels() {
 
     for (const p of PANELS) dom[p].hidden = !state[p].open;
     dom.preview.hidden = !preview;
-    dom.live.hidden = !state.live.open || (covered && !kept) || liveUnder;
+    dom.live.hidden = !state.live.open || (covered && !kept) || previewCovers;
     dom.live.dataset.mode = docked ? 'dock' : 'full';
     // The orientation lives on both: `main` has to change its flex direction,
     // and the board has to know whether it is a strip or a column.
     dom.live.dataset.dock = liveDockNow();
-    dom.main.dataset.dock = docked && !liveUnder ? liveDockNow() : 'bottom';
+    dom.main.dataset.dock = docked && !previewCovers ? liveDockNow() : 'bottom';
     paintDockButton();
     // The conversation stays up under a docked board; a whole-screen panel
     // still covers it.
@@ -1878,10 +1868,10 @@ export function paintPanels() {
     }
     // Sessions, the first segment of the bar's views: lit while nothing covers
     // the conversation, which is what Ctrl+1 (and a click on it) brings back.
-    // In the card layout a board docked beside the conversation is a card in
+    // A board docked beside the conversation is a card in
     // its row, not a view: Sessions stays the current view and Live wears a
     // ring that says it is open beside it.
-    const beside = cards && docked && !kept && !dom.conv.hidden;
+    const beside = docked && !kept && !dom.conv.hidden;
     const bare = !covered && (!state.live.open || beside);
     dom.btnLive.toggleAttribute('data-beside', beside);
     if (beside) dom.btnLive.classList.remove('on');
@@ -4464,15 +4454,14 @@ wireDigest();
 
 // Wrapped, not passed: openNew now takes an options bag, and a MouseEvent is
 // not one.
-// In the card layout a pane's Hide is its card's ×: it closes the card rather
-// than folding it to a strip, which that layout does not have.
-dom.tasksCollapse.addEventListener('click', () => (cardsOn() ? setSuggestedCard(false) : showTasks(false)));
+// A pane's Hide is its card's ×: it closes the card. There is no strip to fold it to.
+dom.tasksCollapse.addEventListener('click', () => setSuggestedCard(false));
 dom.btnSuggested.addEventListener('click', () => setSuggestedCard(!state.suggestedCard));
 dom.tasksStrip.addEventListener('click', () => showTasks(true));
 
-dom.changesCollapse.addEventListener('click', () => (cardsOn() ? showChanges(false) : collapseChanges(true)));
+dom.changesCollapse.addEventListener('click', () => showChanges(false));
 dom.changesStrip.addEventListener('click', () => collapseChanges(false));
-dom.checklistCollapse.addEventListener('click', () => (cardsOn() ? showChecklist(false) : collapseChecklist(true)));
+dom.checklistCollapse.addEventListener('click', () => showChecklist(false));
 dom.checklistStrip.addEventListener('click', () => collapseChecklist(false));
 // Refresh means "ask git again about this directory", and only this one — the
 // work-in-flight board's answers for forty other worktrees are not stale
@@ -4580,14 +4569,14 @@ dom.btnChanges.addEventListener('click', () => {
 dom.btnReviews.addEventListener('click', () => {
     if (state.current) showReviews(!state.reviews.on);
 });
-dom.reviewsCollapse.addEventListener('click', () => (cardsOn() ? showReviews(false) : collapseReviews(true)));
+dom.reviewsCollapse.addEventListener('click', () => showReviews(false));
 dom.reviewsStrip.addEventListener('click', () => collapseReviews(false));
 dom.reviewsRun.addEventListener('click', (e) => openRunMenu(e));
 
 dom.btnImages.addEventListener('click', () => {
     if (state.current) showImages(!state.images.on);
 });
-dom.imagesCollapse.addEventListener('click', () => (cardsOn() ? showImages(false) : collapseImages(true)));
+dom.imagesCollapse.addEventListener('click', () => showImages(false));
 dom.imagesStrip.addEventListener('click', () => collapseImages(false));
 
 dom.btnChecklist.addEventListener('click', () => {

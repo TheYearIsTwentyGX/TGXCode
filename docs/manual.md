@@ -1658,9 +1658,9 @@ back where it was. From the keyboard, Tab to a handle and use the arrow keys
 A dragged width is what the card asks for, not a guarantee. When the window
 narrows, whatever you widened gives way first, then the Overview folds and the
 side cards stack as above, so widening something never folds or stacks the row.
-The sizes are kept in this window's local storage (`tgx.card.*`), the way the
-orchestrator page's split is, not in your settings file. At 980px and narrower
-only the rail's handle is left, since there is no row to share.
+The sizes are kept in this window's local storage (`tgx.card.*`), not in your
+settings file, and the activity layout keeps its own (`tgx.card.activity.*`). At
+980px and narrower only the rail's handle is left, since there is no row to share.
 
 In a window 980px wide or less the side cards lie over the conversation's right
 side, below its header, instead of narrowing it. In the desktop app, the bar
@@ -1672,8 +1672,9 @@ before the cards keep meaning the default.
 
 #### The activity layout
 
-**Activity bar**, the other card under *Layout*, moves the same buttons into a
-60px column down the left edge, as icons: Sessions, Tasks, Live, Dashboard, Schedules, Skills and MCP, then ⋯
+**Activity bar**, the other card under *Layout*, is the same cards without the
+bar across the top. It moves the bar's buttons into a card of their own, a 60px
+column down the left edge, as icons: Sessions, Tasks, Live, Dashboard, Schedules, Skills and MCP, then ⋯
 for the rest, with the quota as a ring and Settings at the foot. Each button
 keeps its tooltip, its shortcut and its count on the corner. The *Toolbar*
 settings apply to the column too; Skills and MCP start in it rather than in
@@ -1687,15 +1688,20 @@ setting, and are not kept. Each row's meta line starts with its state in a
 word: *Needs you*, *Plan ready*, *Running*. The version, phone and DevBrowser
 pills sit at the foot of the rail.
 
-Over the conversation is a 48px strip: *project › title* and the branch, then
-the servers pill, the PR, a **Ctrl+K** pill for the command palette, and ⋯.
-The model, turns, context and path are left out of it. On the right is a 280px
-panel with **Changes**, **Terminal** and **Preview** as one control and the
-Changes list under it. Terminal still opens the terminal under the
-conversation, and Preview opens the browser preview with the pages it holds, or
-the servers pill if it holds none. Below 1100px the panel folds to its three
-tabs as icons, and an open Changes list comes out over the transcript's edge
-rather than narrowing it.
+At the top of the conversation's card is a 48px strip: *project › title* and the
+branch, then the servers pill, the PR, a **Ctrl+K** pill for the command palette,
+the card toggles and ⋯. The model, turns, context and path are left out of it. As
+the card narrows the strip gives up the branch and the Ctrl+K pill, then the words
+of the PR, Auto-fix and servers pills (their icons stay, and their tooltips), then
+the project's name, so the title keeps its room.
+
+Everything beside the conversation works as it does in the card layout: the same
+side cards in the same order, the Overview and its strip, **Live** in the column
+opening the Live Board as a card at the right, the handles between the cards, and
+the side cards over the conversation at 980px and narrower. The column stays 60px;
+the rail beside it is 272px until you drag it. Each layout remembers its own
+widths, since the activity layout's rail is narrower and its row 38px shorter, so
+a width dragged in one would be the wrong one in the other.
 
 It is kept as `appearance.layout` (`"classic"` or `"activity"`), in your own
 settings file only, and applies to every window on the bridge as soon as it is
@@ -1704,12 +1710,11 @@ saved.
 #### The conversation toolbar
 
 The *Conversation toolbar* group, right after *Toolbar*, covers the buttons at
-the top right of an open conversation. Changes and Terminal sit beside the title
-as one segmented control, with Preview after them (in the card layout the
-toggles are Changes, Reviews, Suggested, Terminal and Preview, after the Overview
-on an orchestrator, and Reviews leaves the menu); the rest are rows of the ⋯ menu
-after it, in three groups: Orchestrator, Pin and Restart process, then Checklist,
-Reviews, Images and Open folder, then Archive and Delete. Each row has **Shown** or **Hidden**, and ↑/↓ moves a button within
+the top right of an open conversation. The card toggles sit there as one control:
+Changes, Reviews, Suggested, Terminal and Preview, after the Overview on an
+orchestrator. The rest are rows of the ⋯ menu after it, in three groups:
+Orchestrator, Pin and Restart process, then Checklist, Images and Open folder,
+then Archive and Delete. Each row has **Shown** or **Hidden**, and ↑/↓ moves a button within
 its own group (never into another one). Hiding is applied after the usual rules,
 so a shown Restart still appears only while the session has a process, and a
 shown Orchestrator still never appears on a worker. When every button in a group

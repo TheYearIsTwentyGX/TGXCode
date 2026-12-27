@@ -249,7 +249,7 @@ export const state = {
     // of a session, like the terminal pane's height — you either want these in
     // view while you work or you do not.
     tasksShut: localStorage.getItem('tasksShut') === '1',
-    // The card layout's Suggested side card, opened from the header's lightbulb.
+    // The Suggested side card, opened from the header's lightbulb.
     // Its own flag rather than tasksShut: that layout opens nothing by itself,
     // so suggestions arriving never push the conversation over to make room.
     suggestedCard: localStorage.getItem('suggestedCard') === '1',
@@ -403,9 +403,8 @@ export const state = {
     spend: null,
     // The browser preview (web/preview.js). Not one of PANELS: those cover it the
     // way they cover the conversation, and it comes back when they close.
-    // `overLive` is decided at open — whether this preview covers a docked Live
-    // board or sits beside it — and `max` is the toolbar's Maximize.
-    preview: { open: false, overLive: true, max: false },
+    // `max` is the toolbar's Maximize.
+    preview: { open: false, max: false },
     // A run id whose page should open once it answers HTTP — set by clicking a
     // task that is still starting. See applyRunChange.
     previewWhenUp: null,

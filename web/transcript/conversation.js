@@ -715,7 +715,7 @@ export function renderHeaderActions() {
     dom.btnTerm.title = keys.hint(
         !isUp(dom.termPane) ? `Open a terminal in ${s.cwd}` : 'Hide the terminal',
         'terminal.toggle');
-    // The card layout's names and counts for the same buttons, over the above.
+    // The card toggles' names, counts and tooltips, over the above.
     paintToggles();
 }
 

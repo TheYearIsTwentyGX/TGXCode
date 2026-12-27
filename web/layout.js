@@ -1,36 +1,32 @@
 // The window's arrangement — `appearance.layout` in bridge/prefs.js.
 //
-// Two layouts over one DOM. `classic` (Layout A) is what index.html says: the
-// views along a top bar, the panes' segmented control in the conversation's
-// header. `activity` (Layout B) is that page with `data-layout="activity"` on
-// `.app`, which the stylesheets turn into a 60px column of the same view
-// buttons down the left edge, a breadcrumb strip over the conversation and a
-// side panel on its right.
+// Two layouts over one DOM, and in both every section of the window is a card
+// (web/cards.js, web/css/cards.css). `classic` has the views along a bar across
+// the top. `activity` (Layout B) has `data-layout="activity"` on `.app`, which
+// the stylesheets turn into a 60px column of the same view buttons down the left
+// edge, and a breadcrumb strip at the top of the conversation's card.
 //
-// Most of B is CSS. What CSS cannot do is put an element in another parent, so
-// the four that change parent are moved here — the same nodes, ids and
-// listeners, the way paintToolbar() moves the bar's buttons:
+// Most of that is CSS. What CSS cannot do is put an element in another parent,
+// so the ones that change parent are moved here — the same nodes, ids and
+// listeners, the way paintToolbar() moves the bar's buttons.
 //
-//   - the search box, from the bar into the rail's head;
-//   - the panes' segmented control (#conv-seg), from the header into the side
-//     panel's head;
-//   - the Changes list (#changes), from the transcript's row into the side
-//     panel's body. Out of #conv-body it is no longer one of the columns
-//     syncPaneInsets() insets the composer for, which is right: the side panel
-//     runs the full height beside the composer rather than above it;
-//   - the header's actions (the orchestrator switch and ⋯), from beside the
-//     title into the end of the breadcrumb strip, the title being part of the
-//     breadcrumb there.
-//
-// The card layout (classic, Layout A — web/cards.js, web/css/cards.css) moves
-// nodes too, from the same served page:
+// In both layouts:
 //
 //   - the conversation's panes — Changes, Reviews, Suggested, Checklist,
 //     Images, the terminal and the preview — into `#side-cards`, in that order,
 //     which is the order the cards sit in whatever order they were opened in.
 //     Out of #conv-body they are no longer columns syncPaneInsets() insets the
 //     composer for, which is right: each is a card of its own beside the
-//     conversation's.
+//     conversation's;
+//   - an orchestrator's Overview, to a card of its own before the conversation,
+//     and its switch, to the first of the header's toggles.
+//
+// In the activity layout only:
+//
+//   - the search box, from the bar into the rail's head;
+//   - the header's actions (the card toggles and ⋯), from beside the title into
+//     the end of the breadcrumb strip, the title being part of the breadcrumb
+//     there.
 //
 // Only what is out of place is moved: a moved <iframe> reloads, and the
 // preview's pages are iframes.
@@ -50,8 +46,7 @@ import * as keys from './keys.js';
 import { togglePalette } from './palette.js';
 import { showServers } from './servers-pill.js';
 import { hasPreviewPages, openPreviewPages, renderRail, showPreview } from './app.js';
-import { SIDE_ORDER, cardsOn, layoutCards, paintToggles } from './cards.js';
-import { paintOrchPage } from './orchestrator-page.js';
+import { SIDE_ORDER, layoutCards, loadSizes, paintToggles } from './cards.js';
 
 const app = document.querySelector('.app');
 
@@ -67,7 +62,7 @@ export const isActivity = () => app.dataset.layout === 'activity';
 
 /**
  * Lay the window out as `appearance.layout` says: the attribute on `.app`, and
- * the four nodes into their places. Safe to call again; it moves only what is
+ * the nodes into their places. Safe to call again; it moves only what is
  * not already where it belongs. The caller repaints the bar (paintToolbar),
  * which is what sorts the state pills between the column and the rail.
  */
@@ -79,33 +74,21 @@ export function applyLayout() {
 
     const b = want === 'activity';
     place(dom.searchWrap, b ? { parent: dom.railSearchSlot, before: null } : null);
-    place(dom.convSeg, b ? { parent: dom.sideHead, before: null } : null);
     place(dom.convActions, b ? { parent: dom.convSubRow, before: null } : null);
-    // An orchestrator's Overview is a card of its own before the conversation,
-    // and its switch is the first of the header's toggles.
-    place(dom.orchPage, b ? null : { parent: dom.main, before: dom.conv });
-    place(dom.orchSeg, b ? null : { parent: dom.convSeg, before: dom.btnChanges });
-    if (b) {
-        for (const k of SIDE_ORDER) place(dom[k], null);
-        place(dom.changes, { parent: dom.sideBody, before: dom.sideEmpty });
-    } else {
-        for (const k of SIDE_ORDER) remember(dom[k]);
-        arrange(dom.sideCards, SIDE_ORDER.map(k => dom[k]));
-        unshut();
-    }
-    // The drawer's own word in each layout: a side card is named the way its
-    // toggle is, the activity layout's panel says what the list holds.
-    dom.changes.querySelector('.tasks-title').textContent = b ? 'Changed' : 'Changes';
+    place(dom.orchPage, { parent: dom.main, before: dom.conv });
+    place(dom.orchSeg, { parent: dom.convSeg, before: dom.btnChanges });
+    arrange(dom.sideCards, SIDE_ORDER.map(k => dom[k]));
+    unshut();
+    // A side card is named the way its toggle is.
+    dom.changes.querySelector('.tasks-title').textContent = 'Changes';
     for (const n of [dom.changesCollapse, dom.reviewsCollapse, dom.imagesCollapse, dom.checklistCollapse,
         dom.tasksCollapse, dom.termClose]) {
-        if (b) n.removeAttribute('aria-label');
-        else n.setAttribute('aria-label', 'Close');
+        n.setAttribute('aria-label', 'Close');
     }
     paintCrumbKey();
     paintToggles();
-    // The Overview's switch is a segmented control in one layout and a toggle
-    // in the other, and only this one has a strip.
-    if (want !== was) paintOrchPage();
+    // Each layout has widths of its own (web/cards.js).
+    if (want !== was) loadSizes();
     layoutCards();
     if (want !== was) renderRail();
 }
@@ -121,9 +104,8 @@ function arrange(parent, nodes) {
 }
 
 /**
- * A side card is open or closed; it has no strip. The activity layout's
- * "collapsed to its strip" is left as it was saved, and only this window's copy
- * of it is cleared, so switching back finds the strips where they were.
+ * A side card is open or closed; it has no strip. A pane saved as "collapsed to
+ * its strip", from before the panes were cards, opens.
  */
 function unshut() {
     for (const k of ['changes', 'reviews', 'images', 'checklist']) {
@@ -162,13 +144,12 @@ function chooseChip(chip) {
 }
 
 /**
- * The Preview tab. The preview is a whole-window panel with pages of its own,
- * so there is nothing for a tab to hold: it brings those pages up if there are
- * any, and otherwise opens the servers pill, which is where a port is chosen.
+ * The Preview toggle. It closes the preview's card if that is open, brings its
+ * pages up if there are any, and otherwise opens the servers pill, which is
+ * where a port is chosen.
  */
 function openPreviewTab() {
-    // A side card in the card layout, so the button closes it as well.
-    if (cardsOn() && state.preview.open) { showPreview(false); return; }
+    if (state.preview.open) { showPreview(false); return; }
     if (hasPreviewPages()) { openPreviewPages(); return; }
     if (!dom.srvWrap.hidden) { showServers(true); return; }
     toast('Nothing to preview yet. Once this session serves a port, it shows in the servers pill.', 'info');

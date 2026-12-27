@@ -3,18 +3,19 @@
  * Layout B, the activity layout: `appearance.layout: "activity"`, which the
  * bridge serves as `data-layout="activity"` on `.app` (layoutHtml in
  * bridge/prefs.js). Every rule here is scoped under that attribute, so the
- * classic layout (Layout A) is the rest of the stylesheets unchanged.
+ * cards layout (Layout A) is the rest of the stylesheets unchanged.
  *
  * The window, left to right: the top bar turned into a 60px column of icon
- * buttons, the sessions rail on --s1, and the main column on --bg with a 48px
- * breadcrumb strip over the conversation and a 280px side panel beside it. The
- * grid itself is in base.css beside `.app`; the nodes that change parent are
- * moved by web/layout.js. Narrow windows are in narrow.css, which is linked
+ * buttons, the sessions rail, and the row of cards the two layouts share — an
+ * orchestrator's Overview, the conversation with a 48px breadcrumb strip at its
+ * top, the side cards. That row, and what makes each of these a card, is
+ * cards.css; this file is what is inside the column, the rail and the strip.
+ * The grid itself is in base.css beside `.app`; the nodes that change parent
+ * are moved by web/layout.js. Narrow windows are in narrow.css, which is linked
  * after this file so its rules win at equal specificity.
  *
- * Tokens only. The High contrast line round each new surface — the column,
- * the rail, the side panel, the strip's pills, the chips — is in contrast.css's
- * list with every other surface's.
+ * Tokens only. The High contrast line round each new surface — the strip's
+ * pills, the chips — is in contrast.css's list with every other surface's.
  */
 
 /* ── the activity column ─────────────────────────────────────────────── */
@@ -180,7 +181,7 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    background: var(--bg);
+    background: var(--s1);
     color: var(--text-2);
     font: 500 10px/var(--lh-none) var(--mono);
     font-variant-numeric: tabular-nums;
@@ -200,8 +201,8 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
 /* ── the sessions rail ───────────────────────────────────────────────── */
 
 .app[data-layout="activity"] .rail {
+    container: rail / inline-size;
     padding: 0 0 var(--sp-4);
-    background: var(--s1);
 }
 
 /* Title and buttons on one row, then the filter field, then the chips. The
@@ -289,7 +290,7 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
 .app[data-layout="activity"] #new-menu {
     left: auto;
     right: 0;
-    width: calc(var(--rail) - 2 * var(--sp-6));
+    width: calc(var(--rail-user, var(--rail)) - 2 * var(--sp-6));
 }
 
 /* The search box, moved here by web/layout.js: a field, not a pill. */
@@ -332,8 +333,8 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
 .rail-chip-n { color: var(--text-4); font: 400 var(--fs-xs)/var(--lh-none) var(--mono); font-variant-numeric: tabular-nums; }
 .rail-chip[aria-pressed="true"] .rail-chip-n { color: var(--text-3); }
 
-/* The rail is --s1 here, so the project cards are headings and rows on it
-   rather than --s1 cards on --bg. A nested card keeps its --s2. */
+/* The project groups are headings and rows on the rail's card here, rather than
+   steps up from it. A nested card keeps its --s2. */
 .app[data-layout="activity"] .rail-scroll { padding: 0 var(--sp-3); }
 .app[data-layout="activity"] .rail-group:not(.nested) {
     background: transparent;
@@ -368,36 +369,18 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
     transform-origin: bottom left;
 }
 
-/* ── the main column ─────────────────────────────────────────────────── */
+/* ── the conversation card ───────────────────────────────────────────── */
 
-/* On the page's own ground, the rail and the side panel a step up either side. */
-.app[data-layout="activity"] .main {
-    background: var(--bg);
-    border-radius: 0;
-    box-shadow: none;
-}
-.app[data-layout="activity"] .scroll::before { background: linear-gradient(var(--bg), transparent); }
-
-/* The conversation: the strip over everything, then the transcript and the
-   terminal under it on the left and the side panel the full height on the right. */
-.app[data-layout="activity"] .conv {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--side-w, 280px);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas: "head head" "body side" "term side";
-}
-.app[data-layout="activity"] .conv[hidden] { display: none; }
-.app[data-layout="activity"] .conv > .conv-head { grid-area: head; }
-.app[data-layout="activity"] .conv > .conv-main { grid-area: body; min-width: 0; }
-.app[data-layout="activity"] .conv > .term-pane { grid-area: term; min-width: 0; }
-.app[data-layout="activity"] .conv > .side { grid-area: side; }
+/* A container, so the strip below answers to the card's width, which is not the
+   window's: 600px beside a side card in any window, and what a handle left. */
+.app[data-layout="activity"] .conv { container: conv / inline-size; }
 
 /* ── the breadcrumb strip ──────────────────────────────────────────────
    "project › title  branch", then the servers pill, the PR, the palette and
    ⋯. The h1 is still there for a screen reader; the breadcrumb is its face. */
 .crumb-sep, .crumb-title, .crumb-spacer, .crumb-k { display: none; }
 .app[data-layout="activity"] .conv-head {
-    padding: 0 var(--sp-9);
+    padding: 0 var(--pane-x);
     border-bottom: 1px solid var(--outline-soft);
 }
 .app[data-layout="activity"] .conv-head > .crumb { margin: var(--sp-4) 0 0; }
@@ -446,6 +429,12 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
 }
 .app[data-layout="activity"] .crumb-spacer { display: block; flex: 1 1 0; order: 1; min-width: var(--sp-4); }
 .app[data-layout="activity"] .conv-sub-row > .srv-wrap { order: 2; margin: 0; }
+/* The card clips, so the servers menu, which hangs from its pill's right end,
+   is kept narrower than what is left of the pill; in a card too narrow for that
+   it hangs from the strip's left end instead (@container, below). */
+.app[data-layout="activity"] .srv-menu { max-width: 320px; }
+/* A PR's review or Auto-fix panel, opened under the strip: in line with it. */
+.app[data-layout="activity"] .conv-head > .prr-pop { margin: 0 0 var(--sp-5); }
 .app[data-layout="activity"] .conv-sub > :is(.pr, .prr-chip, .ap-chip) { order: 3; flex: none; }
 .app[data-layout="activity"] .conv-sub > .pr {
     display: inline-flex;
@@ -476,89 +465,49 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
 /* The strip's own ⋯ is a step smaller than the header's was. */
 .app[data-layout="activity"] .conv-more-btn { width: 30px; height: 30px; }
 
-/* ── the side panel ──────────────────────────────────────────────────── */
+/* The card toggles sit at the end of the strip, right of the palette pill: they
+   are the strip's icons as ⋯ is, and the cards they open appear on that side.
+   An orchestrator's Overview toggle is one of them, as tall as the rest. */
+.app[data-layout="activity"] .conv-seg > .orch-seg > .icon-btn { height: 30px; }
 
-.side { display: none; }
-.app[data-layout="activity"] .side {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    min-width: 0;
-    gap: var(--sp-5);
-    padding: var(--sp-7) var(--sp-6) var(--sp-6);
-    background: var(--s1);
-}
-
-/* The panes' segmented control, moved here by web/layout.js, as wide as the
-   panel with three equal tabs. Icons stay hidden while there is room for words. */
-.app[data-layout="activity"] .side-head > .conv-seg { display: flex; width: 100%; }
-.app[data-layout="activity"] .side-head > .conv-seg > .icon-btn { flex: 1 1 0; justify-content: center; min-width: 0; padding: 0 var(--sp-3); }
 .seg-count { margin-left: var(--sp-2); color: var(--text-4); font: 400 var(--fs-xs)/var(--lh-none) var(--mono); font-variant-numeric: tabular-nums; }
 .seg-count[hidden] { display: none; }
 .conv-seg > .icon-btn.on .seg-count { color: inherit; }
 
-.app[data-layout="activity"] .side-body {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
+/* What the strip gives up as the card narrows, so that the title is never the
+   thing that goes: first the branch and the palette's pill (its chord still
+   opens it); then the words of the PR, Auto-fix and servers pills, which keep
+   their icon or dot, its colour and their tooltip (font-size, not display, so a
+   screen reader still has the words); then the project's name before the title;
+   then some of the room round the toggles. */
+@container conv (max-width: 880px) {
+    .app[data-layout="activity"] .conv-sub-row { position: relative; }
+    .app[data-layout="activity"] .conv-sub-row > .srv-wrap { position: static; }
+    .app[data-layout="activity"] .srv-menu { left: 0; right: auto; max-width: 100%; transform-origin: top left; }
 }
-.side-empty {
-    margin: 0;
-    padding: var(--sp-6);
-    border-radius: var(--r);
-    background: var(--s2);
-    color: var(--text-3);
-    font: 400 var(--fs-sm)/var(--lh-prose) var(--sans);
+@container conv (max-width: 640px) {
+    .app[data-layout="activity"] .conv-sub > .branch, .app[data-layout="activity"] .crumb-k { display: none; }
 }
-.side-body:has(> #changes:not([hidden])) > .side-empty { display: none; }
+@container conv (max-width: 620px) {
+    .app[data-layout="activity"] .conv-sub > :is(.pr, .prr-chip, .ap-chip) { gap: 0; padding: 0 var(--sp-3); font-size: 0; }
+    .app[data-layout="activity"] .srv-pill > #srv-label { font-size: 0; }
+}
+@container conv (max-width: 540px) {
+    .app[data-layout="activity"] .conv-sub > :is(:first-child, .crumb-sep) { display: none; }
+}
+@container conv (max-width: 480px) {
+    .app[data-layout="activity"] .conv-head { padding: 0 var(--sp-6); }
+    .app[data-layout="activity"] .conv-sub-row { gap: var(--sp-3); }
+    .app[data-layout="activity"] .conv-seg .icon-btn { min-width: 28px; padding: 0 var(--sp-2); }
+}
 
-/* The Changes list, as the panel's body: no column width or edge of its own,
-   and the Changes tab rather than Hide is what puts it away. */
-.app[data-layout="activity"] .side-body > .tasks {
-    --pane-w: auto;
-    display: flex;
-    flex: 1;
-    width: auto;
-    min-height: 0;
-    border-left: 0;
-    transition: none;
-}
-.app[data-layout="activity"] .side-body > .tasks[hidden] { display: none; }
-.app[data-layout="activity"] .side-body > .tasks .tasks-head { padding: 0 var(--sp-2) var(--sp-4); }
-.app[data-layout="activity"] .side-body > .tasks .changes-hide { display: none; }
-.app[data-layout="activity"] .side-body > .tasks .changes-body { padding-left: 0; padding-right: 0; }
-/* Collapsed to its strip in the classic layout, it is a row here. */
-.app[data-layout="activity"] .side-body > .tasks.shut .tasks-strip {
-    flex: none;
-    flex-direction: row;
-    justify-content: center;
-    padding: var(--sp-5);
-    border-radius: var(--r);
-    background: var(--s2);
-}
-.app[data-layout="activity"] .side-body > .tasks.shut .tasks-strip-label { writing-mode: horizontal-tb; }
-
-/* ── a window under 1100px ───────────────────────────────────────────
-   The side panel folds to its three tabs, as icons in a column: 280px beside
-   the transcript is more than a window this size can spare. Open Changes and
-   the panel comes out over the transcript's right edge rather than taking its
-   room, the way a drawer does, so the transcript does not reflow under it.
-   The rail gives up 40px, its heading and the chips' counts. */
+/* ── a window under 1100px, or a rail dragged narrow ─────────────────────
+   The rail gives up 40px. Under 250px, by that or by its handle, its head goes
+   without the heading and the chips' counts. */
 @media (max-width: 1100px) {
     .app[data-layout="activity"] { --rail: 232px; }
-    .app[data-layout="activity"] .conv { --side-w: 52px; position: relative; }
-    .app[data-layout="activity"] .conv:has(.side-body > #changes:not([hidden])) > .side {
-        position: absolute;
-        grid-column: 1 / -1;
-        grid-row: 2 / -1;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: 280px;
-        z-index: var(--z-card);
-        box-shadow: var(--shadow-pop);
-    }
+}
+@container rail (max-width: 250px) {
     .app[data-layout="activity"] .rail-head {
         grid-template-areas:
             "search search search search new"
@@ -568,29 +517,4 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
     .app[data-layout="activity"] .rail-title { display: none; }
     .app[data-layout="activity"] .rail-chip { padding: 0 var(--sp-4); }
     .app[data-layout="activity"] .rail-chip-n { display: none; }
-    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side {
-        padding: var(--sp-6) var(--sp-2);
-        align-items: center;
-    }
-    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-body { display: none; }
-    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-head > .conv-seg {
-        flex-direction: column;
-        width: auto;
-    }
-    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-head > .conv-seg > .icon-btn {
-        position: relative;
-        flex: none;
-        width: 36px;
-        height: 36px;
-        padding: 0;
-    }
-    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-head > .conv-seg > .icon-btn > svg { display: block; }
-    .app[data-layout="activity"] .conv:not(:has(.side-body > #changes:not([hidden]))) .side-head > .conv-seg > .icon-btn > :is(.act-label, .seg-count) {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-        white-space: nowrap;
-    }
 }

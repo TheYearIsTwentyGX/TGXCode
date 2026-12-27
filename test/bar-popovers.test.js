@@ -1,6 +1,6 @@
 'use strict';
 
-// The top bar must not clip. The Update, Usage, Phone installs and More ▾
+// The bar must not clip, across the top or down the left. The Update, Usage, Phone installs and More ▾
 // popovers are children of `.bar` that hang below its 50px, so any
 // `overflow: hidden` (or `clip`, `auto`) on the bar cuts them off while their
 // pills still say "open" — the card layout did exactly that and nothing failed.
@@ -23,5 +23,9 @@ for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (bar && o) last = o[1].trim();
 }
 
+// The activity layout's rail holds popovers too: the version, phone and
+// DevBrowser pills at its foot open 306px ones, wider than the rail.
+assert.match(css, /\.app\[data-layout="activity"\]\s*>\s*\.rail\s*\{[^}]*overflow:\s*visible/,
+    'cards.css clips the activity layout\'s rail, and the popovers at its foot with it');
 assert.strictEqual(last, 'visible', `cards.css leaves .bar at overflow: ${last}; its popovers would be clipped`);
 console.log('ok bar-popovers');

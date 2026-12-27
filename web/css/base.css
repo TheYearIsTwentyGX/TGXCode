@@ -1037,21 +1037,38 @@ a:hover { text-decoration: underline; }
 .app[data-layout="activity"] {
     --rail: 272px;
     grid-template-rows: minmax(0, 1fr);
-    grid-template-columns: 60px var(--rail) minmax(0, 1fr);
+    grid-template-columns: 60px var(--rail-user, var(--rail)) minmax(0, 1fr);
     grid-template-areas: "bar rail main";
+}
+/* No rail beside a maximized preview (preview.css) or the focused board
+   (dashboard.css): the column stays, being the bar. */
+.app[data-layout="activity"]:is([data-preview-max="1"], [data-focus="1"]) {
+    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-areas: "bar main";
 }
 /* As the window's titlebar, the activity layout has no bar to drag by, so a
    strip of the page's ground over the main column is the drag region, and
    web/titlebar.js sizes the caption buttons to --tb-h rather than to the
-   (full-height) column. The rail's heading drags too (activity.css). */
+   (full-height) column. The strip takes in the window's inset above it, so the
+   row starts a card gap under the buttons; the inset above the column and the
+   rail drags as well, and so does the rail's heading (activity.css). */
 html[data-titlebar="custom"] .app[data-layout="activity"] {
     --tb-h: 32px;
-    grid-template-rows: var(--tb-h) minmax(0, 1fr);
+    grid-template-rows: calc(var(--tb-h) - var(--card-gap)) minmax(0, 1fr);
     grid-template-areas: "bar rail drag" "bar rail main";
+    &:is([data-preview-max="1"], [data-focus="1"]) { grid-template-areas: "bar drag" "bar main"; }
 }
 html[data-titlebar="custom"] .app[data-layout="activity"]::before {
     content: "";
     grid-area: drag;
+    margin-top: calc(-1 * var(--card-gap));
+    -webkit-app-region: drag;
+}
+html[data-titlebar="custom"] .app[data-layout="activity"]::after {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--card-gap);
     -webkit-app-region: drag;
 }
 

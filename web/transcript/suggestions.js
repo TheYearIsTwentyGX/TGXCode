@@ -28,7 +28,6 @@ import { openNew } from '../new-session/dialog.js';
 import { openSession, openSessionSoon, renderHeaderActions } from './conversation.js';
 import { slidePane, syncPaneInsets } from './layout.js';
 import { orchPageTick } from '../orchestrator-page.js';
-import { cardsOn } from '../cards.js';
 
 // ── suggested follow-ups ─────────────────────────────────────────────────
 //
@@ -70,14 +69,10 @@ export function renderTasks() {
     // renderChecklist gives: leaving the row and coming back a moment later is
     // what switching between two conversations used to look like.
     //
-    // The card layout opens the Suggested card only when asked (the header's
-    // lightbulb, state.suggestedCard), and has no strip; the count rides on the
-    // lightbulb instead, so what is on offer is visible with the card shut.
-    const cards = cardsOn();
-    const shut = !cards && state.tasksShut;
-    const present = cards
-        ? !!state.current && state.suggestedCard
-        : tasks.length > 0 || state.tasksPending;
+    // The Suggested card opens only when asked (the header's lightbulb,
+    // state.suggestedCard); the count rides on the lightbulb, so what is on
+    // offer is visible with the card shut.
+    const present = !!state.current && state.suggestedCard;
     slidePane(dom.tasks, present);
 
     // Only the ones still on offer are counted. A count that includes things you
@@ -88,12 +83,12 @@ export function renderTasks() {
     dom.tasksTabCount.hidden = !open;
 
     if (!tasks.length) {
-        dom.tasksCount.textContent = present && state.tasksPending ? '…' : (cards ? '0' : '');
+        dom.tasksCount.textContent = present && state.tasksPending ? '…' : '0';
         dom.tasksStripCount.textContent = present ? '…' : '';
         dom.tasksStrip.hidden = true;
         dom.tasksOpen.hidden = false;
         dom.tasks.classList.remove('shut');
-        render(cards && present && !state.tasksPending
+        render(present && !state.tasksPending
             ? html`<p class="tasks-empty">Nothing suggested in this session yet. When it offers a follow-up, it is listed here.</p>`
             : null, dom.tasksList);
         return;
@@ -103,10 +98,9 @@ export function renderTasks() {
     dom.tasksCount.textContent = label;
     dom.tasksStripCount.textContent = label;
 
-    dom.tasksStrip.hidden = !shut;
-    dom.tasksOpen.hidden = shut;
-    dom.tasks.classList.toggle('shut', shut);
-    if (shut) return;   // nothing behind the strip needs building
+    dom.tasksStrip.hidden = true;
+    dom.tasksOpen.hidden = false;
+    dom.tasks.classList.remove('shut');
 
     render(tasks.map(taskCard), dom.tasksList);
 }
@@ -449,7 +443,7 @@ export function firstLine(text, max = 70) {
 }
 
 /**
- * Open or close the card layout's Suggested side card. Remembered across
+ * Open or close the Suggested side card. Remembered across
  * sessions, like the other side cards.
  */
 export function setSuggestedCard(on) {

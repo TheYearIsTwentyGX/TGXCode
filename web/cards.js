@@ -1,12 +1,13 @@
-// The card layout's row: which side cards are open beside the conversation, and
-// how the row shares its width between them, the conversation, an
-// orchestrator's Overview and the Live Board. `appearance.layout: "classic"`
-// (Layout A); web/css/cards.css is the look, and this is the arithmetic.
+// The row of cards, in both layouts: which side cards are open beside the
+// conversation, and how the row shares its width between them, the
+// conversation, an orchestrator's Overview and the Live Board. web/css/cards.css
+// is the look, and this is the arithmetic. The layouts differ in what stands
+// around the row — a bar across the top, or a column of views down the left —
+// and in the sizes each remembers.
 //
 // **The side cards are the conversation's panes, not copies.** Changes,
-// Reviews, Suggested, Checklist, Images, the terminal and the preview are the
-// same nodes, ids, listeners and renderers they are in the activity layout.
-// web/layout.js moves them into `#side-cards` in one fixed order; each pane's
+// Reviews, Suggested, Checklist, Images, the terminal and the preview are moved
+// by web/layout.js into `#side-cards` in one fixed order; each pane's
 // own render still decides whether it is up (`hidden`, or `.gone` on its way
 // out, see slidePane in transcript/layout.js). Nothing here opens one. That is
 // why the order never changes when another card opens: it is the order of the
@@ -30,11 +31,16 @@
 // setting to carry to another machine, and the two instances on two ports are
 // two origins, so a dev window dragged about leaves the everyday one alone.
 //
+// **Each layout keeps its own sizes** (`tgx.card.*` for the cards layout,
+// `tgx.card.activity.*` for the activity one): the activity layout's rail is
+// 272px, not 304, and its row 38px narrower, so a width dragged in one is the
+// wrong width in the other. applyLayout() calls loadSizes() on a switch.
+//
 // **The header's toggles.** The panes' buttons are the icon toggles beside the
-// conversation's title in this layout. paintToggles() gives each its count, an
+// conversation's title, or at the end of the breadcrumb strip. paintToggles() gives each its count, an
 // aria-label with the count ("Changes, 5") and a tooltip saying what a click
-// does ("Hide Changes (5)"). It runs after renderHeaderActions(), which writes
-// the activity layout's titles over the same buttons.
+// does ("Hide Changes (5)"). It runs after renderHeaderActions(), which does the
+// rest of the header's buttons.
 //
 // Imports nothing from app.js, so it is outside the app.js import cycle and safe
 // to read at load.
@@ -42,13 +48,14 @@
 import { dom } from './dom.js';
 import { state } from './state.js';
 import * as keys from './keys.js';
-import { planRow, railWidth } from './card-plan.js';
+import { LEAD, planRow, railWidth } from './card-plan.js';
 import { isUp } from './motion.js';
 
 const app = document.querySelector('.app');
 
-/** Whether the window wears the card layout — every layout but the activity one. */
-export const cardsOn = () => !!app && app.dataset.layout !== 'activity';
+const layoutId = () => app.dataset.layout || 'classic';
+/** What stands left of the rail in this layout: nothing, or the column of views. */
+export const railLead = () => LEAD[layoutId()] || 0;
 
 /**
  * The side cards, by `dom` key, in the one order they sit in: the work so far
@@ -64,7 +71,8 @@ export function openSideCards() {
 
 // ── what the user dragged ────────────────────────────────────────────────
 
-const KEY = (k) => `tgx.card.${k}`;
+// `classic` has the bare names, which it had before there were two sets.
+const KEY = (k) => (layoutId() === 'classic' ? `tgx.card.${k}` : `tgx.card.${layoutId()}.${k}`);
 function readNum(k) {
     try {
         const v = Number(localStorage.getItem(KEY(k)));
@@ -84,14 +92,15 @@ function readWeights() {
  * by element id, 1 when missing. web/card-resize.js writes these and calls
  * saveSizes() when a drag or key press ends.
  */
-export const sizes = {
-    rail: readNum('rail'),
-    conv: readNum('conv'),
-    over: readNum('over'),
-    live: readNum('live'),
-    overFold: (() => { try { return localStorage.getItem(KEY('overFold')) === '1'; } catch { return false; } })(),
-    sides: readWeights(),
-};
+export const sizes = {};
+
+/** Read this layout's sizes: once as the page loads, and again when the layout changes. */
+export function loadSizes() {
+    for (const k of ['rail', 'conv', 'over', 'live']) sizes[k] = readNum(k);
+    try { sizes.overFold = localStorage.getItem(KEY('overFold')) === '1'; } catch { sizes.overFold = false; }
+    sizes.sides = readWeights();
+}
+loadSizes();
 
 export function saveSizes() {
     try {
@@ -165,7 +174,7 @@ let painted = '';
 /** The last plan, for the handles: which card fills the row, and in what arrangement. */
 export let rowPlan = null;
 
-/** Called after every repaint, with the plan (null outside the card layout): the handles. */
+/** Called after every repaint, with the plan: the handles. */
 let afterPaint = () => {};
 export function onRowPainted(fn) { afterPaint = fn; }
 
@@ -174,19 +183,6 @@ const WIDTHS = ['over', 'conv', 'live'];
 function paintRow() {
     const main = dom.main;
     if (!main || !dom.sideCards) return;
-    if (!cardsOn()) {
-        if (painted) {
-            painted = '';
-            for (const k of ['side', 'conv', 'over', 'fill']) delete main.dataset[k];
-            main.style.removeProperty('--side-n');
-            for (const k of WIDTHS) main.style.removeProperty(`--${k}-w`);
-            app.style.removeProperty('--rail-user');
-        }
-        dom.sideCards.hidden = true;
-        rowPlan = null;
-        afterPaint(null);
-        return;
-    }
     const open = openSideCards();
     const conv = !dom.conv.hidden;
     const live = liveDocked();
@@ -206,7 +202,7 @@ function paintRow() {
         // made the whole window. What is open takes the row.
         plan = { over: 'none', side: open.length ? 'fill' : 'none', conv: 'fill', fill: 'sides', w: {} };
     }
-    const rail = railWidth(sizes.rail, window.innerWidth);
+    const rail = railWidth(sizes.rail, window.innerWidth, railLead());
     const weights = open.map(n => sizes.sides[n.id] || 1);
     const key = `${plan.side}/${plan.conv}/${plan.over}/${plan.fill}/${open.length}/`
         + `${WIDTHS.map(k => plan.w[k] ?? '').join(',')}/${rail ?? ''}/${open.map((n, i) => `${n.id}:${weights[i]}`).join(',')}`;
@@ -241,13 +237,9 @@ const TOGGLES = [
 
 /**
  * Name, count, pressed state and tooltip for each of the header's card
- * toggles. Only in this layout: the activity layout's buttons keep the titles
- * renderHeaderActions() gives them.
+ * toggles.
  */
 export function paintToggles() {
-    const cards = cardsOn();
-    dom.btnSuggested.hidden = !cards;
-    if (!cards) return;
     for (const t of TOGGLES) {
         const b = dom[t.btn];
         if (!b) continue;

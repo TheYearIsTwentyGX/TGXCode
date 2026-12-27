@@ -23,8 +23,7 @@ import { state } from './state.js';
 import { TerminalPane } from './terminal.js';
 import { opensInDevBrowser, openTitle } from './app.js';
 import { renderHeaderActions } from './transcript/conversation.js';
-import { grow, isUp } from './motion.js';
-import { cardsOn } from './cards.js';
+import { isUp } from './motion.js';
 
 // ── terminal ─────────────────────────────────────────────────────────────
 
@@ -245,14 +244,10 @@ export function showTerm(on, { focus = false } = {}) {
     // where it is going; the shell is let go only once the pane has closed, so it
     // does not go blank and then shrink.
     if (on) setTermHeight(termHeight());
-    // A side card in the card layout: as tall as the row, so there is no height
-    // to grow through. It comes and goes like the other side cards.
-    if (cardsOn()) {
-        dom.termPane.hidden = !on;
-        if (!on) termPane.detach();
-    } else {
-        grow(dom.termPane, on, { onGone: () => { if (dom.termPane.hidden) termPane.detach(); } });
-    }
+    // A side card: as tall as the row, so there is no height to grow through.
+    // It comes and goes like the other side cards.
+    dom.termPane.hidden = !on;
+    if (!on) termPane.detach();
     dom.btnTerm.classList.toggle('on', on);
     dom.btnTerm.setAttribute('aria-pressed', String(on));
     renderHeaderActions();

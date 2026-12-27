@@ -35,18 +35,11 @@
 // user got there first), its steps with times, and its progress digest from
 // `…/orchestrator/read` in `digest` mode, which only reads.
 //
-// **Layout.** In page mode `#conv-main` becomes a grid — this page, a splitter,
-// and the conversation column — with the transcript, the ask dock and the
-// composer all in the third column (web/css/orchestrator.css). They are the real
-// ones, so the composer, the queue and the approval cards work exactly as they
-// do anywhere else. The splitter's width is the user's, kept per window in
-// localStorage. `Conversation` in the header puts the plain conversation back,
-// with a one-line strip in `#orch-dock` for the way back.
-//
-// **In the card layout** (web/cards.js) the page is a card of its own between
-// the rail and the conversation, and the conversation card is the real one, so
-// there is no splitter. The header switch is one toggle, Overview, the first of
-// the card toggles. When the row has no room for the page beside the side
+// **Layout.** The page is a card of its own between the rail and the
+// conversation (web/cards.js), and the conversation card is the real one, so
+// the composer, the queue and the approval cards work exactly as they do
+// anywhere else. The header switch is one toggle, Overview, the first of the
+// card toggles; off, a one-line strip in `#orch-dock` is a way back too. When the row has no room for the page beside the side
 // cards, the page folds to a 56px strip (`#over-strip`, drawn here) with what
 // needs you, a dot per worker and how far the tasks and the merge order have
 // got; a click on it opens the page anyway until the row changes.
@@ -66,7 +59,7 @@ import { enter, isUp, present, settle } from './motion.js';
 import { answerAskFor } from './transcript/approvals.js';
 import { acceptanceList, firstLine as taskLine, openTaskDialog, waitingLine, waitingOn } from './transcript/suggestions.js';
 import { holdPaneInsets, releasePaneInsets } from './transcript/layout.js';
-import { cardsOn, expandOverview, layoutCards, setOverviewWant } from './cards.js';
+import { expandOverview, layoutCards, setOverviewWant } from './cards.js';
 import { toolSummary } from './transcript/tools.js';
 import { toolDisplayName } from './tool-name.js';
 import { sendMessage } from './composer/send.js';
@@ -191,7 +184,7 @@ export function paintOrchPage() {
     // The row's arrangement depends on whether there is an Overview at all.
     layoutCards();
     const strip = dom.overStrip;
-    if (strip) strip.hidden = !on || !cardsOn();
+    if (strip) strip.hidden = !on;
     if (!on) {
         render(null, page);
         if (strip) render(null, strip);
@@ -229,7 +222,7 @@ export function orchPageTick(sessionId = null) {
     queued = requestAnimationFrame(() => { queued = 0; paintOrchPage(); });
 }
 
-/** The Overview | Conversation switch in the conversation header. */
+/** The Overview's toggle in the conversation header. */
 function paintSeg(s) {
     const slot = node('orch-seg');
     if (!slot) return;
@@ -237,21 +230,12 @@ function paintSeg(s) {
     slot.hidden = false;
     const mode = orchPageMode(s.sessionId);
     const pick = (m) => () => setOrchPageMode(s.sessionId, m);
-    if (cardsOn()) {
-        // One toggle among the card toggles: pressed while the Overview is up,
-        // as a card or folded to its strip.
-        const on = mode === 'overview';
-        render(html`<button type="button" class=${`icon-btn${on ? ' on' : ''}`} aria-pressed=${String(on)}
-            aria-label="Overview" title=${on ? 'Hide the Overview' : 'Show the Overview'}
-            onClick=${pick(on ? 'conversation' : 'overview')}>${overviewGlyph(17)}</button>`, slot);
-        return;
-    }
-    render(html`<span class="op-seg" role="group" aria-label="Show">
-        <button type="button" aria-pressed=${String(mode === 'overview')} onClick=${pick('overview')}
-            title="The orchestrator's overview, with the conversation beside it">Overview</button>
-        <button type="button" aria-pressed=${String(mode !== 'overview')} onClick=${pick('conversation')}
-            title="Just the conversation, full width">Conversation</button>
-    </span>`, slot);
+    // One toggle among the card toggles: pressed while the Overview is up, as a
+    // card or folded to its strip.
+    const on = mode === 'overview';
+    render(html`<button type="button" class=${`icon-btn${on ? ' on' : ''}`} aria-pressed=${String(on)}
+        aria-label="Overview" title=${on ? 'Hide the Overview' : 'Show the Overview'}
+        onClick=${pick(on ? 'conversation' : 'overview')}>${overviewGlyph(17)}</button>`, slot);
 }
 
 /** The Overview's icon: the page beside a column of lines. */
