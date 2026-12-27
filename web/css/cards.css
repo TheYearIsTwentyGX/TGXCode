@@ -76,6 +76,11 @@
        rail and the conversation, so the search box starts on the
        conversation card's left edge. */
     & > .bar { padding: 0 var(--sp-5) 0 var(--sp-7); }
+    /* Not clipped, unlike the cards under it: the Update, Usage, Phone installs
+       and More popovers hang below the bar's 50px, so overflow:hidden here
+       cut every one of them off. The bar's background and radius draw the same
+       without it. */
+    & > .bar { overflow: visible; }
     & .wordmark { min-width: calc(var(--rail) - var(--sp-7) - var(--sp-6) + var(--card-gap)); }
     /* The views' segmented control was --s1 on the page ground; on the card it
        is a step up, and a view under the pointer a step above that. */
