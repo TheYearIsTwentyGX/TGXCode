@@ -14,12 +14,20 @@
 //   npm run release:local -- --feed 'D:\TGX'  # to another folder (Windows or WSL path)
 //   npm run release:local -- --dry-run        # say what would happen
 //   npm run release:local -- --allow-dev      # publish a branch or dirty build to the real feed
+//   npm run release:local -- --no-bundle      # the shell alone, as before it carried a bridge
+//   npm run release:local -- --no-checkout    # for another machine: bake in no path from this one
 //   node scripts/release.js --info            # the version and hash a build would get, as JSON
 //   npm run release:github -- --dry-run       # what publishing to GitHub releases would do
 //
 // `release:github` (`--github`) builds the same installer and publishes it as a
 // GitHub release instead; scripts/release-github.js has its guards. Agents run it
 // only with the user's explicit approval (CLAUDE.md). `--dry-run` is always fine.
+//
+// **The bridge goes in too** (scripts/bundle.js), under the same version, so the build
+// can run on a machine with no checkout. An install that has one keeps using it: this
+// checkout's path is baked in, and a path means a checkout (app/bridge-mode.js).
+// `--no-checkout` leaves it out, and `release:github` always does, because the path
+// means nothing to anyone who downloads that. docs/manual.md has the rest.
 //
 // The feed folder, first that is set: --feed, TGXCODE_UPDATE_FEED, the folder
 // chosen in the installed app's Settings (read from its profile across /mnt/c),
@@ -36,7 +44,9 @@ const path = require('path');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { toWindowsPath, winEnvAsWslPath, isWsl } = require('./win');
 const { buildInfo } = require('../bridge/shell-build');
+const { readManifest } = require('../app/bridge-deploy');
 const { compareVersions, parseLatestYml, pickInstaller } = require('../app/update-feed');
+const bundle = require('./bundle');
 
 const repo = path.join(__dirname, '..');
 const KEEP = 3;
@@ -121,13 +131,27 @@ function prune(dir, keepFile) {
     }
 }
 
+/** The bridge that goes in the build: { dir, manifest }, for buildInstaller. */
+async function buildBundle(info, { quality } = {}) {
+    const dir = path.join(repo, 'dist', 'bundle');
+    try {
+        return { dir, manifest: await bundle.forShell(info, { out: dir, quality, log: (line) => console.log(`  ${line}`) }) };
+    } catch (err) {
+        throw new Error(`could not package the bridge: ${err.message}`
+            + `${flag('--github') ? '' : '\n--no-bundle builds the shell without it.'}`);
+    }
+}
+
 /**
  * Package the shell on the Windows side (install.ps1 -Release) and read back what
  * electron-builder says it built. `clean` removes the staging directory first and
  * refuses if it cannot. install.ps1 wipes it too, but quietly, and a file left
  * locked there would carry an old build into a public release.
+ *
+ * `carried` is buildBundle's result, or null. `bakeCheckout` is whether `bridgeDir` goes
+ * into the build; without it, it is only what install.ps1 checks node with.
  */
-async function buildInstaller(info, bridgeDir, dist, { clean = false } = {}) {
+async function buildInstaller(info, bridgeDir, dist, { clean = false, carried = null, bakeCheckout = true } = {}) {
     if (clean) {
         const stage = path.dirname(dist);
         try { fs.rmSync(stage, { recursive: true, force: true }); } catch (err) {
@@ -140,7 +164,9 @@ async function buildInstaller(info, bridgeDir, dist, { clean = false } = {}) {
     if (!script) throw new Error('Could not translate install.ps1 for Windows.');
     const code = await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
         '-Release', '-BridgeDir', bridgeDir, '-Version', info.version,
-        '-ShellHash', info.shellHash, '-Commit', info.commit || ''], { cwd: '/mnt/c' });
+        '-ShellHash', info.shellHash, '-Commit', info.commit || '',
+        ...(carried ? ['-BundleDir', toWindowsPath(carried.dir)] : []),
+        ...(bakeCheckout ? [] : ['-NoCheckout'])], { cwd: '/mnt/c' });
     if (code !== 0) throw Object.assign(new Error(`install.ps1 exited ${code}`), { exitCode: code });
 
     // What electron-builder said it built, checked before anything is published.
@@ -148,7 +174,12 @@ async function buildInstaller(info, bridgeDir, dist, { clean = false } = {}) {
     const pick = pickInstaller(parseLatestYml(yml));
     if (pick.error) throw new Error(`electron-builder's latest.yml is unusable: ${pick.error}`);
     if (pick.version !== info.version) throw new Error(`built ${pick.version}, expected ${info.version}`);
-    return { dist, yml, pick };
+    // electron-builder only warns about resources it cannot find.
+    const packed = readManifest(path.join(dist, 'win-unpacked', 'resources', 'bridge'));
+    if ((packed && packed.sha256) !== (carried ? carried.manifest.sha256 : null)) {
+        throw new Error(carried ? 'the bridge did not make it into the build' : 'the build carries a bridge it was not given');
+    }
+    return { dist, yml, pick, bundle: carried && carried.manifest };
 }
 
 /** release:github: the build above, then scripts/release-github.js. */
@@ -174,7 +205,9 @@ async function releaseGithub(info, bridgeDir, dist) {
     return gh.run({
         info, pkg, args, sh, ask, writeNotes,
         isTTY: Boolean(process.stdin.isTTY && process.stdout.isTTY),
-        build: () => buildInstaller(info, bridgeDir, dist, { clean: true }),
+        // Quality 11 takes minutes, and is a tenth smaller for everyone who downloads it.
+        build: async () => buildInstaller(info, bridgeDir, dist,
+            { clean: true, carried: await buildBundle(info, { quality: 11 }), bakeCheckout: false }),
     });
 }
 
@@ -212,6 +245,13 @@ async function releaseGithub(info, bridgeDir, dist) {
         process.exit(3);
     }
 
+    const withBundle = !flag('--no-bundle');
+    const bakeCheckout = !flag('--no-checkout');
+    if (!withBundle && !bakeCheckout) {
+        console.error('--no-bundle and --no-checkout together make an app with no bridge at all.');
+        process.exit(2);
+    }
+
     const feed = resolveFeed();
     const bridgeDir = mainCheckout();
     const local = winEnvAsWslPath('LOCALAPPDATA');
@@ -220,7 +260,7 @@ async function releaseGithub(info, bridgeDir, dist) {
     console.log('');
     console.log(`  TGXCode ${info.version}${info.dirty ? '  (app/ has uncommitted changes)' : ''}`);
     console.log(`  shell     ${info.shellHash.slice(0, 12)}  from ${info.commit || '?'} on ${info.branch || '?'}`);
-    console.log(`  bridge    ${bridgeDir}`);
+    console.log(`  bridge    ${[bakeCheckout ? bridgeDir : null, withBundle ? `a copy of ${info.version} in the build` : null].filter(Boolean).join(', and ')}`);
     console.log(`  feed      ${feed.win}`);
     console.log('');
     if (flag('--dry-run')) {
@@ -228,7 +268,8 @@ async function releaseGithub(info, bridgeDir, dist) {
         return;
     }
 
-    const { yml, pick } = await buildInstaller(info, bridgeDir, dist);
+    const { yml, pick } = await buildInstaller(info, bridgeDir, dist,
+        { carried: withBundle ? await buildBundle(info) : null, bakeCheckout });
 
     fs.mkdirSync(feed.wsl, { recursive: true });
     for (const n of [pick.file, `${pick.file}.blockmap`]) {

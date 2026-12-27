@@ -8,8 +8,9 @@
 `docs/api.md`, README §Install
 
 > Design note. The user asked whether one installer could do the whole setup, bridge
-> included, and chose to read a design before anyone builds it. S0, the spike, is
-> done: `scripts/bundle.js` exists, and *S0 findings* below lists what it found.
+> included, and chose to read a design before anyone builds it. S0, the spike, and S1,
+> bundled mode, are done. *S0 findings* and *S1 as built* below say what each found and
+> where the code differs from this design.
 
 ## Why
 
@@ -612,6 +613,63 @@ brotli, add the signature check, and settle npm.
   done only if the `bundle` test wants to assert the value.
 - **Unchanged:** D1's mode, D2's deploy, D6's gates, `extraResources` and
   `docs/api.md`.
+
+## S1 as built
+
+Two pull requests: the bundle and the bridge's half (#348), then the shell's mode, deploy,
+Settings card and packaging. docs/manual.md §The bridge that comes with the app describes it
+for someone using it. This section lists what differs from the design above, and why.
+
+**The bundle**
+- **Brotli at quality 6** with a 16 MB window, 42 MB in 3 s, for `release:local`. Quality 11
+  takes about five minutes for a tenth less, so only `release:github` uses it.
+- **npm ships, without its docs and man pages.** It is not on anyone's `PATH`:
+  `bridge/npx.js` runs it by path when the bridge is bundled, and puts the shipped node on
+  that child's `PATH` only.
+- **Signatures are checked** with `gpgv` against eight releaser keys pinned in
+  `scripts/node-release-keys.asc`. A Node release signed by someone new fails the build
+  until their key is added.
+- **`.complete`, the last entry**, holds the version. `tar` takes a stream cut between two
+  files for the end of the archive, so its exit code does not prove that everything arrived.
+- **`--ref HEAD` for a release version.** A version is deployed once and never looked at
+  again, so uncommitted `web/` edits must not travel under a commit's number.
+
+**The mode**
+- **Rule 4 needs a bundle in the build.** `npm run build` and `install.ps1` carry none, and
+  fall back to the old default directory as they always did.
+- **An exception on Linux.** Nothing there ever wrote `config.json`, so rule 3 protects no
+  Linux install. With no config and a checkout at `~/Other/claude-sessions`, it stays checkout.
+- **The mode is written after the first bundled start**, since there is no wizard yet to do it.
+- **`release:github` used to bake in the builder's own `bridgeDir`.** It no longer does.
+
+**The deploy**
+- **`wsl.exe --exec`, not `--`.** D2's one-liner does not work from Windows. Without `--exec`,
+  `wsl.exe` joins its arguments and hands them to the distro's shell, which expands `$HOME`
+  and `$t` before `sh -c` sees them. Measured from a Windows Node. Checkout mode's
+  `bash -lc` calls are unchanged.
+- **It asks first where data lives,** in a login shell, because `XDG_DATA_HOME` may be set
+  in `~/.profile` and because `health.root` has its links resolved.
+- **Measured here:** 0.14 s to find nothing to do and 1.2 s to deploy, through the real
+  `wsl.exe`.
+
+**The switch, and a bug it found.** Settings runs the target's own `restart-bridge.sh`, so
+hosted turns carry on. The shell's older way to take the everyday port back asked
+`/api/shutdown` with no token, and has been answered 401 since there has been one. It now
+runs the same script. `stopBridgeIfIdle` has the same fault, so closing the window never
+stops the bridge. That was left alone: stopping it now would take the phone and any
+schedules down with the window, which is a decision and not a fix.
+
+**Checked.** The suite; `npm test -- --bundle`; the deploy and restart from a Windows Node
+through the real `wsl.exe`; the shell under Electron on Linux for a first start, an update,
+a port held by a checkout, a config from before the mode, a switch each way and a damaged
+build; and the packaged `TGXCode.exe`, run from its unpacked folder on a dev port with a
+profile of its own.
+
+**Not checked:** the NSIS installer itself, a machine with no Node or checkout, and an AppImage.
+
+**Left for S2,** with what is there today: restarting onto a new version when idle (the card
+says one is waiting, and *Restart bridge* does it), deleting old versions (nothing does),
+going back by itself when one does not start (by hand), and the notice in the quota popover.
 
 ## Still open
 

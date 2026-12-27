@@ -19,6 +19,7 @@ const SHA = 'a'.repeat(40);
 const PREV = 'b'.repeat(40);
 const INFO = { version: '1.0.950', shellHash: 'c'.repeat(64), commit: SHA.slice(0, 7), branch: 'main', dirty: false };
 const TARGET = rg.githubTarget(PKG);
+const BUNDLE = { version: '1.0.950', node: 'v26.15.1', nodeSha256: 'f'.repeat(64), nodeSignedBy: '890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4' };
 
 /**
  * A stub for `sh`: answers by the longest matching command prefix, records every
@@ -63,7 +64,8 @@ function runWith({ info = INFO, args = [], isTTY = false, answer = null, overrid
     const p = rg.run({
         info, pkg: PKG, args, sh, isTTY,
         ask: async () => { asked++; return answer; },
-        build: async () => { built++; return buildResult || { dist: '/stage/dist', pick: { file: `TGXCode-Setup-${info.version}.exe`, version: info.version } }; },
+        build: async () => { built++; return { dist: '/stage/dist', pick: { file: `TGXCode-Setup-${info.version}.exe`, version: info.version },
+            bundle: { ...BUNDLE, version: info.version }, ...buildResult }; },
         writeNotes: () => '/tmp/notes.md',
         exists: () => true,
         hash: () => 'd'.repeat(64),
@@ -147,6 +149,7 @@ const published = (calls) => calls.some(c => /^gh release (create|upload|edit|de
     /could not ask GitHub about v1\.0\.950: gh auth login required/);
     await refuses('no tty', {}, /no terminal to confirm in/);
     await refuses('--allow-dev', { args: ['--yes', '--allow-dev'] }, /--allow-dev is for release:local only/);
+    await refuses('--no-bundle', { args: ['--yes', '--no-bundle'] }, /it carries its bridge/);
     await refuses('--feed', { args: ['--yes', '--feed', '/x'] }, /--feed is for release:local/);
     ok('refuses off main, a dev version, a dirty tree, an unpushed HEAD, an existing release or tag, no TTY without --yes');
 
@@ -263,19 +266,28 @@ const published = (calls) => calls.some(c => /^gh release (create|upload|edit|de
     ok('a failed create leaves nothing to clean up');
 
     {
-        const r = await runWith({ args: ['--yes'], buildResult: { dist: '/stage/dist', pick: { file: 'TGXCode-Setup-9.9.9.exe', version: '1.0.950' } } });
+        const r = await runWith({ args: ['--yes'], buildResult: { pick: { file: 'TGXCode-Setup-9.9.9.exe', version: '1.0.950' } } });
         assert.strictEqual(r.code, 1);
         assert.ok(!published(r.calls));
     }
     ok('an installer built under another name is not published');
 
+    for (const bundle of [null, { ...BUNDLE, version: '1.0.949' }]) {
+        const r = await runWith({ args: ['--yes'], buildResult: { bundle } });
+        assert.strictEqual(r.code, 1);
+        assert.match(r.errs, /carries (no bridge|bridge 1\.0\.949), expected 1\.0\.950/);
+        assert.ok(!published(r.calls));
+    }
+    ok('nor one with no bridge in it, or another version’s');
+
     // ── notes ──
     {
         const { sh } = stub();
-        const notes = rg.releaseNotes({ info: INFO, sha: SHA, installer: names.installer, sha256: 'e'.repeat(64), previous: { tag: 'v1.0.940', sha: PREV }, sh });
+        const notes = rg.releaseNotes({ info: INFO, sha: SHA, installer: names.installer, sha256: 'e'.repeat(64), bundle: BUNDLE, previous: { tag: 'v1.0.940', sha: PREV }, sh });
         assert.match(notes, new RegExp(`built from ${SHA} on main`));
         assert.match(notes, /sha256 e{64} {2}TGXCode-Setup-1\.0\.950\.exe/);
         assert.match(notes, /More info → Run anyway/);
+        assert.match(notes, /Node\.js v26\.15\.1 for Linux x64 \(sha256 f{64}, from a SHASUMS256\.txt signed by 890C08DB/);
     }
     {
         const many = Array.from({ length: 70 }, (_, i) => `Commit ${i}`).join('\n');

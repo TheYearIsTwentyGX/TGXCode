@@ -35,6 +35,8 @@
 // bar and the pill. Every argument is reduced to the type it should be here, and
 // main.js validates the settings again.
 
+// And which bridge the app runs on (app/bridge-mode.js): what it is, and changing it.
+
 // A preload is a hole in the wall between the page and the shell, and each door
 // here is sized to the single thing on the other side of it. Anything the page
 // can already do, it keeps doing itself. The main process checks every call
@@ -81,6 +83,12 @@ contextBridge.exposeInMainWorld('claudeShell', {
         install: (opts) => ipcRenderer.invoke('updates-install', { restart: Boolean(opts && opts.restart === true) }),
         dismissNotice: () => ipcRenderer.invoke('updates-dismiss'),
         onState: (fn) => { ipcRenderer.on('updates-state', (_e, st) => fn(st)); },
+    },
+    bridgeMode: {
+        get: () => ipcRenderer.invoke('bridge-mode-get'),
+        set: (want) => ipcRenderer.invoke('bridge-mode-set',
+            { mode: String(want && want.mode), bridgeDir: String((want && want.bridgeDir) || '') }),
+        onState: (fn) => { ipcRenderer.on('bridge-mode-state', (_e, st) => fn(st)); },
     },
     previewAgent: {
         set: (on, origins) => ipcRenderer.invoke('preview-agent-set', {

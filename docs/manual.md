@@ -3863,21 +3863,82 @@ Four guards, arranged so that no single one has to hold:
 | `scripts/restart-bridge.sh` | Refuses the everyday port from a worktree, *before* killing anything — otherwise the guard above turns a takeover into an outage. `--status` still works anywhere. |
 | `app/main.js` | Verifies `root` against its configured `bridgeDir` before adopting a bridge on 45888, and takes the port back if it does not match. |
 
-Taking the port back goes through `/api/shutdown`, never a kill, because that
-endpoint answers 409 while a turn is in flight. That is stricter than a restart,
-which only counts turns outside the session host (`atRisk`), and on purpose: a
-restart puts a new bridge in front of those turns straight away, while a window
-closing leaves nobody to answer an approval they raise. A squatter with work running is
-waited for — the window says what it is waiting for and how many turns — and the
-port is claimed the moment that work lands. A development instance is exempt from
+Taking the port back means running the right checkout's own
+`scripts/restart-bridge.sh`, the same as any other restart. Turns in the session host
+carry on under the new bridge. One running outside it (`atRisk`) would end, so the
+script refuses, and the window waits for it, saying how many and why, and claims the
+port the moment that work lands. A development instance is exempt from
 the check: it is pointed at a port deliberately and serves whichever checkout
 started it, which is the entire point of having one.
 
+### The bridge that comes with the app
+
+A release build carries a copy of the bridge, `web/` and a Node to run them, so it
+works on a machine with no checkout. Such a machine still needs WSL (on Windows),
+`claude`, and the packages under README §Requirements. If you work on TGXCode you want
+the other mode, a checkout, and an install that has one stays on it.
+
+*Settings → Bridge* shows which one is in use and switches. Switching to a checkout asks
+for its folder and checks that a bridge can start there before it changes anything. Either
+way the bridge restarts and running sessions carry on. If the new one does not come up,
+the old one is put back and the card says why. If a turn is running that a restart would
+end, the choice is saved and takes effect the next time the app starts.
+
+**How it is decided**, first match wins:
+
+1. `TGXCODE_DIR` in the environment: that checkout.
+2. `"mode"` in `config.json`, `"bundled"` or `"checkout"`. The one in the profile
+   (`%APPDATA%\tgxcode`, or `~/.config/tgxcode`) wins over the one baked into the app.
+3. A `"bridgeDir"` and no mode: that checkout. `install.ps1` has always written one.
+4. Neither: the app's own, if this build carries one, and the profile then says so. A
+   build that carries none, or a Linux machine with a checkout at
+   `~/Other/claude-sessions`, uses that directory, as before.
+
+**Where it goes.** `~/.local/share/tgxcode/app/<version>/`, with `current` pointing at the
+one to start. The app puts it there on the first start and after each update: it checks
+the archive's sha256, unpacks it beside the others, and moves `current` only once the
+whole of it has arrived. On Windows it is streamed into `tar` through `wsl.exe`, which
+takes a second or two. The `node` in there is only for the bridge. Sessions and terminals see
+your own `PATH`, and `npx`, for the preview browser and skill search, falls back to the
+shipped npm.
+
+**After an update** the new version is in place, but the bridge already running is still
+the old one until it restarts: *Restart bridge* in the quota popover does it, and so does
+a reboot. The Bridge card says when one is waiting. Old versions are not deleted yet. Each is
+about 165 MB, and any that no process uses (`pgrep -af tgxcode/app`) can go.
+
+**If a version will not start**, point `current` at the one before and open the app again:
+
+```bash
+ls ~/.local/share/tgxcode/app
+ln -sfn 1.0.512 ~/.local/share/tgxcode/app/current
+```
+
+The app moves `current` back to its own version when it finds no bridge running, so for more
+than one start use *Install older version* in Settings → Updates, or a checkout.
+
+**Building one.** `npm run release:local` puts the bridge in every build, and still bakes
+in this checkout's path, so your own install does not move. For another machine, leave the
+path out. On Linux it is a flag, because a plain `npm run build` is for the checkout it is
+run from:
+
+```bash
+npm run release:local -- --feed 'D:\try' --no-checkout   # a Windows installer
+npm run build -- --with-bundle                           # an AppImage
+```
+
+`--no-bundle` builds the shell alone. The Node is downloaded once and checked against
+nodejs.org's signed checksums each time, so a build needs the network. To try a bundle with
+no build at all, `node scripts/bundle.js`, then start the shell with
+`TGXCODE_BUNDLE_DIR=dist/bundle`. `mode` and `bridge-deploy` are its tests, and `npm test --
+--bundle` runs the live suite on a bundled bridge.
+
 ### Updating the desktop app
 
-The window around the page is the only installed part of TGXCode. `bridge/` and
-`web/` are read from the checkout, so they need no update; `app/` and the packaging
-fields of `package.json` do. The app can now take that update itself, instead of
+With a checkout, the window around the page is the only installed part of TGXCode.
+`bridge/` and `web/` are read from the checkout, so they need no update; `app/` and the
+packaging fields of `package.json` do. (An app that runs its own bridge gets all of it
+from the same update.) The app can now take that update itself, instead of
 `install.ps1` closing it and running an installer wizard.
 
 **The short version.** Land the change, then either press **Build update** in
@@ -3937,7 +3998,8 @@ profile is untouched either way, and so is anything in the bridge.
 **Your settings survive.** localStorage is in `%APPDATA%\tgxcode`, which an install
 leaves alone. So is `config.json` there, which the first launch of an updatable build
 copies from the one baked into the app, so that no update can move the bridge. To
-move it, edit that file, or run `install.ps1 -BridgeDir …`, which writes it.
+move it, use *Settings → Bridge*, edit that file, or run `install.ps1 -BridgeDir …`,
+which writes it.
 
 **A dev window** (`npm run dev`) shows the card and installs nothing, and a dev bridge's
 *Build update* is not offered. To try the flow on a branch, publish somewhere else:
@@ -3962,20 +4024,23 @@ npm run release:github                       # build, confirm, publish
 
 **It refuses rather than publish anything doubtful.** It needs `main`, a clean tree
 (untracked files count), HEAD on `origin/main`, and a version with no `-dev`. There
-is no `--allow-dev` and no `--feed`. It also refuses if a release or tag for that
+is no `--allow-dev`, `--feed` or `--no-bundle`. It also refuses if a release or tag for that
 version already exists, or if `build.publish` in `package.json` names a repository
 other than the one the app reads by default. Every refusal is listed at once.
 
 **What it does.** It clears the Windows-side staging directory
 (`%LOCALAPPDATA%\TGXCode-release`), and refuses if it cannot, so a file left
 locked there cannot leak an old build into a release. It then builds the NSIS
-installer exactly as `release:local` does, in a fresh staging directory with a fresh
-`npm install`. There is no lockfile, so `npm ci` has nothing to install from. It
+installer as `release:local` does, in a fresh staging directory with a fresh
+`npm install`. There is no lockfile, so `npm ci` has nothing to install from. Two things
+differ: no checkout path is baked in, because yours means nothing on another machine, and
+the bridge is compressed as far as it goes, which takes about five minutes. It
 uploads three assets under the names the app asks for:
 `releases/latest/download/latest.yml`, then the installer `latest.yml` names
 (`TGXCode-Setup-<version>.exe`), plus its `.blockmap`. The release is tagged
 `v<version>` at the exact commit. The notes give the full commit, the installer's
-sha256, the SmartScreen note, and the commits since the previous `v*` tag.
+sha256, the Node it carries with that one's sha256 and signer, the SmartScreen note, and
+the commits since the previous `v*` tag.
 
 **The order, so that no app sees half a release.** The release is created as a draft
 with the installer and blockmap, then `latest.yml` is uploaded last. The asset names
@@ -3996,9 +4061,8 @@ so the harness prompts too, `--dry-run` included, because an `ask` rule outranks
 any `allow`. This guards against an agent's mistake, not a determined one: none of
 it stops someone who edits the script or calls the GitHub API directly.
 
-**For now it ships the shell only**, like `release:local`. The bundled bridge
-(`scripts/bundle.js`) and the AppImage join it in later stages of the installer plan.
-The repository's releases have to be public, because the app holds no token. The
+**It ships the Windows installer only.** The AppImage joins it in a later stage of the
+installer plan. The repository's releases have to be public, because the app holds no token. The
 code is MIT-licensed (see `LICENSE`). The app downloads the whole installer each
 time; electron-updater's differential downloads would read this same feed, at the
 cost of one dependency.

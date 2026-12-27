@@ -144,6 +144,8 @@ let bridge = null;
     for (const f of ['bridge/secret-hook', 'bridge/sudo-askpass']) assert.ok(gitExec(f), `${f} is executable in git`);
     assert.strictEqual(fs.readlinkSync(path.join(dir, 'node/bin/npx')), '../lib/node_modules/npm/bin/npx-cli.js');
     assert.ok(!fs.existsSync(path.join(dir, '.git')));
+    assert.strictEqual(fs.readFileSync(path.join(dir, '.complete'), 'utf8'), `${VERSION}\n`);
+    assert.strictEqual(b.untar(plain).at(-1).name, '.complete', 'last, so that a tree without it is not whole');
     assert.ok(!fs.existsSync(path.join(dir, 'app', 'main.js')), 'the shell itself is not in it');
     ok('it extracts with its exec bits, its links and its bundle.json, and no checkout');
 

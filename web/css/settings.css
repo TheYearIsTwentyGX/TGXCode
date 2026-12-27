@@ -1425,6 +1425,8 @@
 
 /* Settings → Updates (web/settings/updates.js). */
 .upd-actions { flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-3); }
+/* Several lines, from whatever refused on the bridge's side. */
+.bridge-mode-error { white-space: pre-wrap; overflow-wrap: anywhere; }
 .upd-progress { display: block; width: 100%; max-width: 340px; height: 6px; margin-top: var(--sp-3); accent-color: var(--blue); }
 .upd-log {
     margin: var(--sp-3) 0 0;
