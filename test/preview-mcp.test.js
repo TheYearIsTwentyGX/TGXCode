@@ -288,7 +288,7 @@ setInterval(() => {}, 1000);
         const [cmd, args] = relay.playwrightCommand({});
         assert.match(path.basename(cmd), /^npx/);
         assert.deepStrictEqual(args, ['-y', '@playwright/mcp@latest'], 'the package the Playwright plugin runs');
-        assert.deepStrictEqual(relay.playwrightCommand({ TGXCODE_PLAYWRIGHT_MCP: '/opt/pw/cli.js' }), [process.execPath, ['/opt/pw/cli.js']]);
+        assert.deepStrictEqual(relay.playwrightCommand({ TGXCODE_PLAYWRIGHT_MCP: '/opt/pw/cli.js' }).slice(0, 2), [process.execPath, ['/opt/pw/cli.js']]);
         ok('Playwright MCP is started with only the relay as its browser setting');
     }
 

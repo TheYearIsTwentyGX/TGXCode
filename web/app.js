@@ -1328,6 +1328,9 @@ async function markInstance() {
         // it: it is the checkout the restart button pulls, and the cwd a session
         // started to sort that checkout out has to run in.
         state.root = h.root || '';
+        state.bundled = h.bundled === true;
+        state.bundleVersion = h.bundleVersion || '';
+        state.stableRoot = h.stableRoot || state.root;
         // The other way in to `homeDir`, and the earlier one: noteHome() reads
         // it off the user prefs file, which arrives well after first paint, so
         // until now a path drawn before that showed all 18 leading characters

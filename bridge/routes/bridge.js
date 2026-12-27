@@ -80,8 +80,15 @@ async function handle(req, res, url, pathname, seg, who) {
             // `~` in the shell's configured bridgeDir against. The Windows shell
             // compares these before it adopts a bridge it did not start: a port
             // answering is not proof it is answering for the right tree.
-            ...(local ? { root: cfg.ROOT, home: cfg.HOME } : {}),
+            //
+            // stableRoot is the path to write down: root, except from a bundle, whose
+            // root is one version's folder and is gone a few updates later.
+            ...(local ? { root: cfg.ROOT, stableRoot: cfg.STABLE_ROOT, home: cfg.HOME } : {}),
             worktree: cfg.IS_WORKTREE,
+            // Whether this bridge shipped inside the desktop app (bridge/config.js), and
+            // which build of it: the shell compares that with the one it carries.
+            bundled: cfg.BUNDLED,
+            bundleVersion: cfg.BUNDLED ? cfg.BUNDLE.version : null,
             // Whether sessions this bridge starts are given the task tools back.
             // False means a task list will usually be empty, which is worth a
             // client explaining rather than drawing as "no tasks". Says nothing
@@ -141,7 +148,7 @@ async function handle(req, res, url, pathname, seg, who) {
     if (pathname === '/api/restart' && req.method === 'GET') {
         return send(res, 200, {
             pid: process.pid, port: cfg.PORT, root: cfg.ROOT,
-            worktree: cfg.IS_WORKTREE, busy: pool.busyCount, atRisk: pool.atRiskCount,
+            worktree: cfg.IS_WORKTREE, bundled: cfg.BUNDLED, busy: pool.busyCount, atRisk: pool.atRiskCount,
             journal: restart.journal(),
         });
     }
@@ -165,7 +172,12 @@ async function handle(req, res, url, pathname, seg, who) {
         // --yes on every invocation regardless, because there is never a terminal
         // here to answer its dirty-bridge prompt at.
         const force = body.force === true;
-        const wantPull = body.pull !== false;
+        // A bundle has nothing to pull. Not asking is the ordinary case and just
+        // restarts; asking for it by name is refused rather than quietly skipped.
+        if (cfg.BUNDLED && body.pull === true) {
+            return send(res, 409, { blocked: true, pulled: null, problems: [restart.NOTHING_TO_PULL] });
+        }
+        const wantPull = !cfg.BUNDLED && body.pull !== false;
 
         // What is in the way, asked twice: before the pull so a refusal never
         // leaves the checkout moved, and after it because the pull takes a moment
@@ -303,7 +315,14 @@ async function handle(req, res, url, pathname, seg, who) {
     // for the page to compare with the shell it is running in, and a build of
     // one into the updates feed. Both local only — see remoteRefusal(): the
     // shell being compared is on this desktop, and the build runs on it.
+    //
+    // Neither means anything from a bundle: the shell and this bridge came out of one
+    // build, and there is no checkout to make another from.
     if (pathname === '/api/shell-build' && req.method === 'GET') {
+        if (cfg.BUNDLED) {
+            return send(res, 200, { bundled: true, version: cfg.BUNDLE.version, commit: cfg.BUNDLE.commit,
+                shellHash: null, canRelease: false, release: null });
+        }
         const now = Date.now();
         if (!shellBuildCache || now - shellBuildCache.at > 10_000) {
             shellBuildCache = { at: now, info: shellBuild.buildInfo(cfg.ROOT) };
@@ -316,6 +335,10 @@ async function handle(req, res, url, pathname, seg, who) {
     }
 
     if (pathname === '/api/shell-build/release' && req.method === 'POST') {
+        if (cfg.BUNDLED) {
+            return send(res, 409, { error: 'this bridge came with the desktop app, so there is no checkout to build from',
+                bundled: true });
+        }
         if (!isWsl()) {
             return send(res, 409, { error: 'the Windows installer is built from WSL; on Linux, npm run build' });
         }

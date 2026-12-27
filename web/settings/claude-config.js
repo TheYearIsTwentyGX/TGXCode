@@ -33,6 +33,7 @@ import { toast } from '../dom.js';
 import { shortPath } from '../format.js';
 import { cvSettingsNoteV } from '../quota.js';
 import { state } from '../state.js';
+import { repoScript } from '../bundle.js';
 import { grow } from '../composer/send.js';
 import { openHooksAt } from '../hooks/page.js';
 import { foldLabelV, isOpen, LONG } from './fold.js';
@@ -934,7 +935,7 @@ function claudeStatusLine() {
         <code class="cfg-raw-value">${line.command || JSON.stringify(line.value)}</code>
         ${line.ours
             ? html`<p class="settings-row-note">${'This app installed this one, to harvest the quota percentages. '}<code
-                >node scripts/install-quota-statusline.js --uninstall</code>${' takes it back out.'}</p>`
+                >${repoScript('install-quota-statusline.js')} --uninstall</code>${' takes it back out.'}</p>`
             : html`<p class="settings-row-note">${'Set outside this app. '}${claudeJsonLink('statusLine', 'Edit as JSON')}</p>`}
         <div class="settings-row-from">${`from ${CLAUDE_SCOPES[line.scope]}`}</div>
     </div>`;

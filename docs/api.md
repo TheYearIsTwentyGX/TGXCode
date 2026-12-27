@@ -431,7 +431,7 @@ The only unauthenticated route. Counts, a pid, and:
 
 ```json
 { "ok": true, "app": "tgxcode", "version": "1.0.0", "port": 45888, "dev": false,
-  "remote": false, "authRequired": true,
+  "bundled": false, "bundleVersion": null, "remote": false, "authRequired": true,
   "permissionModes": ["auto","acceptEdits","plan","manual","dontAsk","bypassPermissions"],
   "permissionModeKeep": true,
   "sessions": 120, "clients": 1, "pollingViewers": 0, "live": 4, "busy": 3, "atRisk": 0,
@@ -441,7 +441,18 @@ The only unauthenticated route. Counts, a pid, and:
 ```
 
 `app` is the string `"tgxcode"` — `"claude-sessions"` from a bridge that predates the
-rename. `busy` is a number: turns in flight. `atRisk` is a number, never more than `busy`:
+rename.
+
+`bundled` is a boolean: this bridge came inside the desktop app (`bundle.json` beside
+`bridge/`, written by `scripts/bundle.js`) and not from a git checkout. `bundleVersion` is
+**a string or null**: the app version it came with, such as `"1.0.519"`, and `null` from a
+checkout or when that file cannot be read. Both are absent from a bridge that predates
+them, which is a checkout. `version` is the same string as `bundleVersion` on a bundle
+and the constant `"1.0.0"` on a checkout, so **do not compare `version` to tell two
+bridges apart**. What a bundle answers differently is under `POST /api/restart`,
+`GET /api/shell-build` and `POST /api/shell-build/release`; everything else is the same.
+
+`busy` is a number: turns in flight. `atRisk` is a number, never more than `busy`:
 the turns a restart of this bridge would **end**. A turn running in the session host
 (`bridge/host.js`) survives a restart and is picked up by the next bridge on the same
 port, so it counts in `busy` and not in `atRisk`. Anything deciding whether a restart
@@ -478,7 +489,11 @@ from before the setting existed.
 terminal, VS Code) that Claude Code's own registry reports busy. Each bridge decides on
 its own, so two bridges may both hold a lock for one terminal session; that is harmless.
 
-`root` and `home` are included only for local callers. Read `permissionModes` rather
+`root`, `stableRoot` and `home` are strings included only for local callers. `root` is the
+directory this bridge is running out of, with symlinks resolved. `stableRoot` is the path
+to write down when something has to find this install later: the same as `root` on a
+checkout, and on a bundle the `…/tgxcode/app/current` link, because a bundle's `root` is
+one version's folder (`…/tgxcode/app/1.0.519`), which a later update deletes. Read `permissionModes` rather
 than hardcoding the list; a remote client should drop `bypassPermissions` and
 `dontAsk` from what it offers, because the bridge will refuse them.
 
@@ -8187,6 +8202,13 @@ into the copy's frontmatter too.
 detached, log, journal}`. **Local callers only.** Fast-forwards the checkout this
 bridge is serving and hands over to `scripts/restart-bridge.sh`.
 
+**On a bundled bridge** (`bundled: true` in `/api/health`) there is no checkout to pull.
+Leaving `pull` out, or `false`, restarts without one: `pulled` comes back `{ok: true,
+skipped: true, …}`, no git question is asked, and the only thing that can be in the way
+is `busy`. The bridge that comes back is whichever version `stableRoot` names by then,
+which may be newer than the one asked. `pull: true` is refused with the `409` below and
+one problem of kind `bundled`.
+
 **A `200` does not mean it restarted.** It means the script was launched and this
 process is about to be killed by it. Nothing can report the outcome, because the
 process that would report it is the one being replaced — see §*Things that will bite*
@@ -8211,6 +8233,7 @@ array of `{kind, text, files?}`, `kind` one of:
 | `dirty-bridge` | uncommitted tracked files under `bridge/`, which a restart would load | repo-relative paths |
 | `pull` | `git pull --ff-only` failed; `text` is git's own stderr | — |
 | `not-a-repo` | the checkout cannot be read as one | — |
+| `bundled` | `pull: true` was sent to a bundled bridge, which has nothing to pull | — |
 
 **On a `409` nothing was restarted — but the pull may have succeeded.** `pulled` is
 `null` when it was never attempted (something was already in the way) and an object
@@ -8232,8 +8255,9 @@ would be two kills racing for one port. `500` if the pull removed the script.
 
 ### `GET /api/restart`
 
-`→ {pid, port, root, worktree, busy, atRisk, journal}`. **Local callers only.** `busy` and
-`atRisk` are numbers with their `/api/health` meanings. `journal` is
+`→ {pid, port, root, worktree, bundled, busy, atRisk, journal}`. **Local callers only.**
+`worktree` and `bundled` are booleans, and `busy` and `atRisk` are numbers, all with their
+`/api/health` meanings. `journal` is
 up to the last 20 lines of `~/.cache/tgxcode/restart-<port>.log` as strings.
 
 This exists for the case a `POST` cannot report: a restart that refused. The script's
@@ -8266,12 +8290,19 @@ shell and is not visible through the bridge at all.
 
 Answers are remembered for ten seconds, except `release`, which is always current.
 
+**A bundled bridge** answers `{bundled: true, version, commit, shellHash: null, canRelease:
+false, release: null}`: `version` and `commit` are strings or null, and are what the
+bundle was built as. There is no `branch` or `dirty`. The shell and the bridge came out of
+one build, so there is nothing to compare; read `bundled` first and draw no "out of date".
+A checkout's answer has no `bundled` key.
+
 ### `POST /api/shell-build/release`
 
 `{}` → `202 {release}`, with `release` as above. **Local callers only.** Runs
 `scripts/release.js`: packages the Windows shell and publishes it to the updates folder,
 without closing or installing anything. A minute or two; poll `GET /api/shell-build`.
 
+`409 {error, bundled: true}` from a bundled bridge, which has no checkout to build from.
 `409 {error}` on a host that is not WSL, on a dev bridge (the feed is what the everyday
 window installs from), and for a second call while one runs (that one also carries
 `release`). Being accepted does not mean it will publish: the script refuses a dev build —

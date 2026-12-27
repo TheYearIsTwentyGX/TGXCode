@@ -11,6 +11,7 @@
 // aimed at / and it still earns its place.
 
 const http = require('http');
+const { readToken } = require('./token');
 
 const PORT = Number(process.argv[2] || 45901);
 
@@ -69,9 +70,7 @@ function check(name, got, want) {
     check('and so does the stream', events.status, 401);
 
     console.log('\n--- after pairing ---');
-    const paired = await call(`/pair?token=${require('fs').readFileSync(
-        require('path').join(require('os').homedir(),
-            '.local/share/tgxcode/token'), 'utf8').trim()}`, PHONE);
+    const paired = await call(`/pair?token=${readToken()}`, PHONE);
     check('pair redirects', paired.status, 303);
     const cookie = String(paired.headers['set-cookie']).split(';')[0];
     check('and the cookie then works',

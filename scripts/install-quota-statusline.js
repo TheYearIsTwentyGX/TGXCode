@@ -18,12 +18,18 @@
 //     setting, and `.claude/worktrees/<name>` is deleted when the work lands —
 //     which would leave a status line pointing at nothing.
 //
+// From a bundle, the same rule means writing the path through `current`, the link the
+// app moves at each update, because the version folder this runs from is deleted a few
+// updates later (cfg.STABLE_ROOT). There may be no `node` on PATH there either; the app
+// shows the command to run with the shipped one.
+//
 // `--uninstall` takes the key back out, and only if it is ours.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const cfg = require('../bridge/config');
 
 const SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 
@@ -45,6 +51,9 @@ function fail(msg) {
  * parent covers a copy of this repo that is not a git checkout at all.
  */
 function repoRoot() {
+    // Before asking git, which from a bundle would walk up and could answer with a
+    // dotfiles repository in $HOME.
+    if (cfg.BUNDLED) return cfg.STABLE_ROOT;
     const here = path.resolve(__dirname, '..');
     try {
         const common = execFileSync('git',

@@ -25,6 +25,11 @@ export const state = {
     dev: false,             // talking to a development bridge
     remote: false,          // this window reached the bridge from off-machine
     root: '',               // the checkout the bridge is serving, from /api/health
+    // Set when the bridge came with the app rather than from a checkout, all three
+    // from /api/health; web/bundle.js says what that changes.
+    bundled: false,
+    bundleVersion: '',
+    stableRoot: '',
     restart: null,          // the 409 the restart button is currently asking about
     pairInfo: null,         // what /api/pairing said this machine is reachable as
     sessions: [],

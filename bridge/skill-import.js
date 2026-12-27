@@ -71,6 +71,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const cfg = require('./config');
+const { npxCommand } = require('./npx');
 const { refuse } = require('./jsonfile');
 const { parseRepoInput, branchProblem } = require('./github-clone');
 const skills = require('./skills');
@@ -808,8 +809,9 @@ function runFind(q) {
     const cwd = path.join(cfg.CACHE_DIR, 'skills-cli');
     fs.mkdirSync(cwd, { recursive: true });
     const env = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', CI: '1', npm_config_yes: 'true', npm_config_update_notifier: 'false' };
+    const run = npxCommand(['-y', SKILLS_CLI, 'find', q], { env });
     return new Promise((resolve, reject) => {
-        execFile('npx', ['-y', SKILLS_CLI, 'find', q], { cwd, env, timeout: SEARCH_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
+        execFile(run.cmd, run.args, { cwd, env: run.env, timeout: SEARCH_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
             (err, stdout, stderr) => {
                 if (err && !stdout) {
                     if (err.code === 'ENOENT') return reject(refuse('unavailable', 'npx is not on this bridge’s PATH'));

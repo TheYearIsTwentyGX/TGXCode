@@ -41,6 +41,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const previewAgent = require('./preview-agent');
+const { npxCommand } = require('./npx');
 const { FrameReader, encodeFrame } = require('../app/preview-cdp');
 
 function flag(name) {
@@ -169,13 +170,15 @@ function refuseAsBrowser(req, socket) {
 
 // ── Playwright MCP ───────────────────────────────────────────────────────
 
-/** [command, args] for Playwright MCP. */
+/** [command, args, env] for Playwright MCP. */
 function playwrightCommand(env = process.env) {
     const spec = env.TGXCODE_PLAYWRIGHT_MCP || '@playwright/mcp@latest';
-    if (/\.(c|m)?js$/.test(spec)) return [process.execPath, [spec]];
+    if (/\.(c|m)?js$/.test(spec)) return [process.execPath, [spec], env];
     // npx beside the node running us: a login shell has none on PATH (bridge/launch.sh).
     const beside = path.join(path.dirname(process.execPath), process.platform === 'win32' ? 'npx.cmd' : 'npx');
-    return [fs.existsSync(beside) ? beside : 'npx', ['-y', spec]];
+    // From a bundle, the npx that shipped with it: bridge/npx.js.
+    const run = npxCommand(['-y', spec], { env, fallback: fs.existsSync(beside) ? beside : 'npx' });
+    return [run.cmd, run.args, run.env];
 }
 
 /** The environment Playwright MCP gets: ours, minus its own settings, plus the relay. */
@@ -193,8 +196,8 @@ function playwrightEnv(endpoint, env = process.env) {
 function main() {
     server.listen(0, '127.0.0.1', () => {
         const endpoint = `http://127.0.0.1:${server.address().port}/${TOKEN}`;
-        const [cmd, args] = playwrightCommand();
-        const child = spawn(cmd, args, { stdio: 'inherit', env: playwrightEnv(endpoint) });
+        const [cmd, args, env] = playwrightCommand();
+        const child = spawn(cmd, args, { stdio: 'inherit', env: playwrightEnv(endpoint, env) });
         child.on('error', (err) => {
             process.stderr.write(`[preview] could not start Playwright MCP (${cmd}): ${err.message}\n`);
             process.exit(1);

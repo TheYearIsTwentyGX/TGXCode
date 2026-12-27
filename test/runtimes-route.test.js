@@ -10,15 +10,14 @@
 // read it, as it may read /api/claude-version.
 
 const assert = require('assert');
-const fs = require('fs');
 const http = require('http');
-const os = require('os');
 const path = require('path');
+const { readToken } = require('./token');
 
 const runtimes = require('../bridge/runtimes');
 
 const PORT = Number(process.argv[2] || 45901);
-const TOKEN = fs.readFileSync(path.join(os.homedir(), '.local/share/tgxcode/token'), 'utf8').trim();
+const TOKEN = readToken();
 const LOCAL = { authorization: `Bearer ${TOKEN}`, 'X-TGXCode-Client': '1' };
 const PHONE = {
     ...LOCAL,

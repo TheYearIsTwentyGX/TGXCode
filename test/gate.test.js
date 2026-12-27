@@ -16,13 +16,13 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { readToken } = require('./token');
 const { spawn } = require('child_process');
 const { freePort } = require('./free-port');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.argv[2] || 45901);
-const TOKEN = fs.readFileSync(
-    path.join(os.homedir(), '.local/share/tgxcode/token'), 'utf8').trim();
+const TOKEN = readToken();
 
 function call(pathname, { headers = {}, method = 'GET', port = PORT } = {}) {
     return new Promise((resolve, reject) => {

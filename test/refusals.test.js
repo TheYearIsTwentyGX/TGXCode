@@ -8,10 +8,10 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { readToken } = require('./token');
 
 const PORT = Number(process.argv[2] || 45901);
-const TOKEN = fs.readFileSync(
-    path.join(os.homedir(), '.local/share/tgxcode/token'), 'utf8').trim();
+const TOKEN = readToken();
 
 const LOCAL = { authorization: `Bearer ${TOKEN}`, 'X-Claude-Sessions-Client': '1' };
 // A phone behind `tailscale serve`.

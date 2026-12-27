@@ -47,6 +47,7 @@
 import { html, render } from './vendor/preact.js';
 import { get, post } from './api.js';
 import { state } from './state.js';
+import { repoScript } from './bundle.js';
 import { dom, el, toast } from './dom.js';
 import { pad, shortPath } from './format.js';
 import { pullAndRestart } from './restart.js';
@@ -533,7 +534,7 @@ function quotaNoteLines() {
 
     if (sl && !sl.present) {
         line('sl', 'Percentages come from the Claude Code status line, which only runs in a terminal. To turn it on:');
-        out.push(html`<code key="sl-cmd">node scripts/install-quota-statusline.js</code>`);
+        out.push(html`<code key="sl-cmd">${repoScript('install-quota-statusline.js')}</code>`);
     } else if (sl && sl.present) {
         line('sl', `Updated ${fmtAge(quotaAge(sl.capturedAt))}`);
     }
@@ -642,9 +643,10 @@ export function renderQuotaRestart() {
         ? 'Waiting for the replacement to answer'
         // The checkout is in the tooltip: a path wrapped over three lines of a
         // 306px popover, and it is the same path every time.
-        : 'Pull and restart';
+        : state.bundled ? `Version ${state.bundleVersion || 'unknown'}` : 'Pull and restart';
     btn.title = busy
         ? 'Waiting for a bridge with a different pid to answer'
+        : state.bundled ? 'Restart the bridge that came with this app'
         : `Fast-forward ${state.root ? shortPath(state.root) : 'the checkout this bridge is serving'}, then restart it`;
 }
 
