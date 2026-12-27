@@ -1643,6 +1643,25 @@ tasks done and the merge order. Click the strip to open the Overview anyway; it
 folds again when the row changes. The Overview toggle, first among the
 conversation's toggles, hides it and brings it back.
 
+**Resizing the cards.** Every gap between two cards, except under the bar, is a
+handle: the pointer turns into a resize cursor over it, and a line shows in the
+gap. Drag it to move the edge, and the two cards either side change size. Each
+card has a floor: the rail 220px (and at most 480), the conversation 520, a side
+card 240 wide (120 tall when stacked), the Live Board 240 (and at most 640). An
+Overview dragged under its 320px folds to its strip and stays folded, here and
+after a reload. Drag the strip out to open it again, or click it. Side cards
+dragged among themselves keep their proportions rather than their widths, so a
+third card opening takes an even share. **Double-click a handle** to put that edge
+back where it was. From the keyboard, Tab to a handle and use the arrow keys
+(16px a press, 64 with Shift), Home and End for its limits, and Enter to reset it.
+
+A dragged width is what the card asks for, not a guarantee. When the window
+narrows, whatever you widened gives way first, then the Overview folds and the
+side cards stack as above, so widening something never folds or stacks the row.
+The sizes are kept in this window's local storage (`tgx.card.*`), the way the
+orchestrator page's split is, not in your settings file. At 980px and narrower
+only the rail's handle is left, since there is no row to share.
+
 In a window 980px wide or less the side cards lie over the conversation's right
 side, below its header, instead of narrowing it. In the desktop app, the bar
 card stops short of the window's own buttons, and the gap above the cards
