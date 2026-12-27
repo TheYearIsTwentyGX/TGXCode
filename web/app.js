@@ -87,6 +87,7 @@ import { showServers, wireServers } from './servers-pill.js';
 import { initTitlebar } from './titlebar.js';
 import { applyLayout, wireLayout } from './layout.js';
 import { cardsOn, paintToggles, wireCards } from './cards.js';
+import { wireCardResize } from './card-resize.js';
 import {
     answerAsk, answerAskFor, ASK_HEAD, isTyping, openFeedback, refreshAsk, renderAsk,
     resolveAsk, setPlanAside,
@@ -3116,6 +3117,7 @@ initTitlebar();
 // bar's first paint, which sorts its pills by the layout this settles.
 wireLayout();
 wireCards();
+wireCardResize();
 
 // The Settings panel and everything it draws are in web/settings/. These two
 // wire listeners that used to be registered here, and run at the same point.

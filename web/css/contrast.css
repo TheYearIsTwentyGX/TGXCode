@@ -73,3 +73,8 @@ select.settings-select, #set-scope, #set-project, #set-notes, #new-scrim select,
     outline: var(--bw) solid var(--outline-soft);
     outline-offset: calc(-1 * var(--bw));
 }
+
+/* The card layout's resize handles (cards.css) show a line under the pointer in
+   --s6, which on High contrast's black is too faint to find; the outline colour
+   is the line every card there is already drawn with. */
+:root[data-theme="contrast"] .card-handle:hover::after { background: var(--outline); }

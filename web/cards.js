@@ -20,6 +20,16 @@
 // `.main` as `data-side`, `data-conv` and `data-over`; the CSS turns those into
 // flex rules, and flexbox does the shares and the 240px floors.
 //
+// **The user's widths.** The handles in the gaps (web/card-resize.js) change
+// `sizes` below, which the repaint hands the planner as asks; the planner
+// answers with a width for every card but the one that fills the row, written
+// as `--conv-w`, `--over-w` and `--live-w` on `.main`, `--rail-user` on `.app`
+// and a `--card-weight` on each side card. They are kept in localStorage, one
+// key per card, beside the orchestrator page's splitter width: how this window
+// is arranged is the window's furniture, like which drawers are shut, not a
+// setting to carry to another machine, and the two instances on two ports are
+// two origins, so a dev window dragged about leaves the everyday one alone.
+//
 // **The header's toggles.** The panes' buttons are the icon toggles beside the
 // conversation's title in this layout. paintToggles() gives each its count, an
 // aria-label with the count ("Changes, 5") and a tooltip saying what a click
@@ -32,7 +42,7 @@
 import { dom } from './dom.js';
 import { state } from './state.js';
 import * as keys from './keys.js';
-import { planRow } from './card-plan.js';
+import { planRow, railWidth } from './card-plan.js';
 import { isUp } from './motion.js';
 
 const app = document.querySelector('.app');
@@ -52,6 +62,51 @@ export function openSideCards() {
     return [...dom.sideCards.children].filter(n => !n.hidden && !n.classList.contains('gone'));
 }
 
+// ── what the user dragged ────────────────────────────────────────────────
+
+const KEY = (k) => `tgx.card.${k}`;
+function readNum(k) {
+    try {
+        const v = Number(localStorage.getItem(KEY(k)));
+        return Number.isFinite(v) && v > 0 ? v : null;
+    } catch { return null; }
+}
+function readWeights() {
+    try {
+        const o = JSON.parse(localStorage.getItem(KEY('sides')) || '{}');
+        return o && typeof o === 'object' ? o : {};
+    } catch { return {}; }
+}
+
+/**
+ * The widths the handles set, in pixels, or null for the default; `overFold`
+ * is an Overview folded to its strip by hand; `sides` the side cards' weights
+ * by element id, 1 when missing. web/card-resize.js writes these and calls
+ * saveSizes() when a drag or key press ends.
+ */
+export const sizes = {
+    rail: readNum('rail'),
+    conv: readNum('conv'),
+    over: readNum('over'),
+    live: readNum('live'),
+    overFold: (() => { try { return localStorage.getItem(KEY('overFold')) === '1'; } catch { return false; } })(),
+    sides: readWeights(),
+};
+
+export function saveSizes() {
+    try {
+        for (const k of ['rail', 'conv', 'over', 'live']) {
+            if (sizes[k] == null) localStorage.removeItem(KEY(k));
+            else localStorage.setItem(KEY(k), String(Math.round(sizes[k])));
+        }
+        if (sizes.overFold) localStorage.setItem(KEY('overFold'), '1');
+        else localStorage.removeItem(KEY('overFold'));
+        const w = Object.entries(sizes.sides).filter(([, v]) => Number.isFinite(v) && v > 0 && Math.abs(v - 1) > 1e-3);
+        if (w.length) localStorage.setItem(KEY('sides'), JSON.stringify(Object.fromEntries(w.map(([k, v]) => [k, +v.toFixed(3)]))));
+        else localStorage.removeItem(KEY('sides'));
+    } catch { /* private window: the sizes last as long as the window does */ }
+}
+
 // ── the row ──────────────────────────────────────────────────────────────
 
 /** What the Overview wants: set by web/orchestrator-page.js, read each repaint. */
@@ -64,12 +119,22 @@ export function setOverviewWant(fn) { overWant = fn; layoutCards(); }
 // remember to reset it.
 let insisted = '';
 const rowKey = (open, live) => `${state.current ? state.current.sessionId : ''}|${open.map(n => n.id).join(',')}|${live ? 1 : 0}`;
-const liveDocked = () => !dom.live.hidden && dom.live.dataset.mode === 'dock';
+export const liveDocked = () => !dom.live.hidden && dom.live.dataset.mode === 'dock';
+
+/** Open the Overview in this row whether or not it has room: a click on the strip, or a drag out of it. */
+export function insistOverview() {
+    insisted = rowKey(openSideCards(), liveDocked());
+}
+
+/** Forget that: the Overview folded by hand folds in this row too. */
+export function foldOverview() {
+    insisted = '';
+}
 
 /** Open the Overview from its strip, and take focus to it if the strip had it. */
 export function expandOverview() {
     const had = document.activeElement === dom.overStrip;
-    insisted = rowKey(openSideCards(), liveDocked());
+    insistOverview();
     layoutCards();
     if (had) {
         requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -89,8 +154,22 @@ export function layoutCards() {
     frame = requestAnimationFrame(() => { frame = 0; paintRow(); });
 }
 
+/** Repaint the row now — for a drag, which is already inside its frame. */
+export function paintNow() {
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    paintRow();
+}
+
 /** The last arrangement written, so an unchanged answer writes nothing. */
 let painted = '';
+/** The last plan, for the handles: which card fills the row, and in what arrangement. */
+export let rowPlan = null;
+
+/** Called after every repaint, with the plan (null outside the card layout): the handles. */
+let afterPaint = () => {};
+export function onRowPainted(fn) { afterPaint = fn; }
+
+const WIDTHS = ['over', 'conv', 'live'];
 
 function paintRow() {
     const main = dom.main;
@@ -98,10 +177,14 @@ function paintRow() {
     if (!cardsOn()) {
         if (painted) {
             painted = '';
-            for (const k of ['side', 'conv', 'over']) delete main.dataset[k];
+            for (const k of ['side', 'conv', 'over', 'fill']) delete main.dataset[k];
             main.style.removeProperty('--side-n');
+            for (const k of WIDTHS) main.style.removeProperty(`--${k}-w`);
+            app.style.removeProperty('--rail-user');
         }
         dom.sideCards.hidden = true;
+        rowPlan = null;
+        afterPaint(null);
         return;
     }
     const open = openSideCards();
@@ -115,20 +198,35 @@ function paintRow() {
     let plan;
     if (conv) {
         let over = overWant();
-        if (over === 'auto' && insisted && insisted === rowKey(open, live)) over = 'open';
-        plan = planRow({ width: main.clientWidth, sides: open.length, live, over });
+        if (over === 'auto' && sizes.overFold) over = 'fold';
+        if (over !== 'none' && insisted && insisted === rowKey(open, live)) over = 'open';
+        plan = planRow({ width: main.clientWidth, sides: open.length, live, over, sizes });
     } else {
         // No conversation on screen — a preview opened with no session, or
         // made the whole window. What is open takes the row.
-        plan = { over: 'none', side: open.length ? 'fill' : 'none', conv: 'fill' };
+        plan = { over: 'none', side: open.length ? 'fill' : 'none', conv: 'fill', fill: 'sides', w: {} };
     }
-    const key = `${plan.side}/${plan.conv}/${plan.over}/${open.length}`;
-    if (key === painted) return;
-    painted = key;
-    main.dataset.side = plan.side;
-    main.dataset.conv = plan.conv;
-    main.dataset.over = plan.over;
-    main.style.setProperty('--side-n', String(open.length));
+    const rail = railWidth(sizes.rail, window.innerWidth);
+    const weights = open.map(n => sizes.sides[n.id] || 1);
+    const key = `${plan.side}/${plan.conv}/${plan.over}/${plan.fill}/${open.length}/`
+        + `${WIDTHS.map(k => plan.w[k] ?? '').join(',')}/${rail ?? ''}/${open.map((n, i) => `${n.id}:${weights[i]}`).join(',')}`;
+    rowPlan = plan;
+    if (key !== painted) {
+        painted = key;
+        main.dataset.side = plan.side;
+        main.dataset.conv = plan.conv;
+        main.dataset.over = plan.over;
+        main.dataset.fill = plan.fill;
+        main.style.setProperty('--side-n', String(open.length));
+        for (const k of WIDTHS) {
+            if (plan.w[k] != null) main.style.setProperty(`--${k}-w`, `${plan.w[k]}px`);
+            else main.style.removeProperty(`--${k}-w`);
+        }
+        if (rail != null) app.style.setProperty('--rail-user', `${rail}px`);
+        else app.style.removeProperty('--rail-user');
+        open.forEach((n, i) => n.style.setProperty('--card-weight', String(weights[i])));
+    }
+    afterPaint(plan);
 }
 
 // ── the header's toggles ─────────────────────────────────────────────────

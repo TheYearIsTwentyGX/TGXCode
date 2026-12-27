@@ -31,7 +31,7 @@
    empty and hidden in the activity layout, the glyphs that turn a pane's Hide,
    Refresh and Run into a card head's icon buttons stay behind their words, and
    the Suggested toggle and the Live Board's × belong to this layout only. */
-.side-cards, .card-glyph, .live-close, .live-count { display: none; }
+.side-cards, .card-glyph, .live-close, .live-count, .card-handles, .card-veil { display: none; }
 #btn-suggested[hidden] { display: none; }
 /* The Reviews toggle's count is this layout's; the activity layout's Reviews
    button stays as it was. */
@@ -51,7 +51,9 @@
     gap: var(--card-gap);
     padding: var(--card-gap);
     grid-template-rows: 50px minmax(0, 1fr);
-    grid-template-columns: var(--rail) minmax(0, 1fr);
+    /* The rail is as wide as its handle left it (`--rail-user`, web/cards.js),
+       else as the stylesheet says for this window. */
+    grid-template-columns: var(--rail-user, var(--rail)) minmax(0, 1fr);
 
     /* The preview maximized (preview.css): the rail column goes, and in the
        row only the preview's card is left. */
@@ -81,7 +83,7 @@
        cut every one of them off. The bar's background and radius draw the same
        without it. */
     & > .bar { overflow: visible; }
-    & .wordmark { min-width: calc(var(--rail) - var(--sp-7) - var(--sp-6) + var(--card-gap)); }
+    & .wordmark { min-width: calc(var(--rail-user, var(--rail)) - var(--sp-7) - var(--sp-6) + var(--card-gap)); }
     /* The views' segmented control was --s1 on the page ground; on the card it
        is a step up, and a view under the pointer a step above that. */
     & .bar-nav { background: var(--s2); }
@@ -122,10 +124,12 @@
     /* The conversation card fills the row until something opens beside it;
        then it is 600px, giving up to 80px before the side cards go under
        their floor; beside a stack it sits at 520 and gives up more only if
-       even that does not fit. `data-conv` is web/cards.js's. */
+       even that does not fit. `data-conv` is web/cards.js's, and so is
+       `--conv-w`: card-plan.js's width for it, which is the one its handle
+       was dragged to while the row has room. */
     & .main > .conv { flex: 1 1 0; }
-    & .main[data-conv="fixed"] > .conv { flex: 0 1 600px; min-width: 520px; }
-    & .main[data-conv="floor"] > .conv { flex: 0 1 520px; min-width: 0; }
+    & .main[data-conv="fixed"] > .conv { flex: 0 1 var(--conv-w, 600px); min-width: 520px; }
+    & .main[data-conv="floor"] > .conv { flex: 0 1 var(--conv-w, 520px); min-width: 0; }
     /* dashboard.css lets a conversation beside the docked board shrink to
        nothing; here the row's arithmetic decides that. */
 
@@ -139,7 +143,10 @@
     }
     & .main[data-side="stack"] > .side-cards { flex: 1 1 0; flex-direction: column; min-width: var(--side-min); }
     & .main[data-side="fill"] > .side-cards { flex: 1 1 0; }
-    & .side-cards > * { flex: 1 1 0; display: flex; flex-direction: column; }
+    /* Equal shares until a handle between two of them moves: then each has
+       its weight (`--card-weight`, web/cards.js), wide in a row, tall in a
+       stack. */
+    & .side-cards > * { flex: var(--card-weight, 1) 1 0; display: flex; flex-direction: column; }
     & .main[data-side="row"] > .side-cards > * { min-width: var(--side-min); }
     & .side-cards > [hidden] { display: none; }
 
@@ -221,6 +228,9 @@
        so the splitter goes and the worker drawer lies over the conversation
        card's transcript and composer. */
     & .main > .orch-page { flex: 1 1 0; min-width: 320px; overflow-y: auto; }
+    /* Beside side cards, which fill the row, it is as wide as card-plan.js
+       says: its share, or what its handle was dragged to. */
+    & .main[data-fill="sides"] > .orch-page { flex: 0 1 var(--over-w, 320px); }
     & .main:not([data-over="card"]) > .orch-page { display: none; }
     & .conv-main[data-orch-page] { display: flex; }
     & .conv-main[data-orch-page]::before, & .conv-main > .orch-split { display: none; }
@@ -420,6 +430,56 @@
         & .lgroup-head { background: var(--s1); }
     }
 }
+
+/* ── the resize handles ──────────────────────────────────────────────── */
+/* One strip in each gap between two cards (web/card-resize.js lays them over
+   the gaps; they are not in the row), with a line that shows itself under the
+   pointer and turns blue while held or focused — the orchestrator page's
+   splitter (orchestrator.css), across the row. Vertical between cards side by
+   side, horizontal between stacked ones. */
+.app:not([data-layout="activity"]) {
+    & .card-handles { display: contents; }
+    & .card-handle {
+        position: fixed;
+        z-index: 6;
+        cursor: col-resize;
+        touch-action: none;
+        outline: none;
+    }
+    & .card-handle[data-dir="y"] { cursor: row-resize; }
+    & .card-handle::after {
+        content: "";
+        position: absolute;
+        top: var(--sp-9);
+        bottom: var(--sp-9);
+        left: 50%;
+        width: 2px;
+        translate: -50% 0;
+        border-radius: var(--pill);
+        background: transparent;
+        transition: background var(--dur-fast) var(--ease-standard);
+    }
+    & .card-handle[data-dir="y"]::after {
+        inset: 50% var(--sp-9) auto;
+        width: auto;
+        height: 2px;
+        translate: 0 -50%;
+    }
+    & .card-handle:hover::after { background: var(--s6); }
+    & .card-handle:is(:focus-visible, [data-dragging])::after { background: var(--blue); }
+
+    /* While a drag lasts: nothing selects, and a veil over the window keeps
+       the terminal and the preview's frame from taking the pointer. */
+    & .card-veil:not([hidden]) {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: var(--z-over);
+        cursor: col-resize;
+    }
+    & .card-veil[data-dir="y"] { cursor: row-resize; }
+}
+body.cards-resizing { user-select: none; }
 
 /* A side card too narrow for "Since your last message" on one line. */
 @container sidecard (max-width: 340px) {
