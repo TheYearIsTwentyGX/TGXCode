@@ -324,6 +324,17 @@ and `electron .` is the normal way to try an `app/main.js` change. On WSL there 
 no `node_modules` on purpose: the shell has to be a Windows build, packaged from the
 Windows-side staging directory, and `npm start` finds the built executable.
 
+## Never publish a GitHub release without the user's approval
+
+**Do not run `npm run release:github`, `node scripts/release.js --github`, or
+`gh release create`/`upload`/`edit`/`delete` for this repository unless the user
+approved that release in this conversation.** Every installed copy set to *GitHub
+releases* fetches and runs what it publishes. Approval of other work ("go ahead",
+"land it") does not count, and never pass `--yes`, which exists for the user's own
+scripts. `--dry-run` is always fine. `.claude/settings.json` lists these commands
+under `permissions.ask`, so the harness asks as well (docs/manual.md §Updating the
+desktop app).
+
 ## The old name is still wired in, on purpose
 
 The app was **Claude Sessions** before it was TGXCode. Every old spelling is still

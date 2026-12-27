@@ -19,6 +19,7 @@
     "wiki:publish": "bash scripts/publish-wiki.sh",
     "build": "node scripts/build.js",
     "release:local": "node scripts/release.js",
+    "release:github": "node scripts/release.js --github",
     "icon": "node app/make-icon.js --preview",
     "dist": "electron-builder --publish never"
   },

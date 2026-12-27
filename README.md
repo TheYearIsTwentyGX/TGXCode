@@ -614,6 +614,7 @@ in Settings.
 | `npm run screenshots` | Regenerate `docs/screenshots/` — the README's pictures — from invented demo data on a bridge of its own. Needs Playwright, which is deliberately not a dependency; see [`docs/manual.md`](docs/manual.md) §Screenshots. |
 | `npm run build` | Package the app — electron-builder on Linux, `install.ps1` from WSL. |
 | `npm run release:local` | Build a shell update for the installed app to pick up; closes nothing. See docs/manual.md §Updating the desktop app. |
+| `npm run release:github` | Publish the shell as a GitHub release, the feed the app reads under *GitHub releases*. The user runs it; agents only with the user's approval. `--dry-run` says what it would do. |
 
 Two rules worth knowing before you send a patch:
 
@@ -825,7 +826,8 @@ Two rules worth knowing before you send a patch:
 | `scripts/start.js` | `npm start` — finds the built app and launches it, on WSL or Linux |
 | `scripts/setup.sh` | A new machine from bare Ubuntu to a built app — packages, Node on both sides, Claude Code, `.wslconfig`, the build |
 | `scripts/build.js` | `npm run build` — `install.ps1` from WSL, electron-builder on Linux |
-| `scripts/release.js` | `npm run release:local` — build the Windows shell without closing the app, and publish it to the updates folder; `--info` prints what a build would be |
+| `scripts/release.js` | `npm run release:local` — build the Windows shell without closing the app, and publish it to the updates folder; `--github` is `release:github`; `--info` prints what a build would be |
+| `scripts/release-github.js` | `release:github`'s refusals, asset names, release notes and publish order (draft, latest.yml last, then latest), with git and gh passed in |
 | `scripts/win.js` | Helpers for reaching the Windows side from WSL |
 | `scripts/restart-bridge.sh` | `npm run restart` — restart the everyday bridge onto new code, and the nightly cron's entry point |
 | `scripts/land.sh` | `npm run land` — merge a worktree's PR, fast-forward the main checkout, restart the bridge if `bridge/` changed |
