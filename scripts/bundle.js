@@ -34,7 +34,7 @@
 // **--ref, because the version names a commit.** `1.0.519` means the 519th commit on
 // main, and the shell deploys a version once and never again. buildInfo() calls a
 // tree clean when `app/` and package.json are, so a half-finished edit under `web/`
-// could otherwise ship as 1.0.519 and stay there. scripts/release.js passes HEAD.
+// could otherwise ship as 1.0.519 and stay there. forShell() passes HEAD.
 //
 // **The tar is written here, not by `tar`.** No dependencies (CLAUDE.md), and the
 // system's tar is GNU on one host and bsdtar on the other, with different flags for
@@ -432,6 +432,9 @@ function build({ out, node = null, version = null, ref = null, quality = DEFAULT
     const entries = [...files, ...(node ? node.entries : []),
         { name: 'bundle.json', mode: 0o644, data: Buffer.from(JSON.stringify(meta, null, 2) + '\n') }];
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    // Last, whatever it sorts as: app/bridge-deploy.js takes a tree with this in it to be
+    // whole. tar cannot tell a stream cut between two files from the end of the archive.
+    entries.push({ name: '.complete', mode: 0o644, data: Buffer.from(`${meta.version}\n`) });
 
     const C = zlib.constants;
     const plain = tar(entries, mtime);
@@ -447,6 +450,18 @@ function build({ out, node = null, version = null, ref = null, quality = DEFAULT
     const manifestFile = path.join(out, MANIFEST);
     fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
     return { file, manifestFile, manifest, count: entries.length };
+}
+
+/**
+ * The bridge to pack into a build of the shell, under that build's version: `info` is
+ * buildInfo()'s. From the commit when that version names one (the header, --ref). Both
+ * places that package the shell come through here.
+ */
+async function forShell(info, { out, quality, log = console.log }) {
+    const node = await fetchNode('lts', { log });
+    const made = build({ out, node, version: info.version, ref: info.dirty || info.branch !== 'main' ? null : 'HEAD', quality });
+    log(`bridge ${made.manifest.version} with Node ${node.version}, ${(made.manifest.size / 1e6).toFixed(1)} MB`);
+    return made.manifest;
 }
 
 async function main() {
@@ -473,5 +488,5 @@ if (require.main === module) {
 
 module.exports = {
     SHIP, TARBALL, MANIFEST, NODE_RELEASE_KEYS, trackedFiles, shippedFiles, checkReferences,
-    tar, untar, header, dearmor, verifySums, nodeEntries, fetchNode, build,
+    tar, untar, header, dearmor, verifySums, nodeEntries, fetchNode, build, forShell,
 };

@@ -51,6 +51,7 @@ import { renderConvToolbarSettings, renderToolbarSettings } from './toolbar.js';
 import { windowCard, windowSettingsAvailable } from './window.js';
 import { layoutPicker, themePicker } from './appearance.js';
 import { updatesCard, updatesSettingsAvailable } from './updates.js';
+import { bridgeModeAvailable, bridgeModeCard } from './bridge-mode.js';
 
 // Whether this window can be driven by an agent (web/preview-agent.js): the
 // desktop shell, new enough. Read here rather than imported from that module,
@@ -504,6 +505,13 @@ export const SETTINGS = [
         title: 'Updates', section: 'updates', category: 'workspace',
         when: () => updatesSettingsAvailable(),
         card: () => updatesCard(),
+    },
+    // Which bridge the desktop shell runs, kept by the shell too — see
+    // web/settings/bridge-mode.js.
+    {
+        title: 'Bridge', section: 'bridge', category: 'workspace',
+        when: () => bridgeModeAvailable(),
+        card: () => bridgeModeCard(),
     },
     {
         title: 'Snippets', section: 'snippets', category: 'input', node: 'setGSnippets',

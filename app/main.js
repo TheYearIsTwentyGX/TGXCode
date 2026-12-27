@@ -33,6 +33,11 @@ const { PreviewGrants, originOf, popupBounds, previewUserAgent, embeddedSignInRe
 const { Updater } = require('./updater');
 const { Readable } = require('stream');
 const { guardWillFrameNavigate, installBackstop } = require('./frame-guard');
+const {
+    DEFAULT_CHECKOUT, readConfig, writeConfig, resolveMode, expandHome, servesConfigured,
+    startDir, needsDeploy, switchMode,
+} = require('./bridge-mode');
+const { BridgeDeployer } = require('./bridge-deploy');
 
 // ── the shell's own log ──────────────────────────────────────────────────
 //
@@ -159,14 +164,19 @@ function usePort(port) {
     ORIGIN = `http://127.0.0.1:${PORT}`;
 }
 
-// Where the bridge lives. Override in config.json next to this file or with
-// TGXCODE_DIR, which is what you want when running from a worktree
-// rather than the checkout.
+// Where the bridge lives is app/bridge-mode.js: a checkout named in config.json or with
+// TGXCODE_DIR, which is what you want when running from a worktree rather than the
+// checkout, or the one this build carries.
 const DEFAULTS = {
     distro: '',                              // Windows only; empty = WSL's default distro
-    bridgeDir: '~/Other/claude-sessions',
     port: DEFAULT_PORT,
 };
+
+// The bridge this build carries, if it carries one (scripts/bundle.js puts it together,
+// and `extraResources` in package.json packs it). TGXCODE_BUNDLE_DIR is for trying one
+// with `electron .`.
+const BUNDLE_DIR = process.env.TGXCODE_BUNDLE_DIR
+    || (app.isPackaged ? path.join(process.resourcesPath, 'bridge') : null);
 
 // Windows means "the bridge is across a WSL boundary"; anything else means it is
 // on this machine. Checked here rather than in each caller so the two spawns
@@ -180,27 +190,34 @@ let bridgePid = null;   // the pid this app started, so we only shut that one do
 
 // ── config ───────────────────────────────────────────────────────────────
 
+// The one that is written to. The other, beside this file, is install.ps1's.
+const profileConfig = () => path.join(app.getPath('userData'), 'config.json');
+
+let cfg = null;        // what is in force: loadConfig's, or Settings' (bridge-mode-set)
+let deployer = null;   // app/bridge-deploy.js, for the distro in it
+
 function loadConfig() {
-    const cfg = { ...DEFAULTS };
-    for (const p of [path.join(__dirname, 'config.json'),
-        path.join(app.getPath('userData'), 'config.json')]) {
-        let raw;
-        try { raw = fs.readFileSync(p, 'utf8'); } catch { continue; } // optional file
-        try {
-            // Windows editors and PowerShell's -Encoding UTF8 leave a BOM, which
-            // JSON.parse rejects. Silently dropping the config over one invisible
-            // byte is a miserable way to fail, so strip it.
-            Object.assign(cfg, JSON.parse(raw.replace(/^﻿/, '')));
-        } catch (err) {
-            console.error(`[tgxcode] ignoring ${p}: ${err.message}`);
-        }
+    const said = {};
+    for (const p of [path.join(__dirname, 'config.json'), profileConfig()]) {
+        Object.assign(said, readConfig(p, (line) => shellLog(line)));
     }
-    if (process.env.TGXCODE_DIR) cfg.bridgeDir = process.env.TGXCODE_DIR;
+    if (said.mode !== undefined && !['bundled', 'checkout'].includes(said.mode)) {
+        shellLog(`ignoring mode ${JSON.stringify(said.mode)} in config.json: it is "bundled" or "checkout"`);
+    }
+    const cfg = { ...DEFAULTS, ...said };
     if (process.env.TGXCODE_DISTRO) cfg.distro = process.env.TGXCODE_DISTRO;
     // The environment wins: it is how `npm run dev` hands this window its own
     // instance without editing the installed config.
     if (process.env.TGXCODE_PORT) cfg.port = Number(process.env.TGXCODE_PORT);
     usePort(cfg.port);
+
+    deployer = new BridgeDeployer({ bundleDir: BUNDLE_DIR, viaWsl: VIA_WSL, distro: cfg.distro });
+    Object.assign(cfg, resolveMode({
+        config: said, env: process.env, hasBundle: Boolean(deployer.manifest),
+        // Only here on Linux, where looking is free and no install wrote config.json.
+        legacyCheckout: !VIA_WSL && fs.existsSync(
+            path.join(expandHome(DEFAULT_CHECKOUT, app.getPath('home')), 'bridge', 'launch.sh')),
+    }));
     return cfg;
 }
 
@@ -271,7 +288,7 @@ function startBridge(cfg) {
     // launch.sh finds a node first: a login shell does not read ~/.bashrc, which
     // is where nvm puts itself, so plain `node` is not on PATH here.
     const script = [
-        `cd ${shellQuote(cfg.bridgeDir)} || exit 1`,
+        `cd ${shellQuote(startDir(cfg))} || exit 1`,
         `mkdir -p ${LOG_DIR}`,
         // Both names: the checkout it launches may predate the rename.
         `export TGXCODE_PORT=${PORT} CLAUDE_SESSIONS_PORT=${PORT}`,
@@ -324,108 +341,95 @@ function shellQuote(p) {
 // pointed at a port by `npm run dev` and serves whatever checkout started it,
 // which is the whole point of having one.
 
-/** A WSL path with a leading `~` expanded against the bridge's own $HOME. */
-function expandHome(p, home) {
-    const s = String(p || '').replace(/\/+$/, '');
-    if (!home) return s;
-    if (s === '~') return home;
-    if (s.startsWith('~/')) return `${home}/${s.slice(2)}`;
-    return s;
-}
+// Whether one is ours is servesConfigured in app/bridge-mode.js. Nothing is lost when an old
+// bridge that cannot say is taken for the wrong one: a restart from the right tree is the
+// correct outcome either way.
+
+/** The bridge we are configured for, in words. */
+const configured = (cfg) => (cfg.mode === 'bundled' ? 'the one that came with this app' : cfg.bridgeDir);
 
 /**
- * Is this bridge serving the checkout we are configured for?
+ * Take the everyday port back from a bridge serving the wrong tree: { ok, health }.
  *
- * A bridge too old to report `root` cannot answer the question, and on the
- * everyday port an unverifiable bridge is treated as the wrong one: it is
- * restarted from the configured directory, which is where it should have been
- * running in the first place. Nothing is lost by that — a restart from the right
- * tree is the correct outcome either way, and turns in flight are protected by
- * the shutdown endpoint refusing while any is running.
- */
-function servesConfigured(health, cfg) {
-    if (!health || !health.root) return false;
-    return health.root.replace(/\/+$/, '') === expandHome(cfg.bridgeDir, health.home);
-}
-
-/** Ask a bridge to stand down. 409 means it is mid-turn and will not. */
-function askShutdown(pid) {
-    return new Promise((resolve) => {
-        const req = http.request(`${ORIGIN}/api/shutdown?pid=${pid}`, {
-            method: 'POST',
-            headers: { 'X-TGXCode-Client': '1', 'X-Claude-Sessions-Client': '1', 'Content-Length': '0' },
-            timeout: 4000,
-        }, (res) => {
-            res.resume();
-            res.on('end', () => resolve(res.statusCode));
-        });
-        req.on('timeout', () => { req.destroy(); resolve(0); });
-        req.on('error', () => resolve(0));
-        req.end();
-    });
-}
-
-/**
- * Take the everyday port back from a bridge serving the wrong checkout.
+ * By running the right one's scripts/restart-bridge.sh, which is what Settings → Bridge
+ * and `npm run restart` do. Turns in the session host carry on under the new bridge
+ * (bridge/host.js), and the script refuses while one is running outside it, which would
+ * die with its bridge. That is waited for rather than shot, with the reason on
+ * screen. Three minutes is long enough for an ordinary turn to land and short enough that
+ * a stuck one does not leave a window saying nothing.
  *
- * Only ever through /api/shutdown, never a kill: that endpoint answers 409 while
- * a turn is in flight. A turn running in the session host would survive the
- * bridge going (bridge/host.js), but the shutdown gate is deliberately the
- * stricter `busy` rather than `atRisk` — a window closing means nobody is left to
- * answer an approval — and a turn started with no host still dies with its bridge.
- * So a squatter with work running is waited for rather than shot, with the reason
- * on screen. Three minutes
- * is long enough for an ordinary turn to land and short enough that a stuck one
- * does not leave a window saying nothing.
+ * This used to ask over /api/shutdown. That needs the bridge's token, which is on the
+ * other side of WSL, so since there has been one the answer was always 401.
  */
 async function reclaimPort(cfg, health, onStatus) {
-    const where = health.root || 'an unknown checkout';
     const deadline = Date.now() + 180_000;
+    let where = health.root || 'an unknown checkout';
 
     for (;;) {
-        const code = await askShutdown(health.pid);
-        if (code === 200 || code === 0) break;   // stood down, or already gone
-
-        if (code !== 409 || Date.now() > deadline) {
+        const r = await deployer.restart(startDir(cfg), PORT).catch((err) => ({ ok: false, error: err.message }));
+        const now = await ping();
+        if (now && servesConfigured(now, cfg)) return { ok: true, health: now };
+        if (!r.waiting || Date.now() > deadline) {
             return {
                 ok: false,
-                error: `The bridge on ${PORT} is serving ${where}, not `
-                    + `${cfg.bridgeDir}, and would not stand down`
-                    + `${code === 409 ? ' — it still has a turn running' : ''}.\n\n`
-                    + `Finish or stop that work, or end it by hand inside WSL:\n`
-                    + `  kill ${health.pid}\n\n`
-                    + `then reopen TGXCode.`,
+                error: `The bridge on ${PORT} is serving ${where}, not ${configured(cfg)}, `
+                    + `and could not be replaced.\n\n${r.error || 'Something else took the port first.'}\n\n`
+                    + (now ? `Finish or stop its work, or end it by hand inside WSL:\n  kill ${now.pid}\n\nthen reopen TGXCode.`
+                        : 'Reopen TGXCode to try again.'),
             };
         }
 
-        const fresh = await ping();
-        if (!fresh) break;                       // it went away on its own
-        if (servesConfigured(fresh, cfg)) return { ok: true, adopted: fresh };
+        const n = (now && (now.atRisk ?? now.busy)) || 1;
+        where = (now && now.root) || where;
         onStatus(`Waiting for the bridge on ${PORT} to finish.`,
-            `It is serving ${where}, not the checkout this app is configured for `
-            + `(${cfg.bridgeDir}), so it cannot be used — but it has `
-            + `${fresh.busy || 1} turn${fresh.busy === 1 ? '' : 's'} in flight and `
+            `It is serving ${where}, not ${cfg.mode === 'bundled' ? configured(cfg)
+                : `the checkout this app is configured for (${cfg.bridgeDir})`}, so it cannot be used — but it has `
+            + `${n} turn${n === 1 ? '' : 's'} in flight and `
             + `stopping it would end them.\n\n`
             + `This window takes the port over as soon as that work finishes.`);
-        await new Promise(r => setTimeout(r, 3000));
+        await new Promise(res => setTimeout(res, 3000));
     }
+}
 
-    // Standing down is asynchronous; the socket has to be free before we bind it.
-    const gone = Date.now() + 15_000;
-    while (Date.now() < gone) {
-        if (!await ping(600)) return { ok: true };
-        await new Promise(r => setTimeout(r, 400));
+/**
+ * Bundled mode: put the bridge this build carries in place, and learn where that is. Null,
+ * or why it could not. Moving `current` leaves a bridge already running as it is; it
+ * is on the new version from its next restart.
+ */
+async function deployBundled(cfg, onStatus) {
+    onStatus('Checking the bridge that came with this app…');
+    let shown = 0;
+    try {
+        const d = await deployer.deploy({
+            onProgress: (f) => {
+                // A step at a time: each one is a page load.
+                const pct = Math.floor(f * 10) * 10;
+                if (pct <= shown && shown) return;
+                shown = pct || 1;
+                onStatus(`Installing the bridge${VIA_WSL ? ' inside WSL' : ''}… ${pct}%`);
+            },
+        });
+        cfg.appDir = d.appDir;
+        if (d.changed) shellLog(`bridge ${d.version} is in ${d.appDir}${d.previous ? `, after ${d.previous}` : ''}`);
+        return null;
+    } catch (err) {
+        shellLog(`could not deploy the bridge: ${err.message}`);
+        return err.message;
     }
-    return {
-        ok: false,
-        error: `The bridge on ${PORT} agreed to stop but is still answering.\n\n`
-            + `Inside WSL:\n  kill ${health.pid}\n\nthen reopen TGXCode.`,
-    };
 }
 
 /** Ensure a bridge is answering *for the configured checkout*, starting one if needed. */
 async function ensureBridge(cfg, onStatus) {
     let health = await ping();
+
+    const carried = deployer.manifest && deployer.manifest.version;
+    if (needsDeploy(health, cfg, { everyday: PORT === DEFAULT_PORT, carried })) {
+        const error = await deployBundled(cfg, onStatus);
+        // One of ours is still a working bridge, whatever became of the newer one.
+        if (error && !servesConfigured(health, cfg)) return { ok: false, error, deploy: true };
+        health = await ping();   // unpacking takes long enough for this to have changed
+        if (error && !health) return { ok: false, error, deploy: true };
+    }
 
     // Adopting whatever is on the port is right for a development instance and
     // wrong for the everyday one — see the note above.
@@ -434,13 +438,10 @@ async function ensureBridge(cfg, onStatus) {
     }
 
     if (health) {
-        onStatus(`Another checkout is on ${PORT} — taking it back…`);
+        onStatus(`Another bridge is on ${PORT} — taking it back…`);
         const reclaimed = await reclaimPort(cfg, health, onStatus);
-        if (!reclaimed.ok) return { ok: false, error: reclaimed.error, portHeld: true };
-        // It may have been replaced by the right one while we waited.
-        if (reclaimed.adopted) {
-            return { ok: true, health: reclaimed.adopted, started: false };
-        }
+        return reclaimed.ok ? { ok: true, health: reclaimed.health, started: true }
+            : { ok: false, error: reclaimed.error, portHeld: true };
     }
 
     onStatus('Starting the bridge inside WSL…');
@@ -457,7 +458,7 @@ async function ensureBridge(cfg, onStatus) {
             return {
                 ok: false,
                 portHeld: true,
-                error: `Started a bridge in ${cfg.bridgeDir}, but ${PORT} is being `
+                error: `Started a bridge in ${startDir(cfg)}, but ${PORT} is being `
                     + `answered by one serving ${health.root || 'an unknown checkout'}.\n\n`
                     + `Something else claimed the port first. Inside WSL:\n`
                     + `  kill ${health.pid}\n\nthen reopen TGXCode.`,
@@ -1235,6 +1236,79 @@ ipcMain.handle('updates-dismiss', (event) => {
     return updatesView();
 });
 
+// ---------------------------------------------------------------------------
+// Which bridge
+// ---------------------------------------------------------------------------
+// Settings → Bridge. The rules are app/bridge-mode.js; this is who may ask, and the
+// window. The choice is kept in the profile's config.json, which is read before there is
+// any bridge to ask.
+
+let switching = null;   // { progress }, while a switch is under way
+
+/** Why Settings may not change it here, or null. */
+function modeLockedReason() {
+    if (PORT !== DEFAULT_PORT) {
+        return `This is the dev window on :${PORT}, which shows whatever bridge is there.`;
+    }
+    if (process.env.TGXCODE_DIR) return 'TGXCODE_DIR is set, and decides this whatever is chosen here.';
+    return null;
+}
+
+const modeView = () => ({
+    mode: cfg.mode,
+    why: cfg.why,
+    bridgeDir: cfg.bridgeDir || null,
+    appDir: cfg.appDir || null,
+    carried: deployer.manifest ? deployer.manifest.version : null,
+    locked: modeLockedReason(),
+    viaWsl: VIA_WSL,
+    switching,
+});
+
+ipcMain.handle('bridge-mode-get', (event) => {
+    if (!fromShell(event) || !cfg) return { ok: false, error: 'refused' };
+    return { ok: true, state: modeView() };
+});
+
+ipcMain.handle('bridge-mode-set', async (event, want) => {
+    if (!fromShell(event) || !cfg || !want || !['bundled', 'checkout'].includes(want.mode)) {
+        return { ok: false, error: 'refused' };
+    }
+    if (want.mode === 'checkout' && (typeof want.bridgeDir !== 'string' || !want.bridgeDir.trim())) {
+        return { ok: false, error: 'Name the checkout’s folder.' };
+    }
+    const locked = modeLockedReason();
+    if (locked || switching) return { ok: false, error: locked || 'Already switching.' };
+
+    switching = { progress: null };
+    const push = () => sendToShell('bridge-mode-state', modeView());
+    push();
+    try {
+        const r = await switchMode({ mode: want.mode, bridgeDir: String(want.bridgeDir || '').trim() }, {
+            cfg, deployer, file: profileConfig(), port: PORT,
+            start: (c) => ensureBridge(c, () => {}),
+            onProgress: (f) => {
+                const pct = Math.floor(f * 100) / 100;
+                if (pct === switching.progress) return;
+                switching.progress = pct;
+                push();
+            },
+        });
+        cfg = r.cfg;
+        shellLog(`bridge mode: ${r.ok ? `now ${cfg.mode}, ${startDir(cfg)}${r.waiting ? ', from the next start' : ''}` : r.error}`);
+        // Another bridge serves another web/, so the page starts over. Not when it is the
+        // same one still running.
+        if (r.ok && !r.waiting && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(ORIGIN);
+        return { ok: r.ok, error: r.error || null, waiting: r.waiting === true };
+    } catch (err) {
+        shellLog(`bridge mode: ${err.message}`);
+        return { ok: false, error: err.message };
+    } finally {
+        switching = null;
+        push();
+    }
+});
+
 // Install on quit: hold the quit just long enough to check the file and start
 // the installer, then let it go. `installing` stops the second pass through here
 // — app.quit() fires before-quit again — and a Restart to update, which has
@@ -1256,7 +1330,7 @@ app.whenReady().then(async () => {
     console.log(`TGXCode shell ${app.getVersion()}`);
     // Before the window, so no guest exists yet to miss the user agent.
     setUpPreviewSession();
-    const cfg = loadConfig();
+    cfg = loadConfig();
     const win = createWindow();
     // Before the bridge: a shell that cannot reach its bridge is the one most in
     // need of an update it can still install.
@@ -1278,15 +1352,37 @@ app.whenReady().then(async () => {
             setStatus(`Nothing is being served on ${PORT}.`, result.error);
             return;
         }
+        const kept = profileConfig();
+        const other = `Or run it from a git checkout, by putting this in ${kept}:\n`
+            + `  { "mode": "checkout", "bridgeDir": "~/path/to/TGXCode" }`;
+        if (result.deploy) {
+            setStatus('The bridge could not be installed.', `${result.error}\n\n${other}`);
+            return;
+        }
+        if (cfg.mode === 'bundled') {
+            setStatus('The bridge would not start.',
+                `Tried to run bridge/launch.sh in ${startDir(cfg)}`
+                + `${cfg.distro ? ` on WSL distro ${cfg.distro}` : ''}.\n\n`
+                + `Output from ~/.cache/tgxcode/bridge-${PORT}.log:\n${result.error}\n\n${other}`);
+            return;
+        }
         setStatus('The bridge would not start.',
             `Tried to run bridge/launch.sh in ${cfg.bridgeDir}`
             + `${cfg.distro ? ` on WSL distro ${cfg.distro}` : ''}.\n\n`
             + `Output from ~/.cache/tgxcode/bridge-${PORT}.log:\n${result.error}\n\n`
             + `Check that the path exists inside WSL and that node is on PATH there. `
             + `Set a different location in config.json next to this app, or in `
-            + `${path.join(app.getPath('userData'), 'config.json')}:\n`
+            + `${kept}:\n`
             + `  { "bridgeDir": "~/Other/claude-sessions", "distro": "Ubuntu" }`);
         return;
+    }
+
+    // No config.json said which bridge, so write down what was settled on: a later build
+    // that carries none, or a checkout that turns up, must not change it. A choice the
+    // environment or a dev window made is not written, and neither is the old default.
+    if (cfg.mode === 'bundled' && cfg.why === 'default' && !modeLockedReason()) {
+        try { writeConfig(profileConfig(), { mode: 'bundled' }); }
+        catch (err) { shellLog(`could not write the bridge mode: ${err.message}`); }
     }
 
     win.loadURL(ORIGIN);
