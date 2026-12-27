@@ -190,9 +190,9 @@ function arrange(parent, nodes, before) {
 // `hidden`, which those painters own — and which the palette reads, so a hidden
 // button's entry is still offered whenever the button would have been.
 //
-// Shown means one of two spots (Layout A): Changes and Terminal, the panes you
-// flip between while reading, are a segmented control beside the title
-// (CONV_SEG), and every other button is a row of the ⋯ menu after it. `group`
+// Shown means one of two spots: Changes, Reviews and Terminal are among the card
+// toggles beside the title (CARD_SEG), and every other button is a row of the ⋯
+// menu after them. `group`
 // is which of the menu's three runs a row sits in; a button moves within its
 // run and not out of it, and a run with nothing showing takes its divider with
 // it (transcript.css).
@@ -216,8 +216,7 @@ function convLayout() {
     return inGroups(resolveLayout(CONV_TOOLBAR, BOOT_PREFS.toolbar && BOOT_PREFS.toolbar.conversation));
 }
 
-const CONV_SEG = new Set(['changes', 'terminal']);
-// The card layout's toggles (web/cards.js), one per side card the header opens,
+// The header's card toggles (web/cards.js), one per side card the header opens,
 // in the order the cards sit in — not the layout's order, which a card never
 // jumps out of. Suggested and Preview are not placed buttons; the rest can still
 // be hidden from Settings like any other.
@@ -227,13 +226,8 @@ const CARD_SEG_IDS = new Set(['changes', 'reviews', 'terminal']);
 function paintConvToolbar() {
     const groups = dom.convMoreMenu.querySelectorAll(':scope > .conv-act-group');
     const layout = convLayout();
-    const cards = !isActivity();
-    const inSeg = cards ? CARD_SEG_IDS : CONV_SEG;
-    // Preview is not a placed button: it opens a panel rather than a pane, and
-    // has nowhere else to be put, so it is always the control's last tab.
-    arrange(dom.convSeg, cards ? CARD_SEG.map(k => dom[k])
-        : [...layout.filter(o => CONV_SEG.has(o.def.id)).map(o => dom[o.def.node]), dom.btnPreviewTab], null);
-    groups.forEach((g, n) => arrange(g, layout.filter(o => !inSeg.has(o.def.id) && o.def.group === n)
+    arrange(dom.convSeg, CARD_SEG.map(k => dom[k]), null);
+    groups.forEach((g, n) => arrange(g, layout.filter(o => !CARD_SEG_IDS.has(o.def.id) && o.def.group === n)
         .map(o => dom[o.def.node]), null));
     for (const { def, place: where } of layout) dom[def.node].toggleAttribute('data-bar-hidden', where === 'hidden');
     paintConvMore();

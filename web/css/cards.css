@@ -1,43 +1,39 @@
 /* web/css/cards.css
  *
- * The card layout: `appearance.layout: "classic"`, the default (Layout A).
- * Every section of the window is a card of its own on the page ground — the
- * top bar across the whole width, the sessions rail, an orchestrator's
- * Overview, the conversation, and each side card beside it (Changes, Reviews,
- * Suggested, Checklist, Images, Terminal, Preview, then the Live Board pinned
- * last). Cards are --s1 on --bg, 10px apart, with a --r-lg radius and a
- * `var(--bw)` line that only High contrast draws (contrast.css).
+ * The cards, in both layouts (`appearance.layout`). Every section of the window
+ * is a card of its own on the page ground: the bar, or the activity layout's
+ * column of views; the sessions rail; an orchestrator's Overview; the
+ * conversation; and each side card beside it (Changes, Reviews, Suggested,
+ * Checklist, Images, Terminal, Preview, then the Live Board pinned last). Cards
+ * are --s1 on --bg, 10px apart, with a --r-lg radius and a `var(--bw)` line that
+ * only High contrast draws (contrast.css).
  *
- * **One scope.** Every rule here is nested under `.app:not([data-layout=
- * "activity"])`, so the activity layout (activity.css) is untouched by it and
- * the cards could be given to it later by changing that one selector. The
- * bridge stamps `data-layout` only for the activity layout (layoutHtml in
- * bridge/prefs.js); classic gets no attribute, so this applies at first paint.
+ * **Three scopes.** What the layouts share is under `.app.app`; what only the
+ * cards layout has (its bar, its rail's groups, its conversation header) is
+ * under `.app:not([data-layout="activity"])`; and the little the activity layout
+ * needs beside the cards is under `.app[data-layout="activity"]`, the rest of it
+ * being activity.css. The class is doubled so the shared rules weigh the same
+ * (0,2,0) as the other two, and beat the files linked before this one the way a
+ * layout's own rules do. The bridge stamps `data-layout` as it serves the page
+ * (layoutHtml in bridge/prefs.js), so this is right at first paint.
  *
- * **What is CSS and what is not.** The side cards live in the conversation's
- * row in index.html, where the activity layout wants them; web/layout.js moves
- * them into `#side-cards` (and the Overview out beside the conversation) for
- * this layout, the way it moves nodes for the other. Which of them are open
- * and how the row shares its width is web/cards.js: it writes a few attributes
- * on `.main` (see "the row" below) and flexbox does the arithmetic — equal
- * shares, and the 240px floor on each side card.
+ * **What is CSS and what is not.** The side cards are in the conversation's box
+ * in index.html; web/layout.js moves them into `#side-cards`, and the Overview
+ * out beside the conversation. Which of them are open and how the row shares its
+ * width is web/cards.js: it writes a few attributes on `.main` (see "the row"
+ * below) and flexbox does the arithmetic — equal shares, and the 240px floor on
+ * each side card.
  *
- * Linked last, so at equal specificity it wins; the scope adds (0,2,0) to every
- * selector anyway. Narrow windows are at the end of this file rather than in
- * narrow.css, which is linked before it. Tokens only.
+ * Linked last, so at equal specificity it wins. Narrow windows are at the end of
+ * this file rather than in narrow.css, which is linked before it. Tokens only.
  */
 
-/* Outside the card layout these are not drawn at all: the side-card row is
-   empty and hidden in the activity layout, the glyphs that turn a pane's Hide,
-   Refresh and Run into a card head's icon buttons stay behind their words, and
-   the Suggested toggle and the Live Board's × belong to this layout only. */
+/* Drawn only where a rule below says so: the glyphs that turn a pane's Hide,
+   Refresh and Run into icon buttons belong to a side card's head, and the Live
+   Board's count and × to the board docked as a card. */
 .side-cards, .card-glyph, .live-close, .live-count, .card-handles, .card-veil { display: none; }
-#btn-suggested[hidden] { display: none; }
-/* The Reviews toggle's count is this layout's; the activity layout's Reviews
-   button stays as it was. */
-.app[data-layout="activity"] #reviews-tab-count { display: none; }
 
-.app:not([data-layout="activity"]) {
+.app.app {
     /* The gap between cards, and the inset of the whole window. */
     --card-gap: var(--sp-5);
     /* The pane inset inside a card is smaller than the 28px a pane had when it
@@ -50,14 +46,8 @@
 
     gap: var(--card-gap);
     padding: var(--card-gap);
-    grid-template-rows: 50px minmax(0, 1fr);
-    /* The rail is as wide as its handle left it (`--rail-user`, web/cards.js),
-       else as the stylesheet says for this window. */
-    grid-template-columns: var(--rail-user, var(--rail)) minmax(0, 1fr);
 
-    /* The preview maximized (preview.css): the rail column goes, and in the
-       row only the preview's card is left. */
-    &:is([data-preview-max="1"], [data-focus="1"]) { grid-template-columns: minmax(0, 1fr); }
+    /* The preview maximized (preview.css): in the row only its card is left. */
     &[data-preview-max="1"] .side-cards > :not(.preview) { display: none; }
 
     /* ── the cards ───────────────────────────────────────────────────── */
@@ -71,42 +61,11 @@
         min-height: 0;
         overflow: hidden;
     }
-
-    /* ── the top bar ─────────────────────────────────────────────────── */
-    /* A card the width of the window. The wordmark is as wide as the rail
-       under it, less the bar's padding and gap and plus the gap between the
-       rail and the conversation, so the search box starts on the
-       conversation card's left edge. */
-    & > .bar { padding: 0 var(--sp-5) 0 var(--sp-7); }
-    /* Not clipped, unlike the cards under it: the Update, Usage, Phone installs
-       and More popovers hang below the bar's 50px, so overflow:hidden here
-       cut every one of them off. The bar's background and radius draw the same
-       without it. */
+    /* The bar is not clipped, unlike the other cards: the Update, Usage, Phone
+       installs and More popovers hang off it, below its 50px or beside the
+       60px column, so overflow:hidden here cut every one of them off. Its
+       background and radius draw the same without it. */
     & > .bar { overflow: visible; }
-    & .wordmark { min-width: calc(var(--rail-user, var(--rail)) - var(--sp-7) - var(--sp-6) + var(--card-gap)); }
-    /* The views' segmented control was --s1 on the page ground; on the card it
-       is a step up, and a view under the pointer a step above that. */
-    & .bar-nav { background: var(--s2); }
-    & :is(.bar-nav > .bar-btn, #bar-more):not(.on):hover { background: var(--s3); }
-
-    /* ── the rail ────────────────────────────────────────────────────── */
-    /* A card, and the project groups inside it step up to --s2, so a row's
-       hover steps up again to --s3. A nested group (an orchestrator's
-       workers, a project's scheduled runs) steps back down to --s1, which is
-       a change of surface either way. */
-    & > .rail { padding: var(--sp-5) var(--sp-4) var(--sp-4); }
-    & .rail-group { background: var(--s2); border-radius: var(--r); }
-    & .group-head:hover { background: var(--s3); }
-    & .strip { --row-bg: var(--s2); }
-    & .strip:hover { background: var(--s3); --row-bg: var(--s3); }
-    & .strip[aria-current="true"] { background: var(--blue-cont); --row-bg: var(--blue-cont); }
-    & .strip[aria-current="true"]:hover { background: var(--blue-cont-hover); --row-bg: var(--blue-cont-hover); }
-    & .rail-group.nested { background: var(--s1); border-radius: var(--r-sm); }
-    & .rail-group.nested > .group-head:hover { background: var(--s2); }
-    & .rail-group.nested .strip { --row-bg: var(--s1); }
-    & .rail-group.nested .strip:hover { background: var(--s2); --row-bg: var(--s2); }
-    & .rail-group.nested .strip[aria-current="true"] { background: var(--blue-cont); --row-bg: var(--blue-cont); }
-    & .mini:hover { background: var(--s5); }
 
     /* ── the row ─────────────────────────────────────────────────────── */
     /* `.main` holds no ground of its own any more: it is the row the cards
@@ -154,7 +113,6 @@
     & .main > .live[data-mode="dock"][data-dock="side"] { flex: 0 0 var(--live-w); border-left: 0; }
 
     /* ── inside the conversation card ────────────────────────────────── */
-    & .conv-head { padding: var(--sp-7) var(--sp-7) var(--sp-2) var(--pane-x); }
     & .scroll::before { background: linear-gradient(var(--s1), transparent); }
 
     /* Left-aligned rather than centred in the card: tool rows, diffs and the
@@ -174,24 +132,6 @@
         & .ev-time { display: none; }
     }
 
-    /* The header: one line of title, truncated, with the toggles and ⋯ beside
-       it; then one line of facts, faded at its end rather than wrapped. The
-       servers pill stays outside the faded part, so its menu is not clipped. */
-    & .conv-title-row { flex-wrap: nowrap; }
-    & .conv-title { flex: 1 1 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    & .conv-sub-row { flex-wrap: nowrap; }
-    & .conv-sub-row > .conv-sub {
-        display: flex;
-        flex: 0 1 auto;
-        flex-wrap: nowrap;
-        min-width: 0;
-        margin: 0;
-        overflow: hidden;
-        white-space: nowrap;
-        mask-image: linear-gradient(to right, var(--bg) calc(100% - var(--sp-9)), transparent);
-    }
-    & .conv-sub-row > .conv-sub > * { flex: none; }
-
     & .ask-dock { --dock-extra: 0px; }
     & .ask-dock-inner { max-width: none; margin: 0; }
 
@@ -200,7 +140,6 @@
        one pill group on --s2. Pressed is the blue container. The names are the
        buttons' aria-labels and tooltips (paintToggles in web/cards.js). */
     & .conv-actions { margin-top: 0; align-self: center; }
-    & .conv-title-row { align-items: center; }
     & .conv-seg .icon-btn {
         gap: var(--sp-2);
         min-width: 34px;
@@ -431,13 +370,83 @@
     }
 }
 
+/* ── the cards layout ────────────────────────────────────────────────── */
+/* `appearance.layout: "classic"`, the default: a bar across the top, and the
+   rail and the row under it. */
+.app:not([data-layout="activity"]) {
+    grid-template-rows: 50px minmax(0, 1fr);
+    /* The rail is as wide as its handle left it (`--rail-user`, web/cards.js),
+       else as the stylesheet says for this window. */
+    grid-template-columns: var(--rail-user, var(--rail)) minmax(0, 1fr);
+    /* No rail beside a maximized preview (preview.css) or the focused board. */
+    &:is([data-preview-max="1"], [data-focus="1"]) { grid-template-columns: minmax(0, 1fr); }
+
+    /* ── the top bar ─────────────────────────────────────────────────── */
+    /* A card the width of the window. The wordmark is as wide as the rail
+       under it, less the bar's padding and gap and plus the gap between the
+       rail and the conversation, so the search box starts on the
+       conversation card's left edge. */
+    & > .bar { padding: 0 var(--sp-5) 0 var(--sp-7); }
+    & .wordmark { min-width: calc(var(--rail-user, var(--rail)) - var(--sp-7) - var(--sp-6) + var(--card-gap)); }
+    /* The views' segmented control was --s1 on the page ground; on the card it
+       is a step up, and a view under the pointer a step above that. */
+    & .bar-nav { background: var(--s2); }
+    & :is(.bar-nav > .bar-btn, #bar-more):not(.on):hover { background: var(--s3); }
+
+    /* ── the rail ────────────────────────────────────────────────────── */
+    /* A card, and the project groups inside it step up to --s2, so a row's
+       hover steps up again to --s3. A nested group (an orchestrator's
+       workers, a project's scheduled runs) steps back down to --s1, which is
+       a change of surface either way. */
+    & > .rail { padding: var(--sp-5) var(--sp-4) var(--sp-4); }
+    & .rail-group { background: var(--s2); border-radius: var(--r); }
+    & .group-head:hover { background: var(--s3); }
+    & .strip { --row-bg: var(--s2); }
+    & .strip:hover { background: var(--s3); --row-bg: var(--s3); }
+    & .strip[aria-current="true"] { background: var(--blue-cont); --row-bg: var(--blue-cont); }
+    & .strip[aria-current="true"]:hover { background: var(--blue-cont-hover); --row-bg: var(--blue-cont-hover); }
+    & .rail-group.nested { background: var(--s1); border-radius: var(--r-sm); }
+    & .rail-group.nested > .group-head:hover { background: var(--s2); }
+    & .rail-group.nested .strip { --row-bg: var(--s1); }
+    & .rail-group.nested .strip:hover { background: var(--s2); --row-bg: var(--s2); }
+    & .rail-group.nested .strip[aria-current="true"] { background: var(--blue-cont); --row-bg: var(--blue-cont); }
+    & .mini:hover { background: var(--s5); }
+
+    /* ── the conversation card's header ──────────────────────────────── */
+    & .conv-head { padding: var(--sp-7) var(--sp-7) var(--sp-2) var(--pane-x); }
+    /* The header: one line of title, truncated, with the toggles and ⋯ beside
+       it; then one line of facts, faded at its end rather than wrapped. The
+       servers pill stays outside the faded part, so its menu is not clipped. */
+    & .conv-title-row { flex-wrap: nowrap; align-items: center; }
+    & .conv-title { flex: 1 1 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    & .conv-sub-row { flex-wrap: nowrap; }
+    & .conv-sub-row > .conv-sub {
+        display: flex;
+        flex: 0 1 auto;
+        flex-wrap: nowrap;
+        min-width: 0;
+        margin: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        mask-image: linear-gradient(to right, var(--bg) calc(100% - var(--sp-9)), transparent);
+    }
+    & .conv-sub-row > .conv-sub > * { flex: none; }
+}
+
+/* ── the activity layout ─────────────────────────────────────────────── */
+/* Its grid is in base.css and its column, rail and breadcrumb strip in
+   activity.css. The rail's own popovers — the version, phone and DevBrowser
+   pills at its foot — are wider than it is and open over the row, so its card
+   does not clip either; its list scrolls inside itself. */
+.app[data-layout="activity"] > .rail { overflow: visible; }
+
 /* ── the resize handles ──────────────────────────────────────────────── */
 /* One strip in each gap between two cards (web/card-resize.js lays them over
    the gaps; they are not in the row), with a line that shows itself under the
    pointer and turns blue while held or focused — the orchestrator page's
    splitter (orchestrator.css), across the row. Vertical between cards side by
    side, horizontal between stacked ones. */
-.app:not([data-layout="activity"]) {
+.app.app {
     & .card-handles { display: contents; }
     & .card-handle {
         position: fixed;
@@ -487,7 +496,8 @@ body.cards-resizing { user-select: none; }
     .ch-scope .ch-short { display: inline; }
 }
 
-/* The bar as the window's titlebar (base.css § the bar as the titlebar). The
+/* The cards layout's bar as the window's titlebar (base.css § the bar as the
+   titlebar; the activity layout's drag strip is there too). The
    caption buttons are the OS's, drawn at the window's top right (top left on
    macOS) on the page ground, as tall as the bar card and the gap above it:
    `--tb-h`, which web/titlebar.js reads to size them, so it is a plain length
@@ -515,7 +525,7 @@ html[data-titlebar="custom"][data-platform="darwin"] .app:not([data-layout="acti
    stay in reach, and clear of the Live Board if that is open. A row with no
    conversation in it (data-side="fill") is left as it is. */
 @media (max-width: 980px) {
-    .app:not([data-layout="activity"]) {
+    .app.app {
         & .main { position: relative; }
         & .main[data-conv] > .conv { flex: 1 1 0; min-width: 0; }
         & .main:not([data-side="fill"]) > .side-cards:not([hidden]) {

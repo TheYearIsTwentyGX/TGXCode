@@ -1,4 +1,4 @@
-// How the card layout's row shares its width — pure, so test/card-plan.test.js
+// How the row of cards shares its width, in both layouts — pure, so test/card-plan.test.js
 // can pin it without a browser. web/cards.js measures the row, asks this, and
 // writes the answer onto `.main` as attributes and widths; web/css/cards.css
 // turns those into flex rules, and flexbox does what is left (the side cards'
@@ -7,7 +7,10 @@
 //
 // The row, left to right: the orchestrator's Overview (a card, a 56px strip, or
 // nothing), the conversation, the side cards, and the Live Board pinned last at
-// 300px. The rail is not in it; it is a column of the window's own grid.
+// 300px. The rail is not in it; it is a column of the window's own grid, and so
+// is the activity layout's 60px column of views before the rail. So the row is
+// planned the same way in both layouts, and only what stands left of it differs
+// (LEAD).
 //
 // What gives way when the row is short, in order:
 //
@@ -50,9 +53,12 @@ export const STRIP = 56;
 /** How far past its own width the strip has to be dragged to open. */
 export const OPEN_AT = 64;
 /** The rail, a column of the window's grid rather than a card in the row. */
-export const RAIL = 304;
 export const RAIL_MIN = 220;
 export const RAIL_MAX = 480;
+/** The activity layout's column of views, before the rail. Never resized. */
+export const COLUMN = 60;
+/** What stands left of the rail in each layout, its gap included. */
+export const LEAD = { classic: 0, activity: COLUMN + GAP };
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 /** A stored width worth using: a positive finite number, else null. */
@@ -148,15 +154,22 @@ export function planRow({ width, sides, live, over, sizes = {} }) {
 }
 
 /**
- * The rail's width for a window `windowWidth` wide, from the one the user
- * dragged it to (`null`: never dragged, so the stylesheet's own --rail). Held
- * between RAIL_MIN and RAIL_MAX, and narrower still if the window would
- * otherwise leave the conversation under its floor.
+ * The widest the rail can be in a window `windowWidth` wide: RAIL_MAX, or less
+ * where that would leave the conversation under its floor, and never under
+ * RAIL_MIN. `lead` is what stands left of it (LEAD).
  */
-export function railWidth(want, windowWidth) {
+export function railMax(windowWidth, lead = 0) {
+    return clamp(windowWidth - lead - 3 * GAP - CONV_MIN, RAIL_MIN, RAIL_MAX);
+}
+
+/**
+ * The rail's width, from the one the user dragged it to (`null`: never dragged,
+ * so the stylesheet's own --rail).
+ */
+export function railWidth(want, windowWidth, lead = 0) {
     const w = asked(want);
     if (w == null) return null;
-    return Math.round(clamp(w, RAIL_MIN, Math.min(RAIL_MAX, windowWidth - 3 * GAP - CONV_MIN)));
+    return Math.round(clamp(w, RAIL_MIN, railMax(windowWidth, lead)));
 }
 
 /**

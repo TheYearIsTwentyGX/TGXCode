@@ -1,7 +1,7 @@
-// The card layout's resize handles: one in each gap between two cards that sit
-// side by side (or one above the other, when the side cards are stacked), the
-// top bar excepted. Drag one, or focus it and use the arrow keys; double-click
-// it or press Enter to put that boundary back.
+// The resize handles: one in each gap between two cards that sit side by side
+// (or one above the other, when the side cards are stacked), the top bar and the
+// activity layout's column of views excepted. Drag one, or focus it and use the
+// arrow keys; double-click it or press Enter to put that boundary back.
 //
 // **Where they are.** Not in the row. `.main` is a flex row with a 10px `gap`,
 // and its children are the panes themselves; a handle among them would take a
@@ -31,10 +31,10 @@
 
 import { dom } from './dom.js';
 import {
-    CONV_MIN, GAP, LIVE_MAX, LIVE_MIN, OVER_MIN, RAIL_MAX, RAIL_MIN, SIDE_MIN, SIDE_MIN_H, STRIP,
-    movePair, moveSplit, overDrag,
+    CONV_MIN, GAP, LIVE_MAX, LIVE_MIN, OVER_MIN, RAIL_MIN, SIDE_MIN, SIDE_MIN_H, STRIP,
+    movePair, moveSplit, overDrag, railMax,
 } from './card-plan.js';
-import { cardsOn, foldOverview, insistOverview, liveDocked, onRowPainted, openSideCards, paintNow, rowPlan, saveSizes, sizes } from './cards.js';
+import { foldOverview, insistOverview, liveDocked, onRowPainted, openSideCards, paintNow, railLead, rowPlan, saveSizes, sizes } from './cards.js';
 import { holdPaneInsets, releasePaneInsets } from './transcript/layout.js';
 
 const app = document.querySelector('.app');
@@ -149,7 +149,7 @@ function ensureLayer() {
 }
 
 function placeHandles(plan) {
-    const list = cardsOn() && plan !== null ? boundaries(plan) : [];
+    const list = boundaries(plan);
     const seen = new Set();
     for (const b of list) {
         seen.add(b.id);
@@ -205,11 +205,11 @@ const len = (el, dir) => {
     return dir === 'x' ? r.width : r.height;
 };
 
-const railMax = () => Math.max(RAIL_MIN, Math.min(RAIL_MAX, window.innerWidth - 3 * GAP - CONV_MIN));
+const railCeiling = () => railMax(window.innerWidth, railLead());
 
 /** The value a handle reports: the size of the card before it, and how far that can go. */
 function range(b) {
-    if (b.kind === 'rail') return { name: NAMES.rail, now: len(railCard, 'x'), min: RAIL_MIN, max: railMax() };
+    if (b.kind === 'rail') return { name: NAMES.rail, now: len(railCard, 'x'), min: RAIL_MIN, max: railCeiling() };
     if (b.kind === 'split') {
         const a = b.cards[b.index];
         const c = b.cards[b.index + 1];
@@ -258,7 +258,7 @@ function apply(s, d) {
     s.d = d;
     const b = s.b;
     if (b.kind === 'rail') {
-        sizes.rail = Math.round(Math.min(Math.max(s.a0 + d, RAIL_MIN), railMax()));
+        sizes.rail = Math.round(Math.min(Math.max(s.a0 + d, RAIL_MIN), railCeiling()));
     } else if (b.kind === 'split') {
         const w = moveSplit(s.weights, b.index, { a: s.a0, b: s.b0, d, min: b.dir === 'x' ? SIDE_MIN : SIDE_MIN_H });
         b.cards.forEach((n, i) => { sizes.sides[n.id] = w[i]; });

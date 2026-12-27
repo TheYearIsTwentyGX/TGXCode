@@ -82,7 +82,7 @@ export const LAYOUTS = [
     { id: 'classic', name: 'Cards',
         blurb: 'Every section a card; Changes, Reviews, Suggested, Terminal and Preview open beside the conversation.' },
     { id: 'activity', name: 'Activity bar',
-        blurb: 'Views in a column down the left; a breadcrumb strip and a side panel for Changes, Terminal and Preview.' },
+        blurb: 'The same cards, with the views in a column down the left and a breadcrumb strip on the conversation.' },
 ];
 
 /** The `layouts` control: one radio card per layout. */

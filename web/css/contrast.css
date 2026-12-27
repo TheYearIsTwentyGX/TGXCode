@@ -54,27 +54,26 @@ select.settings-select, #set-scope, #set-project, #set-notes, #new-scrim select,
 .pv-group, .pv-tab.on, .term-tab.on, .hkp-recipes, .hkp-recipe, .hkp-fm-yaml, .hkp-ev-n,
 .skp-pre, .skp-step, .skp-card, .skp-dest-grid, .skp-will-dest, .skp-results-panel,
 .skp-risk-skill, .code-block, .del-what, .restart-problems > li, .cfg-sub .cfg-reach,
-/* The activity layout (activity.css): its column, the rail on --s1, the side
-   panel, the strip's pills and the rail's chips. The column's buttons are
-   `.bar-btn` and already above. */
-.app[data-layout="activity"] .bar, .app[data-layout="activity"] .rail, .side, .side-empty,
+/* The activity layout (activity.css): the strip's pills and the rail's chips.
+   Its column and rail are cards, below; the column's buttons are `.bar-btn` and
+   already above. */
 .crumb-k, .srv-pill, .app[data-layout="activity"] .conv-sub > .pr, .rail-chip[aria-pressed="true"], .rail-chip:hover,
 .app[data-layout="activity"] #quota-pill:hover, .layout-sketch i,
-/* The card layout (cards.css): every card on the page ground — the bar, the
-   rail, the Overview and its strip, the conversation, the side cards and the
+/* The cards of both layouts (cards.css): every card on the page ground — the
+   bar or the column, the rail, the Overview and its strip, the conversation, the side cards and the
    Live Board beside them, and a board or the preview given the row — the
    header's pressed toggles, and what the cards step up to inside. */
-.app:not([data-layout="activity"]) > :is(.bar, .rail),
-.app:not([data-layout="activity"]) .main > :is(.conv, .orch-page, .over-strip, .preview, .dash, .live, .notes,
+.app > :is(.bar, .rail),
+.app .main > :is(.conv, .orch-page, .over-strip, .preview, .dash, .live, .notes,
     .taskboard, .drafts, .sx, .sched, .settings, .empty),
 .side-cards > *, .os-icon, .os-badge, .os-pr, .live-count, .ch-scope,
-.app:not([data-layout="activity"]) .conv-seg .icon-btn.on
+.conv-seg .icon-btn.on
 ) {
     outline: var(--bw) solid var(--outline-soft);
     outline-offset: calc(-1 * var(--bw));
 }
 
-/* The card layout's resize handles (cards.css) show a line under the pointer in
+/* The cards' resize handles (cards.css) show a line under the pointer in
    --s6, which on High contrast's black is too faint to find; the outline colour
    is the line every card there is already drawn with. */
 :root[data-theme="contrast"] .card-handle:hover::after { background: var(--outline); }

@@ -226,11 +226,10 @@ settings files, Codex's `config.toml`, and the memory files (`CLAUDE.md`,
 **Themes.** Graphite, the dark default; Paper, a light one; Midnight, true black
 with a teal accent; Ember, warm browns with amber; or High contrast, black and
 white with a line round every surface. Under Settings › Appearance, beside the
-**layout**: cards, the default, where every section is a card of its own and
-Changes, Reviews, Suggested, Terminal and Preview open as cards beside the
-conversation; or an activity bar with the views as icons down the left, a
-breadcrumb strip over the conversation and a side panel for Changes, Terminal and
-Preview.
+**layout**. In both, every section is a card of its own, and Changes, Reviews,
+Suggested, Terminal and Preview open as cards beside the conversation. Cards, the
+default, has the views along the top; the activity bar has them as icons down the
+left, with a breadcrumb strip at the top of the conversation.
 
 **Snippets, templates and project commands.** Canned messages with
 `{{placeholders}}`, sessions kept for reuse, and the buttons a project declares in
@@ -329,8 +328,8 @@ full size.
 <sub><b>Appearance.</b> A card per theme, each drawn in that theme's own colours, and the two layouts under them.</sub>
 </td>
 <td valign="top">
-<a href="docs/screenshots/hero-activity.png"><img src="docs/screenshots/hero-activity.png" alt="The activity layout: icons down the left, the sessions rail, a breadcrumb strip over the conversation and the Changes list in a side panel"></a><br>
-<sub><b>Activity bar.</b> The other layout: views down the left, and Changes, Terminal and Preview in a side panel.</sub>
+<a href="docs/screenshots/hero-activity.png"><img src="docs/screenshots/hero-activity.png" alt="The activity layout: icons down the left, the sessions rail, the conversation with a breadcrumb strip, and the Changes card beside it"></a><br>
+<sub><b>Activity bar.</b> The other layout: the same cards, with the views down the left.</sub>
 </td>
 </tr>
 </table>
@@ -900,10 +899,10 @@ Two rules worth knowing before you send a patch:
 | `web/mcp/page.js` | The MCP page — the rail by runtime and scope with status dots, the server form with masked values kept, the on/off switch, Import JSON with its preview, Check status |
 | `web/subagents/page.js` | The Subagents page — the form (name, description, tools, model, system prompt), the Source view, stamp and 409, New, copy a plugin's, delete to trash |
 | `web/settings/appearance.js` | The Appearance group's theme cards (`appearance.theme`), each drawn in its own theme through `data-swatch`, and only for the themes whose colour block `web/css/base.css` has; and the layout cards (`appearance.layout`) |
-| `web/layout.js` | The window's arrangement, cards (`classic`) or activity (`appearance.layout`): the attribute on `.app`, and the nodes that change parent between the two (the search box, the panes' control, the header's actions, the side cards, the Overview and its switch); the rail chips and the Preview tab |
-| `web/cards.js` | The card layout's row: which side cards are open, the attributes and widths on `.main` that size the conversation, the side cards, the Overview and the Live Board (and the widths dragged by hand, kept in localStorage), the strip's click-to-open, and the header's card toggles (counts, `aria-pressed`, labels). Watches the cards rather than being called |
-| `web/card-plan.js` | `planRow()`: how the card layout's row is shared — the conversation fills it, 600px beside cards, 520 at least; side cards 240 at least, else stacked; the Overview a card or a 56px strip — and how the widths dragged by hand fit into that, plus the handles' arithmetic (`movePair`, `overDrag`, `moveSplit`, `railWidth`). Pure, so `test/card-plan.test.js` loads it under node |
-| `web/card-resize.js` | The card layout's resize handles: one `role="separator"` strip laid over each gap between cards, dragged or stepped with the keys, double-click or Enter to reset; a veil over the terminal and preview while dragging. Sizes kept in localStorage (`tgx.card.*`) |
+| `web/layout.js` | The window's arrangement, cards (`classic`) or activity (`appearance.layout`): the attribute on `.app`, and the nodes that change parent (in both, the side cards, the Overview and its switch; in the activity layout, the search box and the header's actions); the rail chips and the Preview toggle |
+| `web/cards.js` | The row of cards, in both layouts: which side cards are open, the attributes and widths on `.main` that size the conversation, the side cards, the Overview and the Live Board (and the widths dragged by hand, kept in localStorage per layout), the strip's click-to-open, and the header's card toggles (counts, `aria-pressed`, labels). Watches the cards rather than being called |
+| `web/card-plan.js` | `planRow()`: how the row of cards is shared — the conversation fills it, 600px beside cards, 520 at least; side cards 240 at least, else stacked; the Overview a card or a 56px strip — and how the widths dragged by hand fit into that, plus the handles' arithmetic (`movePair`, `overDrag`, `moveSplit`, `railWidth`) and what stands left of the rail in each layout (`LEAD`). Pure, so `test/card-plan.test.js` loads it under node |
+| `web/card-resize.js` | The cards' resize handles: one `role="separator"` strip laid over each gap between cards, dragged or stepped with the keys, double-click or Enter to reset; a veil over the terminal and preview while dragging. Sizes kept in localStorage (`tgx.card.*`, `tgx.card.activity.*`) |
 | `web/settings/window.js` | The Window group: *Use system titlebar*, kept by the shell rather than in `settings.json`, and drawn only in the desktop app |
 | `web/settings/updates.js` | The Updates group — where the shell looks for a build, what it found, Restart to update, and Build update |
 | `web/settings/memory.js` | The Memory group — the CLAUDE.md and AGENTS.md files — and the full-height dialog on the same file |
@@ -1007,8 +1006,8 @@ Two rules worth knowing before you send a patch:
 | `web/rail.js` | The sessions rail, drawn with Preact — keyed by session and by group, so an update keeps the rows it did not change. The first surface moved off `app.js`'s rebuild-everything rendering, and the pattern for the next |
 | `web/css/` | The stylesheets, by area — once one `styles.css`, split along its section headers so a surface can be worked on without loading the rest. `index.html` links them in the order below, which *is* the cascade: in that order they concatenate back to the old file section for section, so moving a rule between files moves it in the cascade too |
 | `web/css/base.css` | The `:root` tokens (palette, radii, fonts, timings), the resets, the top bar and its menus, and the quota pill. First, because every other file reads its variables |
-| `web/css/activity.css` | The activity layout, all under `.app[data-layout="activity"]`: the bar as a 60px icon column, the rail on `--s1` with its chips, the breadcrumb strip, and the side panel; below 1100px the panel folds to its tabs |
-| `web/css/cards.css` | The card layout (`classic`), all under `.app:not([data-layout="activity"])` so the activity layout is untouched: cards on the page ground, the row's flex rules from `web/cards.js`'s attributes and widths, side-card heads, the resize handles, the Overview strip, the bar as a titlebar, and the narrow-window rule (side cards over the conversation). Linked last |
+| `web/css/activity.css` | What the activity layout has of its own, all under `.app[data-layout="activity"]`: the bar as a 60px icon column, the rail's head and chips, and the breadcrumb strip on the conversation card, which gives up its words as the card narrows. The cards themselves are `cards.css` |
+| `web/css/cards.css` | The cards, in both layouts, in three scopes: what they share under `.app.app` (cards on the page ground, the row's flex rules from `web/cards.js`'s attributes and widths, side-card heads, the resize handles, the Overview strip, and the narrow-window rule that lays side cards over the conversation); the cards layout's bar, rail groups and conversation header under `.app:not([data-layout="activity"])`; and the little the activity layout needs. Linked last |
 | `web/css/contrast.css` | The one rule that gives High contrast its line (`--bw`, an outline in `--outline-soft`) round every surface a theme would otherwise tell apart by a tonal step. A list of selectors, 0px in every other theme |
 | `web/css/rail.css` | The sessions rail, and the pull-request vocabulary its rows share with the rest of the app |
 | `web/css/transcript.css` | The main pane and the conversation: header, log, loading skeleton, suggested follow-ups, what this session changed, the task list, the turn rail, find |

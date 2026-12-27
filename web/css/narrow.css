@@ -12,7 +12,7 @@
  * the cascade is unchanged. A rule that moves between these files moves in the
  * cascade too: check what it now comes before and after.
  *
- * The card layout's narrow rule (side cards over the conversation rather than
+ * The cards' narrow rule in both layouts (side cards over the conversation rather than
  * beside it) is at the end of cards.css, which is linked after this file.
  */
 
@@ -136,8 +136,8 @@
 
     /* The activity layout (activity.css), which has a column more to fit:
        the rail comes down to 220px, and the breadcrumb strip tightens and
-       keeps the title over the branch. The side panel's fold to its tabs, and
-       the rail head's narrower arrangement, start at 1100px in activity.css. */
+       keeps the title over the branch. The rail head's narrower arrangement
+       starts at 1100px in activity.css. */
     .app[data-layout="activity"] { --rail: 220px; }
     .app[data-layout="activity"] .conv-head { padding: 0 var(--sp-7); }
     .app[data-layout="activity"] .conv-sub > .branch { display: none; }

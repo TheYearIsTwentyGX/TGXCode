@@ -53,8 +53,8 @@
 <link rel="stylesheet" href="./css/reviews.css">
 <link rel="stylesheet" href="./css/images.css">
 <link rel="stylesheet" href="./css/palette.css">
-<!-- The card layout (Layout A). Last, because it reshapes what the files above
-     draw; every rule is scoped to `.app` without `data-layout="activity"`. -->
+<!-- The cards, in both layouts. Last, because it reshapes what the files above
+     draw. -->
 <link rel="stylesheet" href="./css/cards.css">
 </head>
 <body>
@@ -541,10 +541,10 @@
   </nav>
 
   <main class="main">
-    <!-- The card layout's Overview collapsed: a 56px strip beside the
+    <!-- The Overview collapsed: a 56px strip beside the
          conversation when the row has no room for the orchestrator's page
          (web/cards.js decides; web/orchestrator-page.js draws it). A click opens
-         the page. #orch-page itself is moved to just after it in that layout. -->
+         the page. #orch-page itself is moved to just after it. -->
     <div id="over-strip" class="over-strip" hidden role="button" tabindex="0"
          aria-expanded="false" aria-controls="orch-page"></div>
     <div id="conv" class="conv" hidden>
@@ -583,9 +583,8 @@
                      counted them (renderChanges in web/transcript/changes.js). -->
                 <span id="changes-tab-count" class="seg-count" hidden></span>
               </button>
-              <!-- The Suggested side card (card layout only; web/cards.js shows it):
-                   the follow-ups this session offered, with how many are open. -->
-              <button id="btn-suggested" class="icon-btn" type="button" hidden
+              <!-- The Suggested side card: the follow-ups this session offered, with how many are open. -->
+              <button id="btn-suggested" class="icon-btn" type="button"
                       title="Suggested follow-ups" aria-pressed="false">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path d="M8.5 15.5a6.5 6.5 0 1 1 7 0V18h-7v-2.5Z" stroke="currentColor" stroke-width="1.7"
@@ -1309,31 +1308,18 @@
         </div>
         <div id="term-body" class="term-body"></div>
       </section>
-
-      <!-- The activity layout's side panel (appearance.layout): the panes'
-           segmented control (#conv-seg) and the Changes list (#changes), both
-           moved here from the header and the transcript's row by web/layout.js,
-           and back again for the classic layout. Hidden there. -->
-      <aside id="side" class="side" aria-label="Session panes">
-        <div id="side-head" class="side-head"></div>
-        <div id="side-body" class="side-body">
-          <p id="side-empty" class="side-empty">Changes lists the files this session edited.
-            Terminal opens a shell under the conversation, and Preview shows a page it serves.</p>
-        </div>
-      </aside>
     </div>
 
-    <!-- The card layout's side cards: whichever of the conversation's panes
+    <!-- The side cards: whichever of the conversation's panes
          are open, moved in here by web/layout.js in a fixed order (Changes,
          Reviews, Suggested, Checklist, Images, Terminal, Preview) and laid out
-         by web/cards.js. Empty and hidden in the activity layout, whose panes
-         stay where this page puts them. -->
+         by web/cards.js. -->
     <div id="side-cards" class="side-cards" hidden></div>
 
     <!-- The browser preview: a dev server's page in the window. DevBrowser's
          toolbar, left to right, minus its OS-window presets — see
-         web/preview.js. Covers the conversation the way the panels below do;
-         whether it covers a docked Live board as well is preview.overLive.
+         web/preview.js. A side card beside the conversation, or the whole
+         window's when maximized.
          The glyphs are DevBrowser's too, so the two read as one tool. -->
     <section id="preview" class="preview" hidden aria-label="Browser preview">
       <div class="pv-bar" role="toolbar" aria-label="Preview">
@@ -1501,7 +1487,7 @@
       <header class="live-head">
         <div>
           <h1 class="live-title">Live</h1>
-          <!-- The card layout's count beside the title: the sessions waiting on
+          <!-- The count beside the title: the sessions waiting on
                you, as on the Live button (paintLiveBadge). -->
           <span id="live-count" class="tasks-count live-count" hidden></span>
           <p id="live-sub" class="live-sub">Every session with a process, and what
@@ -1532,7 +1518,7 @@
           </svg>
           <span>Focus</span>
         </button>
-        <!-- The card layout's ×, on the board docked beside the conversation
+        <!-- The ×, on the board docked beside the conversation
              as a card. Hidden anywhere else (web/css/cards.css). -->
         <button id="live-close" class="live-btn live-close" type="button"
                 title="Close the Live Board" aria-label="Close the Live Board">

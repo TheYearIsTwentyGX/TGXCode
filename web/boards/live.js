@@ -602,7 +602,6 @@ class LiveCard extends Component {
                 // did not.
                 devbrowserTitle: d.owned ? undefined : d.title || undefined,
                 http: d.http,
-                from: overLive ? 'live' : 'session',
             });
         } catch (err) {
             toast(`Could not open :${d.port}. ${err.message}`, 'error');

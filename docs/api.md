@@ -2435,7 +2435,7 @@ the Android app does not need to.
 
 `layout {string}`, `"classic"` or `"activity"`, default `"classic"` — how the
 desktop window is arranged: the views along a top bar, or in a column down the
-left with the conversation's panes in a side panel. Refused with `400`
+left. Refused with `400`
 (`code: "value"`) for any other string, and like `theme` it is presentation in
 the desktop client alone; no payload or route changes with it. The bridge writes
 it onto each page it serves as `data-layout="activity"` on the `<div class="app">`
