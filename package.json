@@ -4,6 +4,7 @@
   "description": "Manage Claude Code sessions from a desktop app — on Linux, or on Windows with the bridge in WSL2",
   "main": "app/main.js",
   "author": "Dylan Hays",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "start": "node scripts/start.js",
