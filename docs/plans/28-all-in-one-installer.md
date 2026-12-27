@@ -28,8 +28,8 @@ nothing at all.
 
 **Goal.** One download, `TGXCode-Setup-<v>.exe` or `TGXCode-<v>.AppImage`, takes a
 fresh Windows or Linux machine to a working window. The only steps left to the user
-are the ones that must be theirs: UAC prompts, a reboot, choosing a Linux password,
-and signing in.
+are the ones that must be theirs: UAC prompts, a reboot, choosing a Linux password
+(typed into the wizard), and signing in.
 
 **Non-goals.**
 - **Replacing the checkout setup.** Working on TGXCode from a checkout, with land,
@@ -203,9 +203,32 @@ takes an injected `run(cmd, args, {stdin})`. On Windows, in order:
    offers *Restart now* or *Later*.
 2. **A distro.** Use the default distro if it is apt-based (`/etc/os-release`
    `ID_LIKE` has `debian`). Otherwise offer to install Ubuntu with
-   `wsl.exe --install -d Ubuntu --no-launch`, then open its first run in a visible
-   console so the user picks a username and password. `wsl -l` prints UTF-16LE, which
-   the parser and its fixtures have to expect.
+   `wsl.exe --install -d Ubuntu --no-launch`, so the distro's own first-run prompt
+   never appears. `wsl -l` prints UTF-16LE, which the parser and its fixtures have to
+   expect. The wizard then makes the account itself:
+   - **The form.** A username, pre-filled from the Windows username, lowercased and
+     stripped to what Linux allows; a password; and a confirmation. The username must
+     match `^[a-z_][a-z0-9_-]{0,31}$` and not be a reserved name (`root`, `daemon`,
+     `bin`, `sys`, `nobody` and the rest of the distro's `/etc/passwd`). The form says
+     that this is the Linux account's password, used for `sudo`, and is separate from
+     Windows.
+   - **Create it as root.** `wsl.exe -d <d> -u root -- useradd -m -s /bin/bash -G sudo <name>`.
+     The password goes in with `chpasswd`, the `name:password` line written to
+     **stdin**, never argv, where it would show in `ps` or `/proc/*/cmdline` on either
+     side. (The name is safe in argv because the pattern above admits no shell
+     metacharacters.)
+   - **Make it the default.** Merge `[user]` / `default=<name>` into `/etc/wsl.conf`
+     (keep other keys and sections, replace only an existing `default=`), then
+     `wsl --terminate <d>` so it takes effect. `ubuntu.exe config --default-user
+     <name>` does the same, but only Store distros ship that launcher, and it would
+     need a second path for any other distro. *Use `wsl.conf`*: it works on every
+     distro, and the wizard can read it back to check.
+   - **The password.** It lives only in the wizard's memory, for that one call. It is
+     never written to `wizard.json`, logs, `shell.log`, crash reports or the journal.
+     The renderer sends it to main over IPC once, the field is cleared straight
+     after, and nothing echoes it back, errors included.
+   - **An account already there.** For an existing distro, skip the form and only
+     check that its default user is not root. If it is, offer to run the form.
 3. **Packages.** These are `git`, `curl`, `python3`, `util-linux`, `iproute2` and
    `procps`; Ubuntu's WSL image has all of them. If any are missing, run
    `wsl.exe -d <d> -u root -- apt-get install -y …`. That needs no password, so the
@@ -231,7 +254,8 @@ takes an injected `run(cmd, args, {stdin})`. On Windows, in order:
    into `~/.local/bin`, since bundled mode has no npm. Then `codex login` in a
    terminal pane.
 
-On Linux, steps 1, 2 and 4 drop out. Step 3 uses `pkexec apt-get`, or prints the
+On Linux, steps 1, 2 and 4 drop out, so the account step goes with them: the user
+already has one. Step 3 uses `pkexec apt-get`, or prints the
 command when there is no polkit agent.
 
 **What cannot be automated, and why:**
@@ -240,8 +264,9 @@ command when there is no polkit agent.
 - Virtualization turned off in firmware. No software can switch it on. The wizard
   recognises the error from `wsl --install` and says to enable it in the BIOS or UEFI
   settings.
-- The Linux username and password. They are the user's choice, and creating them
-  with `useradd` behind the user's back would leave a password nobody chose.
+- The Linux username and password. They are still the user's choice, so the wizard
+  asks for them and never invents one, but they are now typed into the wizard's form
+  and not into a separate console.
 - Every sign-in: Claude, GitHub and Codex. Each is an OAuth flow in a browser, by
   design. The wizard opens the terminal and checks the result. It never handles a
   token.
@@ -414,6 +439,14 @@ machine.
   It also runs against a stub `claude` (`TGXCODE_CLAUDE_BIN`) and a stub installer URL
   served from loopback. And it checks the resume from `wizard.json` after a
   simulated reboot.
+- **The account step**, against the same stub `wsl.exe`, which asserts that:
+  - the password arrives on stdin and appears in no argv and no environment of any
+    spawned process;
+  - `wizard.json`, the logs and `shell.log` never contain it, even after a failed
+    `useradd`;
+  - `wsl.conf` is merged, not replaced, and a second run changes nothing;
+  - bad and reserved usernames are refused before anything is spawned;
+  - an existing non-root default user skips the form.
 - **`mode`** covers D1's precedence table, and `servesConfigured` with versioned
   roots.
 - **`restart` gains** the no-`.git` cases: the dirty check is skipped and `--pull` is
@@ -461,3 +494,10 @@ Each comes with a recommendation.
 8. **Where the versions live.** *`~/.local/share/tgxcode/app/`*, beside the state the
    bridge already keeps. The alternative is `~/.local/lib/tgxcode/`, which would keep
    the "copy this folder to move machines" advice simple. The README note is enough.
+9. **Ask for the Linux account in the wizard?** *Yes* (D4 step 2), over leaving it to
+   the distro's console. One form, no second window, and the password never touches
+   argv. The cost is that the wizard briefly holds a password, which the handling
+   rules there keep to one call in memory. Still to decide: whether to offer a
+   passwordless account with `sudo` through the wizard's own `-u root` calls. It is
+   simpler, but a distro with no sudo password is a standing choice the user did not
+   make, so *no*.
