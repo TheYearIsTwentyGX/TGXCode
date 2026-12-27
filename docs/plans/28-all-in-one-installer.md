@@ -4,7 +4,7 @@
 **Touches:** `app/main.js`, new `app/bridge-deploy.js` and `app/wizard/*`,
 `bridge/config.js`, `bridge/launch.sh`, `bridge/restart.js`, `bridge/routes/bridge.js`,
 `bridge/shell-build.js`, the `process.execPath` call sites, `scripts/restart-bridge.sh`,
-`package.json` (`build.extraResources`), new `scripts/bundle.js`, a release workflow,
+`package.json` (`build.extraResources`), new `scripts/bundle.js`, new `release:github` in `scripts/release.js`,
 `docs/api.md`, README §Install
 
 > Design note, nothing built. The user asked whether one installer could do the whole
@@ -342,30 +342,50 @@ updates when the user replaces the AppImage. AppImage self-update is S5 below.
 The three API changes (`/api/health`, `/api/shell-build`, `/api/restart`) go into
 `docs/api.md` in the stage that makes them.
 
-## D7 — GitHub Releases: favour the Actions workflow
+## D7 — GitHub Releases: a local `release:github`
 
-The installer favours **an Actions workflow on a tag**, not a local
-`release:github`, for three reasons.
+The user chose a **local `npm run release:github`**, run from their machine, over an
+Actions workflow. It extends `scripts/release.js` and reuses its staging, its
+versioning and its guard against a branch or dirty build. It builds the Windows
+installer and the AppImage, runs `scripts/bundle.js`, writes `app/build-info.json`,
+tags a version above the current commit count, and uploads to a public release,
+because the app holds no token.
 
-1. **Who can publish.** `gh` is signed in as the user in every session this app
-   starts (CLAUDE.md, *Isolate shared state*). A local script that publishes with that
-   login can be run by any agent, and what it publishes, every installed copy fetches
-   and runs. A workflow behind a protected `release` environment needs a person to
-   approve in GitHub. That is the one control here that an agent session cannot
-   satisfy for itself.
-2. **What gets built.** A clean runner builds from a tagged commit. A local build
-   would need a guard against a dirty tree or a branch, which `release:local` has, and
-   against a stale `node_modules` or Electron cache, which it does not.
-3. **Both platforms in one run.** `windows-latest` builds the NSIS installer and
-   `ubuntu-latest` the AppImage, and each runs `scripts/bundle.js` with the Node
-   download checked against `SHASUMS256.txt`. A local script reaches Windows only
-   through `powershell.exe` from WSL.
+**The risk.** `gh` is signed in as the user in every session this app starts
+(CLAUDE.md, *Isolate shared state*), so any agent can run a script that publishes
+with that login. What it publishes, every installed copy fetches and runs. An Actions
+workflow behind a protected environment would have put a person's approval in GitHub,
+which an agent cannot give itself. The local route has no such gate, so these controls
+stand in for it:
 
-The manual already sketches the workflow. It also needs these steps:
-- write `app/build-info.json`;
-- run `scripts/bundle.js`;
-- tag versions above the current commit count;
-- releases that are public, because the app holds no token.
+- **A CLAUDE.md rule.** Agents run `release:github` only with the user's explicit
+  approval, as they already treat `release:local`.
+- **An `ask` permission rule** for it in `.claude/settings.json`, so the harness
+  prompts even where the rule is forgotten.
+- **The script refuses** a tree that is not clean `main`, whatever the flags.
+- **A typed confirmation** in a TTY: the user types the version to publish. An agent
+  has no TTY, so it cannot answer, and a non-TTY run publishes nothing.
+- **`--dry-run`**, which builds, hashes and prints what would be uploaded.
+
+The first two are policy, and the last three are mechanism. None stops someone who
+edits the script or calls `gh release` directly, so this is protection against an
+agent's mistake, not against a determined one.
+
+**What the local route gives up.**
+- *No clean runner.* The build uses whatever is on this machine, so a stale
+  `node_modules` or Electron cache can leak into a release. The script should
+  reinstall devDependencies with `npm ci` and clear `dist/` before it builds.
+- *Both platforms from one machine.* The AppImage builds in this WSL distro, and the
+  Windows installer through `powershell.exe` from the Windows-side staging directory
+  `release.js` already uses. The Windows side has to be reachable, and the two builds
+  cannot run in parallel.
+- *No record of the build.* An Actions run is a log. Here the script should print the
+  commit, both sha256 values and the Node checksum result, and put them in the release
+  notes.
+
+**How `bundle.js` runs.** Once, before either build, from the same tagged `main`
+commit, so the Windows and Linux installers carry an identical `bridge-bundle.tar.gz`.
+It downloads Node and checks it against `SHASUMS256.txt` before it unpacks.
 
 `release:local` and the folder feed stay as the way the user tests a build on this
 machine.
@@ -381,8 +401,8 @@ machine.
 - **Trust in the publisher.** sha512 in `latest.yml` proves the file arrived intact,
   not who made it. Whoever can publish a release can run code as every user,
   Windows-side and inside WSL. With step 3's `wsl -u root`, that means root in the
-  distro during setup, though not after it. D7's approval gate is the control that
-  matters. Node's checksum is verified at build, so the binary is no weaker than
+  distro during setup, though not after it. D7's controls matter most here, and they
+  are policy and a typed confirmation, not an approval in GitHub. Node's checksum is verified at build, so the binary is no weaker than
   nodejs.org's own.
 - **No new listening surface.** The bundled bridge is the same loopback bridge, with
   the same token and the same `TGXCODE_ALLOW_REMOTE_BIND` rule.
@@ -465,7 +485,7 @@ Each stage ships on its own and leaves checkout mode exactly as it is.
 | S1 | Bundled mode for a machine that already has WSL and `claude`: `bundle.js`, `extraResources`, `cfg.NODE`, D1's mode, D2's deploy, D6's gates, `docs/api.md`, on Windows and Linux | M–L | A release build that works with no checkout |
 | S2 | Updates: deploy on version change, restart when idle, GC, rollback, the notice | M | Updates that carry the bridge |
 | S3 | The wizard, steps 2–9: distro, packages, `.wslconfig`, Claude Code, sign-ins in the terminal pane | M–L | A machine with WSL installed goes from download to first turn |
-| S4 | The Actions release workflow with an approval environment, both platforms; then WSL install with elevation, reboot and `RunOnce` resume | M | The all-in-one installer, from a bare Windows 11 |
+| S4 | `release:github` with D7's controls, both platforms; then WSL install with elevation, reboot and `RunOnce` resume | M | The all-in-one installer, from a bare Windows 11 |
 | S5 | Linux self-update: `latest-linux.yml`, AppImage replacement | S–M | Parity on Linux |
 | S6 | Signing | S of code, plus the decision | No SmartScreen wall |
 
@@ -487,8 +507,9 @@ Each comes with a recommendation.
 5. **One version for shell and bridge, with no bridge-only channel?** *Yes.* A web or
    bridge fix then costs a full installer download, roughly 110 MB, which the app
    fetches in the background. Revisit only if that hurts.
-6. **Actions or local `release:github`?** *Actions, behind a protected environment*
-   (D7). Keep `release:local` for the folder feed.
+6. **Actions or local `release:github`?** *Decided: local* (D7), with agents running
+   it only on the user's approval. Revisit Actions if releases ever come from anyone
+   but the user. Keep `release:local` for the folder feed.
 7. **Public releases and the licence.** S4 needs public releases. *Decide the README
    licence line first.* Until then, S1–S3 can be tested through the folder feed alone.
 8. **Where the versions live.** *`~/.local/share/tgxcode/app/`*, beside the state the
