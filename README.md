@@ -829,6 +829,7 @@ Two rules worth knowing before you send a patch:
 | `scripts/release.js` | `npm run release:local` — build the Windows shell without closing the app, and publish it to the updates folder; `--github` is `release:github`; `--info` prints what a build would be |
 | `scripts/release-github.js` | `release:github`'s refusals, asset names, release notes and publish order (draft, latest.yml last, then latest), with git and gh passed in |
 | `scripts/win.js` | Helpers for reaching the Windows side from WSL |
+| `scripts/bundle.js` | The bridge, `web/` and a checked linux-x64 Node as one tarball for a checkout-free install, into `dist/bundle/`; fails if `bridge/` reads a file it would not ship (docs/plans/28) |
 | `scripts/restart-bridge.sh` | `npm run restart` — restart the everyday bridge onto new code, and the nightly cron's entry point |
 | `scripts/land.sh` | `npm run land` — merge a worktree's PR, fast-forward the main checkout, restart the bridge if `bridge/` changed |
 | `scripts/screenshots/index.js` | `npm run screenshots` — an isolated demo bridge (temporary HOME and state, a free port, never 45888 or the development range, no real `claude`), Playwright's Chromium, and the images written to `docs/screenshots/`. Scans what is on the page for anything private before it keeps a picture |
