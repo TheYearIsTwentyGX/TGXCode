@@ -22,6 +22,9 @@
 # line at all means cron never fired — usually WSL was not running at midnight,
 # which is a different problem and used to look identical to every other one.
 #
+# From a bundle (no .git beside bridge/; docs/plans/28-all-in-one-installer.md) there is
+# nothing to pull and nothing uncommitted, so --pull is refused and the check is skipped.
+#
 # Deliberately narrow: it only ever touches the instance on the everyday port.
 # `pkill -f bridge/server.js` would match development bridges too, and killing
 # one of those out from under an agent is the thing this whole setup avoids.
@@ -66,6 +69,12 @@ LOG="$LOG_DIR/bridge-$PORT.log"
 # cannot — did the midnight run happen, and what did it decide.
 JOURNAL="$LOG_DIR/restart-$PORT.log"
 
+# Whether $REPO is a checkout. `.git` itself, a directory or a worktree's file, and not
+# "does git work here": `git -C` walks upwards, so where `~` is a dotfiles repository it
+# would answer for that one, print its files and skip the restart over them.
+IS_CHECKOUT=0
+[ -e "$REPO/.git" ] && IS_CHECKOUT=1
+
 PULL=0; FORCE=0; STATUS_ONLY=0; YES=0
 for arg in "$@"; do
     case "$arg" in
@@ -73,7 +82,7 @@ for arg in "$@"; do
         --yes) YES=1 ;;
         --force) FORCE=1 ;;
         --status) STATUS_ONLY=1 ;;
-        -h|--help) sed -n '3,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '3,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "restart-bridge: unknown option '$arg'" >&2; exit 1 ;;
     esac
 done
@@ -203,6 +212,12 @@ fi
 
 # --- optionally catch up with the remote -----------------------------------
 
+if [ "$PULL" = 1 ] && [ "$IS_CHECKOUT" = 0 ]; then
+    die 1 failed-pull "$REPO is not a git checkout, so there is nothing to pull." \
+        "This bridge came with the TGXCode app and updates when the app does." \
+        "Nothing was restarted. Run it again without --pull to restart."
+fi
+
 if [ "$PULL" = 1 ]; then
     say "Updating $REPO…"
     # --ff-only so this can never leave a merge or a conflict behind; if the
@@ -227,7 +242,10 @@ fi
 #
 # `cut -c4-` is the documented porcelain layout — two status characters and a
 # space — and unlike `awk '{print $2}'` it survives a path with a space in it.
-DIRTY_LIST="$(git -C "$REPO" status --porcelain 2>/dev/null | grep -v '^??')"
+DIRTY_LIST=""
+if [ "$IS_CHECKOUT" = 1 ]; then
+    DIRTY_LIST="$(git -C "$REPO" status --porcelain 2>/dev/null | grep -v '^??')"
+fi
 DIRTY="$(printf '%s' "$DIRTY_LIST" | grep -c .)"
 LOADED="$(printf '%s' "$DIRTY_LIST" | cut -c4- | grep -c '^bridge/')"
 DIRTY_NOTE=""
@@ -298,7 +316,13 @@ if [ -z "${NEW:-}" ]; then
     exit 1
 fi
 
-REV="$(git -C "$REPO" log --oneline -1 2>/dev/null | cut -c1-60)"
+# What is running now: the commit, or the version the bundle says it is.
+if [ "$IS_CHECKOUT" = 1 ]; then
+    REV="$(git -C "$REPO" log --oneline -1 2>/dev/null | cut -c1-60)"
+else
+    REV="$(field version <"$REPO/bundle.json" 2>/dev/null)"
+    REV="${REV:-an unknown version}"
+fi
 NEWPID="$(printf '%s' "$NEW" | field pid)"
 printf 'Bridge :%s up — pid %s, %s sessions, running %s\n' \
     "$PORT" "$NEWPID" "$(printf '%s' "$NEW" | field sessions)" "$REV"

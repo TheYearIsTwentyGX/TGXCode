@@ -223,6 +223,7 @@ to bind a non-loopback interface without `TGXCODE_ALLOW_REMOTE_BIND=1`.
 ```bash
 npm test               # starts a bridge on a free port, runs everything, stops it
 npm test -- 45901      # run against a bridge you already have on that port
+npm test -- --bundle   # the live tests against a packaged bridge, with no checkout
 ```
 
 `test/run.js` is the list: `UNIT` runs without a bridge, and `LIVE` needs one. Add a
@@ -245,6 +246,10 @@ and delete sessions. Which tests to run when:
   never "is the list empty".
 - **`bridge/schedule.js`: `schedule`.** Its bugs (a slot firing twice when the clocks
   go back, a missed run hidden across a weekend) only show at 2 AM.
+- **Anything the bridge reads from outside `bridge/` and `web/`, `bridge/launch.sh` or
+  `scripts/bundle.js`: `bundle`, and `npm test -- --bundle`.** The installer ships only
+  what `SHIP` in `scripts/bundle.js` lists, and a bundle has no `.git`, no `node` on
+  `PATH` and `cfg.BUNDLED` set.
 - **`bridge/host.js`: `host`.** **`bridge/platform.js`: `platform`**, which asserts
   on what got spawned. **`scripts/restart-bridge.sh`: `restart`**, which spawns
   the script `detached` so that it never reaches a real terminal's prompt.

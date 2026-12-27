@@ -11,6 +11,12 @@
 #   bridge/launch.sh --check    print the node version and exit (used by install.ps1)
 #   bridge/launch.sh --node …   run node with these arguments instead (install.ps1
 #                               asks scripts/release.js for a build's version this way)
+#
+# **From a bundle** (`bundle.json` beside bridge/, docs/plans/28-all-in-one-installer.md)
+# the node is the one that shipped with it, by path. PATH may hold none, or a distro's
+# 18, and the shipped one is what the suite ran on. PATH itself is still filled in the
+# same way and still does not get the shipped node: sessions inherit it, `claude` and
+# `codex` may only be reachable through nvm, and bridge/npx.js says why ours stays off it.
 
 set -uo pipefail
 
@@ -37,7 +43,14 @@ find_node() {
     command -v node >/dev/null 2>&1
 }
 
-if ! find_node; then
+NODE=node
+# The version folder itself, not the `current` link it may have been started through, so
+# that the process list says which version is running.
+SHIPPED="$(pwd -P)/node/bin/node"
+if [ -e bundle.json ] && [ -x "$SHIPPED" ]; then
+    find_node || true
+    NODE="$SHIPPED"
+elif ! find_node; then
     echo "tgxcode: no node found in WSL." >&2
     echo "  Looked on PATH, in \$NVM_DIR/nvm.sh, and under \$NVM_DIR/versions/node." >&2
     echo "  Install node, or add it to PATH from ~/.profile so login shells see it." >&2
@@ -65,13 +78,13 @@ if [ -z "${TGXCODE_ORIGINS+x}" ] && [ -z "${CLAUDE_SESSIONS_ORIGINS+x}" ] \
 fi
 
 if [ "${1:-}" = "--check" ]; then
-    printf '%s %s\n' "$(command -v node)" "$(node --version)"
+    printf '%s %s\n' "$(command -v "$NODE")" "$("$NODE" --version)"
     exit 0
 fi
 
 if [ "${1:-}" = "--node" ]; then
     shift
-    exec node "$@"
+    exec "$NODE" "$@"
 fi
 
-exec node bridge/server.js "$@"
+exec "$NODE" bridge/server.js "$@"

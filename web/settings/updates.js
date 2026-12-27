@@ -88,6 +88,8 @@ function UpdatesGroup() {
     const stale = shellStale();
     // A shell with no updater could not take what this builds.
     const canBuild = has && checkout && checkout.canRelease;
+    // A bridge that came with this app has no checkout to compare it with.
+    const bundled = !!(checkout && checkout.bundled);
 
     return html`<section class="settings-group" id="set-g-updates">
         <h2 class="settings-group-title">Updates</h2>
@@ -120,7 +122,7 @@ function UpdatesGroup() {
             </div>` : null}
         </div>
 
-        <div class="settings-row">
+        ${bundled ? null : html`<div class="settings-row">
             <div class="settings-row-text">
                 <div class="settings-row-label">This shell and the checkout</div>
                 <div class="settings-row-note">${!checkout ? 'The bridge did not say what its checkout would build.'
@@ -137,7 +139,7 @@ function UpdatesGroup() {
                     title="npm run release:local: package the shell on the Windows side and publish it to the updates folder"
                     onClick=${() => buildUpdate()}>${store.building || (release && release.running) ? 'Building…' : 'Build update'}</button>
             </div>` : null}
-        </div>
+        </div>`}
 
         ${has && s ? html`
         <div class="settings-row">

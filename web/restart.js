@@ -85,7 +85,13 @@ async function awaitNewBridge(started) {
         try { h = await get('/api/health'); } catch { continue; }  // it is down; that is progress
         if (!h.pid || h.pid === started.pid) continue;
 
-        toast(`Bridge restarted. ${arrived(started)}`, 'ok');
+        // A bundle pulls nothing, so what is worth saying is which version came back: the
+        // app may have put a newer one in place since the old one started.
+        if (h.bundled) {
+            state.bundleVersion = h.bundleVersion || '';
+            state.root = h.root || state.root;
+        }
+        toast(`Bridge restarted. ${h.bundled ? `Running ${h.bundleVersion || 'an unknown version'}.` : arrived(started)}`, 'ok');
         // Only true of a bridge that `npm run dev` was watching, but that is the
         // one an agent is looking at, and the terminal it was started from now
         // has no way to stop it.
@@ -126,7 +132,9 @@ function openRestartDialog(payload) {
     const pulled = payload.pulled;
     const failedPull = !!(pulled && !pulled.ok);
 
-    dom.restartLede.textContent = !pulled
+    dom.restartLede.textContent = state.bundled
+        ? 'Nothing was restarted.'
+        : !pulled
         ? 'Nothing was pulled and nothing was restarted.'
         : failedPull
             ? 'The pull did not go through, and nothing was restarted.'
@@ -147,7 +155,7 @@ function openRestartDialog(payload) {
 
     // A session can commit, stash or explain a checkout. It cannot do anything
     // about a turn that is running, so do not offer.
-    const fixable = payload.problems.some((p) => p.kind !== 'busy');
+    const fixable = !state.bundled && payload.problems.some((p) => p.kind !== 'busy');
     dom.restartFix.hidden = !fixable;
 
     // The click that got here came from inside the quota popover, and the

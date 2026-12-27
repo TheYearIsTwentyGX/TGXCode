@@ -46,7 +46,9 @@ const PULL_TIMEOUT_MS = 60_000;
 // whatever happened today.
 const JOURNAL_LINES = 20;
 
-const SCRIPT = path.join(cfg.ROOT, 'scripts', 'restart-bridge.sh');
+// From a bundle, `current`'s copy: the script starts the bridge it sits beside, so this
+// is what makes *Restart bridge* pick up a version the shell has deployed since.
+const SCRIPT = path.join(cfg.STABLE_ROOT, 'scripts', 'restart-bridge.sh');
 
 /** The script's own narration, and the journal it appends its verdict to. */
 const outLog = () => path.join(cfg.CACHE_DIR, `restart-${cfg.PORT}.out`);
@@ -83,6 +85,10 @@ async function blockers(dir, { busy = 0, force = false } = {}) {
                 + 'host. A restart ends them — Claude stops when its input pipe closes.',
         });
     }
+
+    // A bundle has no checkout, so there is nothing to be dirty and nothing for git to
+    // read. Asked anyway, git would walk up and answer for whatever repository `~` is in.
+    if (cfg.BUNDLED) return out;
 
     // workingState rather than statusOf: statusOf caps its file list into a
     // `sample` and drops `entries`, so a dirty bridge/ file at position 21 would
@@ -123,6 +129,12 @@ async function blockers(dir, { busy = 0, force = false } = {}) {
 // ---------------------------------------------------------------------------
 // Catching up with the remote
 // ---------------------------------------------------------------------------
+
+/** What `POST /api/restart {pull: true}` gets from a bundle, which has nothing to pull. */
+const NOTHING_TO_PULL = {
+    kind: 'bundled',
+    text: 'This bridge came with the desktop app, so there is no checkout to pull. It updates when TGXCode does.',
+};
 
 /**
  * `git pull --ff-only`, and what it brought in.
@@ -221,7 +233,7 @@ function launch({ force = false } = {}) {
             // $REPO comes from BASH_SOURCE, not from cwd, so the script path is
             // what decides which checkout comes back up. cwd is kept in
             // agreement rather than relied on.
-            cwd: cfg.ROOT,
+            cwd: cfg.STABLE_ROOT,
             detached: true,
             stdio: ['ignore', fd, fd],
             // Told, not inherited. The script reads TGXCODE_PORT to
@@ -260,4 +272,4 @@ function journal(lines = JOURNAL_LINES) {
     return text.split('\n').filter((l) => l.trim()).slice(-lines);
 }
 
-module.exports = { blockers, pull, reach, launch, scriptPresent, journal, SCRIPT };
+module.exports = { NOTHING_TO_PULL, blockers, pull, reach, launch, scriptPresent, journal, SCRIPT };

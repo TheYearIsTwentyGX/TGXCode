@@ -201,6 +201,40 @@ const ROOT = path.resolve(__dirname, '..');
 const IS_WORKTREE = `${ROOT}${path.sep}`.includes(
     `${path.sep}.claude${path.sep}worktrees${path.sep}`);
 
+// Whether this bridge came out of the desktop app rather than a git checkout.
+//
+// scripts/bundle.js writes `bundle.json` beside `bridge/`: {version, commit, node}. A
+// checkout never has one, so its presence is the test, and everything that needs a
+// checkout asks BUNDLED: the pull before a restart (bridge/restart.js), the desktop
+// shell's build (bridge/routes/bridge.js), and the shell adopting this bridge
+// (app/bridge-mode.js, over /api/health). docs/plans/28-all-in-one-installer.md, D1.
+//
+// A file that is there and cannot be read still means bundled, with no version: the
+// alternative is treating half an install as a checkout and running git on it.
+const BUNDLE = (() => {
+    let text;
+    try { text = fs.readFileSync(path.join(ROOT, 'bundle.json'), 'utf8'); } catch (err) {
+        if (err.code === 'ENOENT') return null;
+        text = '';
+    }
+    let v = null;
+    try { v = JSON.parse(text); } catch { /* damaged; see above */ }
+    const str = (x) => (typeof x === 'string' && x ? x : null);
+    return { version: str(v && v.version), commit: str(v && v.commit), node: str(v && v.node) };
+})();
+const BUNDLED = BUNDLE !== null;
+
+// Where the bundled bridge's stable path is: `…/tgxcode/app/current`, the symlink the
+// shell moves from one version's folder to the next (app/bridge-deploy.js). Anything
+// written down for later, such as the quota status line in ~/.claude/settings.json,
+// has to name this and not ROOT, which is one version's folder and is deleted a few
+// updates later. ROOT itself when there is no such link, a bundle extracted by hand.
+const STABLE_ROOT = (() => {
+    if (!BUNDLED) return ROOT;
+    const current = path.join(path.dirname(ROOT), 'current');
+    try { return fs.statSync(path.join(current, 'bundle.json')).isFile() ? current : ROOT; } catch { return ROOT; }
+})();
+
 // WSL runs with networkingMode=mirrored on this machine, so binding loopback is
 // enough for the Windows-side Electron shell to reach us on 127.0.0.1.
 //
@@ -414,12 +448,14 @@ function sessionFilePath(root, given) {
     return file;
 }
 
-const VERSION = '1.0.0';
+// What /api/health and the event stream's `hello` report. A checkout has no version of
+// its own (it is whatever commit is on disk), so it keeps the constant it always had.
+const VERSION = (BUNDLE && BUNDLE.version) || '1.0.0';
 
 module.exports = {
     HOME, PROJECTS_DIR, REGISTRY_DIR, CACHE_DIR, PORT, HOST, VERSION,
     CODEX_HOME, CODEX_SESSIONS_DIR, CODEX_SESSION_INDEX, CODEX_ARCHIVED_DIR,
-    ROOT, IS_WORKTREE,
+    ROOT, STABLE_ROOT, IS_WORKTREE, BUNDLE, BUNDLED,
     STATE_DIR, TOKEN_FILE,
     TGX_DIR, COMMANDS_FILE, COMMANDS_LOCAL_FILE, RUNS_LOG_DIR,
     SETTINGS_FILE, SETTINGS_LOCAL_FILE, USER_TGX_DIR, USER_PREFS_FILE,

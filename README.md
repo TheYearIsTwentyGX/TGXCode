@@ -607,7 +607,7 @@ in Settings.
 | `npm run dev` | A **separate** instance on 45899 plus its own window — for working on TGXCode without disturbing the one you use. |
 | `npm run dev:headless` | The same, bridge only. The fastest loop for UI work: edit `web/`, hit refresh. |
 | `npm run bridge` | The bridge in the foreground on 45888. |
-| `npm test` | Starts a bridge on a free port, runs everything, stops it. `npm test -- 45901` uses one you already have. |
+| `npm test` | Starts a bridge on a free port, runs everything, stops it. `npm test -- 45901` uses one you already have. `npm test -- --bundle` packages the bridge as the installer ships it and runs the live tests against that. |
 | `npm run restart` | Restart the everyday bridge to pick up new code. Turns in the session host survive it; refuses only while a turn is running outside the host. |
 | `npm run land` | From a worktree: merge its pull request, delete the remote branch (not `main`/`staging`; `-- --keep-branch` to keep it), fast-forward the main checkout, and restart the everyday bridge if the merge touched `bridge/`. `-- --status` / `-- --dry-run` to look first. |
 | `npm run screenshots` | Regenerate `docs/screenshots/` — the README's pictures — from invented demo data on a bridge of its own. Needs Playwright, which is deliberately not a dependency; see [`docs/manual.md`](docs/manual.md) §Screenshots. |
@@ -685,6 +685,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/worktrees.js` | The worktree janitor: every worktree of a project with its PR, status and sessions, and the user-initiated removal of the ones that are clean, pushed, merged or closed, and unused, judged again at the moment of removal |
 | `bridge/attempts.js` | Groups of sessions started on one prompt several ways, each in its own worktree from one commit, and which one was kept. The janitor asks it which worktrees are superseded attempts |
 | `bridge/restart.js` | Pulling this checkout and handing over to `scripts/restart-bridge.sh` — the one mutating git call |
+| `bridge/npx.js` | How to run `npx`: the machine's from a checkout, the npm that shipped with the bridge from a bundle |
 | `bridge/checkpoints.js` | File checkpoints: the working tree snapshotted under hidden `refs/tgxcode/` refs before and after each turn, restored with an undo checkpoint first, and pruned |
 | `bridge/changes.js` | What a session changed, out of its transcript and its subagents' |
 | `bridge/scratchpad.js` | A session's scratchpad directories under `/tmp/claude-<uid>/` (one per worktree it entered), listed and read with containment |
@@ -828,7 +829,8 @@ Two rules worth knowing before you send a patch:
 | `scripts/release.js` | `npm run release:local` — build the Windows shell without closing the app, and publish it to the updates folder; `--github` is `release:github`; `--info` prints what a build would be |
 | `scripts/release-github.js` | `release:github`'s refusals, asset names, release notes and publish order (draft, latest.yml last, then latest), with git and gh passed in |
 | `scripts/win.js` | Helpers for reaching the Windows side from WSL |
-| `scripts/bundle.js` | The bridge, `web/` and a checked linux-x64 Node as one tarball for a checkout-free install, into `dist/bundle/`; fails if `bridge/` reads a file it would not ship (docs/plans/28) |
+| `scripts/bundle.js` | The bridge, `web/` and a signature-checked linux-x64 Node with npm as one `.tar.br` for an install with no checkout, into `dist/bundle/`; fails if anything it ships reads a file it does not (docs/plans/28) |
+| `scripts/node-release-keys.asc` | The Node releasers' public keys that `bundle.js` checks a download's signature against |
 | `scripts/restart-bridge.sh` | `npm run restart` — restart the everyday bridge onto new code, and the nightly cron's entry point |
 | `scripts/land.sh` | `npm run land` — merge a worktree's PR, fast-forward the main checkout, restart the bridge if `bridge/` changed |
 | `scripts/screenshots/index.js` | `npm run screenshots` — an isolated demo bridge (temporary HOME and state, a free port, never 45888 or the development range, no real `claude`), Playwright's Chromium, and the images written to `docs/screenshots/`. Scans what is on the page for anything private before it keeps a picture |
@@ -864,6 +866,7 @@ Two rules worth knowing before you send a patch:
 | `web/quota.js` | The quota pill and the Claude Code version pill, and their popovers, each reading's age and pace included. `loadQuota`/`loadCv` are what a reconnect calls |
 | `web/attention.js` | Next needing you (`Alt+N`): the walk over the bridge's `attention` lists (pure) |
 | `web/restart.js` | Pull and restart — the quota popover's button that fast-forwards the checkout and hands over to `scripts/restart-bridge.sh`, and the dialog for a refusal |
+| `web/bundle.js` | What the page says differently when the bridge came with the app: the full command for a script that a checkout runs with `node scripts/…` |
 | `web/channels.js` | The dev-server chips in the servers popover: a chip per port the open session started, to open in DevBrowser or stop |
 | `web/servers-pill.js` | The "● 2 servers ▾" pill at the end of the conversation's breadcrumb: labels itself from what `commands.js` and `channels.js` drew into its popover, and says when an agent is driving the preview |
 | `web/boards/` | The four boards drawn from pushes, in Preact on web/rail.js's pattern: htm templates, keyed children, no hand edits to rendered DOM. Opening and closing each is still app.js's, beside the other panels. Like `settings/`, none may read an app.js binding at top level |

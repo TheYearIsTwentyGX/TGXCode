@@ -227,6 +227,40 @@ let PORT = 0;
         'the sed range has drifted past the end of the header');
     ok('--help prints the whole header and stops where the header does');
 
+    // --- a bundle: no .git beside bridge/ ------------------------------------
+    // Laid out inside a git repository that is *not* its own, with uncommitted files
+    // under a bridge/ of its own, which is what `~` looks like to someone who keeps
+    // their dotfiles in git. `git -C` walks up and would answer for that one.
+    const dots = path.join(TMP, 'dots');
+    const bundle = path.join(dots, 'app', '1.0.519');
+    fs.mkdirSync(path.join(bundle, 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(bundle, 'bridge'));
+    fs.mkdirSync(path.join(dots, 'bridge'));
+    fs.copyFileSync(SCRIPT, path.join(bundle, 'scripts', 'restart-bridge.sh'));
+    fs.writeFileSync(path.join(bundle, 'bridge', 'launch.sh'), STUB_LAUNCH, { mode: 0o755 });
+    fs.writeFileSync(path.join(bundle, 'bundle.json'), '{ "version": "1.0.519", "commit": "abc1234", "node": "v26.15.1" }\n');
+    fs.writeFileSync(path.join(dots, 'bridge', 'x.js'), 'committed\n');
+    git('-C', dots, 'init', '-q', '-b', 'main');
+    git('-C', dots, 'add', 'bridge');
+    git('-C', dots, 'commit', '-qm', 'dotfiles');
+    fs.appendFileSync(path.join(dots, 'bridge', 'x.js'), 'uncommitted\n');
+    const bundled = (args) => run([path.join(bundle, 'scripts', 'restart-bridge.sh'), ...args], PORT);
+
+    const nopull = await bundled(['--pull']);
+    assert.strictEqual(nopull.code, 1, nopull.out);
+    assert.match(nopull.err, /is not a git checkout, so there is nothing to pull/);
+    assert.strictEqual(await health(PORT), null, 'nothing should have been started');
+    assert.match(journal(PORT), /\] failed-pull .*1\.0\.519 is not a git checkout/);
+    ok('from a bundle --pull is refused, and nothing is restarted');
+
+    const plain = await bundled([]);
+    assert.strictEqual(plain.code, 0, plain.err);
+    assert.doesNotMatch(plain.out, /uncommitted/, 'it read a repository above the bundle');
+    assert.match(plain.out, new RegExp(`Bridge :${PORT} up .* running 1\\.0\\.519`));
+    assert.match(journal(PORT), /\] restarted pid=\d+ rev=1\.0\.519$/m);
+    await stopStub(PORT);
+    ok('and a plain restart ignores the repository above it, and journals the version');
+
     console.log(`\n${pass} groups passed`);
 })().then(
     async () => { await cleanup(); },
