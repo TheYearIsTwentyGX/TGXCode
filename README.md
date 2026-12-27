@@ -1077,4 +1077,4 @@ bridge outlives the window — is in [`docs/manual.md`](docs/manual.md).
 
 ## Licence
 
-None yet — all rights reserved. Ask if you want to do something with it.
+TGXCode is released under the [MIT Licence](LICENSE). Copyright (c) 2026 Dylan Hays.

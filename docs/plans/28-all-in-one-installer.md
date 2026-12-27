@@ -510,8 +510,7 @@ Each comes with a recommendation.
 6. **Actions or local `release:github`?** *Decided: local* (D7), with agents running
    it only on the user's approval. Revisit Actions if releases ever come from anyone
    but the user. Keep `release:local` for the folder feed.
-7. **Public releases and the licence.** S4 needs public releases. *Decide the README
-   licence line first.* Until then, S1–S3 can be tested through the folder feed alone.
+7. **Public releases and the licence.** *Decided: MIT* (LICENSE, README §Licence). S4 needs public releases; S1–S3 can be tested through the folder feed alone until then.
 8. **Where the versions live.** *`~/.local/share/tgxcode/app/`*, beside the state the
    bridge already keeps. The alternative is `~/.local/lib/tgxcode/`, which would keep
    the "copy this folder to move machines" advice simple. The README note is enough.
