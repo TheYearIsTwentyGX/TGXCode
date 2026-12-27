@@ -7,8 +7,9 @@
 `package.json` (`build.extraResources`), new `scripts/bundle.js`, new `release:github` in `scripts/release.js`,
 `docs/api.md`, README §Install
 
-> Design note, nothing built. The user asked whether one installer could do the whole
-> setup, bridge included, and chose to read a design before anyone builds it.
+> Design note. The user asked whether one installer could do the whole setup, bridge
+> included, and chose to read a design before anyone builds it. S0, the spike, is
+> done: `scripts/bundle.js` exists, and *S0 findings* below lists what it found.
 
 ## Why
 
@@ -80,9 +81,10 @@ wire change, so it goes into `docs/api.md` in the same commit.
 - `scripts/quota-statusline.py` and `install-quota-statusline.js`.
   `bridge/beacon.js` requires the first by path, so leaving it out breaks the quota
   beacon quietly;
+- `app/preview-cdp.js`, which `bridge/preview-mcp.js` requires (found by S0);
 - `node/` (D3) and `bundle.json`.
 
-That is about 9 MB before Node. A test (*Tests*) walks the bridge's `require` graph
+That is about 8 MB and 400 files before Node. A test (*Tests*) walks the bridge's `require` graph
 and every `path.join(__dirname, …)` it can find, and fails when something the bridge
 reads at runtime is missing from the tarball.
 
@@ -149,7 +151,7 @@ after each deploy.
 
 | | Ship `node` in the bundle | nvm at first run | The distro's apt `nodejs` |
 |---|---|---|---|
-| Size | About 30 MB more in the installer (xz), 110 MB on disk. `node` alone, no npm | None | None |
+| Size | About 34 MB more in the installer (brotli or xz; 52 MB as gzip), 154 MB on disk (S0 measured Node 26.15.1). `node` alone, though S0 recommends adding npm for `npx`, 12 MB more (*S0 findings*, item 6) | None | None |
 | Network at install | None | GitHub and nodejs.org | The Ubuntu mirror |
 | Version | Exactly the one tested | Whatever `--lts` resolves to that day | Ubuntu 24.04 ships 18, which is end-of-life |
 | Licence | MIT. Its `LICENSE` lists the bundled OpenSSL, ICU, V8 and libuv terms, so ship it alongside | MIT, and nothing is redistributed | Nothing is redistributed |
@@ -160,12 +162,13 @@ after each deploy.
 `linux-x64` only. Check it at bundle time against nodejs.org's signed
 `SHASUMS256.txt`. It lives at `<version>/node/bin/node`, and `launch.sh` prefers it in
 bundled mode. That is the only change to `launch.sh`, so checkout mode still finds
-nvm. The 30 MB buys an install that works offline and a Node the suite actually ran
+nvm. The 34 MB buys an install that works offline and a Node the suite actually ran
 on. Security fixes depend on us releasing, and the stages below keep releases cheap.
 
 **For Linux, `ELECTRON_RUN_AS_NODE` was the brief's suggestion. It does not hold up.**
-The version is fine: Electron 45's Node is newer than anything the bridge needs, and
-S0 records the exact number. Two other problems sink it.
+The version is fine: the installed Electron 45.8.2 carries Node 24.24.0, and S0 ran
+the `LIVE` suite against the bundle on Node 24.21 with every test passing. Two other
+problems sink it.
 
 1. **`process.execPath` is written into long-lived children.** It appears in
    `host-client.js` (`host.js`), `runtimes/claude/process.js` and
@@ -491,18 +494,130 @@ Each stage ships on its own and leaves checkout mode exactly as it is.
 | Stage | What | Size | Ships as |
 |---|---|---|---|
 | S0 | Spike: extract by hand, run on the shipped Node, `LIVE` suite against it; list every checkout assumption it hits; record Electron's Node version | S, about a day | This note, amended |
-| S1 | Bundled mode for a machine that already has WSL and `claude`: `bundle.js`, `extraResources`, `cfg.NODE`, D1's mode, D2's deploy, D6's gates, `docs/api.md`, on Windows and Linux | M–L | A release build that works with no checkout |
+| S1 | Bundled mode for a machine that already has WSL and `claude`: `bundle.js` as a test, `extraResources`, D1's mode, D2's deploy, D6's gates, `docs/api.md`, on Windows and Linux, plus the S0 list below | M–L | A release build that works with no checkout |
 | S2 | Updates: deploy on version change, restart when idle, GC, rollback, the notice | M | Updates that carry the bridge |
 | S3 | The wizard, steps 2–9: distro, packages, `.wslconfig`, Claude Code, sign-ins in the terminal pane | M–L | A machine with WSL installed goes from download to first turn |
 | S4 | `release:github` with D7's controls, both platforms; then WSL install with elevation, reboot and `RunOnce` resume | M | The all-in-one installer, from a bare Windows 11 |
 | S5 | Linux self-update: `latest-linux.yml`, AppImage replacement | S–M | Parity on Linux |
 | S6 | Signing | S of code, plus the decision | No SmartScreen wall |
 
+## S0 findings
+
+**What was run.** `scripts/bundle.js` built commit `d3a06b1` as `1.0.937`, with Node
+v26.15.1 (the Active LTS, *Lithium*, of 2026-12-17) checked against `SHASUMS256.txt`.
+It was extracted the D2 way into a temp `XDG_DATA_HOME`, at `tgxcode/app/1.0.937/`
+with a `current` symlink and no `.git` above it. It was started through
+`current/bridge/launch.sh` on port 45907. `PATH` held the shipped `node`, `claude` and
+`/usr/bin`, `NVM_DIR` pointed nowhere, and `XDG_CACHE_HOME`, `TGXCODE_PREFS_DIR` and
+`CODEX_HOME` were temp directories too.
+
+**What worked as it is.**
+- **The suite.** `npm test -- 45907` passed everything, `UNIT` and all six `LIVE`
+  files, and the bridge logged no error.
+- **A real turn.** A test session ran Bash and answered, and was deleted afterwards.
+  Its `claude` names `<v>/node/bin/node`, `<v>/bridge/mcp.js` and
+  `<v>/bridge/secret-hook`. Each is the version folder's real path, not `current`,
+  because `process.execPath` and the main module are both resolved. So D2's rule
+  of keeping any folder named in `/proc/*/cmdline` works.
+- **Host handoff.** The bridge was restarted mid-turn with the bundle's own
+  `current/scripts/restart-bridge.sh`. The new bridge adopted the host (`attached:
+  1`, `atRisk: 0`), and the turn finished. `restart-bridge.sh` needs no change to run
+  from a bundle: `git status` fails quietly, so the dirty check finds nothing.
+- **Exec bits.** `secret-hook`, `sudo-askpass` and `launch.sh` keep theirs. Run with
+  `PATH=/usr/bin:/bin`, the first two reach their `.js` through the node path they
+  are given. `bundle.js` takes modes from the git index, not the disk, so a Windows
+  checkout cannot drop them.
+- **The beacon** finds `scripts/quota-statusline.py` at `<v>/scripts/`.
+- **Electron.** The installed shell is Electron 45.8.2, with Chrome 156.0.8078.159 and
+  Node 24.24.0. The `LIVE` suite passed against the bundle on Node 24.21.0 as well.
+  D3's case against `ELECTRON_RUN_AS_NODE` stands on `execPath` and the leak, not on
+  the version.
+- **`process.execPath`** needs no change for bundled mode. Every call site is
+  correct when the shipped `node` starts the bridge. `cfg.NODE` is still worth
+  having so that a test can assert the value, but it no longer blocks S1.
+
+**Checkout assumptions found.** Each is an S1 item.
+
+1. **`bridge/preview-mcp.js` requires `../app/preview-cdp`.** That file is outside
+   `bridge/` and was missing from D2's list. `bundle.js` now ships it, and its
+   require check is what found it.
+2. **`servesConfigured` can never match a bundle.** `health.root` is the resolved
+   folder, `…/app/1.0.937`, so it never equals a configured `…/app/current`. On
+   45888 the shell would take its own bridge for a squatter. D2's change is
+   required: accept a root whose parent is `<data>/tgxcode/app`, and use
+   `bundleVersion` from D1 to tell whether it is current.
+3. **`POST /api/restart` answers 409 `not-a-repo`.** `restart.blockers()` runs
+   `git.workingState` on `cfg.ROOT`. D6's change is confirmed: skip the git
+   blockers when `cfg.BUNDLED`, and refuse `pull`.
+4. **`restart-bridge.sh` should test for `$REPO/.git`, not for git failing.**
+   `git -C` walks upwards, so if `~` is a dotfiles repo the dirty check reads that
+   repo and can print its files or skip the restart. The journal's `rev=` is empty
+   on a bundle, so the version should go there instead.
+5. **`launch.sh` takes the first `node` on `PATH`.** A distro whose apt `nodejs` is 18
+   would run the bridge on that. The spike put the shipped `node` first by hand. D3's
+   "prefers it in bundled mode" is required, not tidying.
+6. **No `npx`.** `preview-mcp.js` looks for `npx` beside `execPath`, then on `PATH`,
+   to run Playwright MCP, and skill search runs `npx skills find`. A machine with no
+   system Node loses both. Either ship npm, which adds 12 MB and 2,400 files and
+   needs symlinks in the tarball, or have both features say that they need Node.
+   *Ship npm*, because the preview browser is a headline feature.
+7. **`bin/tgx` is `#!/usr/bin/env node`.** With no `node` on `PATH` it fails with
+   `env: 'node': No such file`. D6's link into `~/.local/bin` has to be a two-line
+   wrapper that runs `current/node/bin/node current/bin/tgx`, not a symlink.
+8. **The quota status line pins a version folder.** `install-quota-statusline.js`
+   writes the absolute path of `quota-statusline.py`, taken from its own resolved
+   `__dirname`, into `~/.claude/settings.json`. That is `app/<v>/…`, which GC deletes
+   two releases later, and then the status line breaks quietly. It should write the
+   `current/` path. `web/quota.js` and Settings also tell the user to run
+   `node scripts/install-quota-statusline.js`, which a bundle cannot do. They need a
+   button, or the bundled command.
+9. **`/api/shell-build` is wrong on a bundle, not only meaningless.** It reports
+   `1.0.1-dev…` with a null commit, and its hash covers only `app/preview-cdp.js`, so
+   the page would show "Shell out of date". D6's hide is confirmed.
+10. **`/api/health` `version` is the constant `1.0.0`.** Only `bundle.json` has the
+    real version, so D1's `bundleVersion` is needed.
+11. **Socket path length.** The host socket is `<XDG_DATA_HOME>/tgxcode/host-<port>.sock`,
+    and above 107 bytes the bridge runs with no host and says so in one log line.
+    Real installs are well short. The spike's first run, from a deep scratch
+    directory, was not, so `npm test -- --bundle` must extract into a short
+    `mktemp -d`.
+12. **The `LIVE` tests read the token from `~/.local/share/tgxcode/token`,**
+    whatever `XDG_DATA_HOME` says. The spike copied the token in. `--bundle` needs
+    the tests to honour `XDG_DATA_HOME`.
+13. **Size, and the archive format.** Node 26's `bin/node` is 154 MB, not 110 MB, and
+    everything else is 8 MB. The tarball is 52 MB as gzip, 34 MB as xz, and 34 MB as
+    brotli at quality 11, which takes five minutes, or 39 MB at quality 9, which
+    takes 46 s. NSIS cannot shrink an archive that is already compressed, so a
+    `.tar.gz` adds 52 MB to today's 122 MB installer. *Ship `bridge-bundle.tar.br`*:
+    Node's `zlib` writes and reads it, so it needs no dependency. The shell
+    decompresses it and pipes plain tar into `wsl.exe tar -x`, or `tar -x` on
+    Linux, so the distro needs no brotli. On disk each version is 162 MB, and GC's
+    three folders come to about 490 MB.
+14. **`SHASUMS256.txt` is fetched over HTTPS, but its signature is not checked.**
+    `bundle.js` should verify `SHASUMS256.txt.sig` against the Node release keys,
+    pinned in the repo.
+
+**`scripts/bundle.js` is kept.** It writes D2's tarball and `bridge-bundle.json`
+under `dist/bundle/`, with no dependencies. Its tar writer is byte-for-byte
+reproducible for a given `--version`: sorted entries, uid 0 and the commit's time.
+Node is cached in `~/.cache/tgxcode/node/`. Before it writes anything it resolves
+every relative `require` and every literal `path.join(__dirname, …)` under `bridge/`.
+That check becomes the core of the `bundle` test. S1 still has to switch it to
+brotli, add the signature check, and settle npm.
+
+**S1, revised.** The size stays M–L, and the scope moves:
+- **In:** items 2–8, 10 and 12–14 above, the `bundle` test built on `bundle.js`'s
+  check, and `npm test -- --bundle`.
+- **Out of the critical path:** the `cfg.NODE` refactor. It is optional, and it is
+  done only if the `bundle` test wants to assert the value.
+- **Unchanged:** D1's mode, D2's deploy, D6's gates, `extraResources` and
+  `docs/api.md`.
+
 ## Still open
 
 Each comes with a recommendation.
 
-1. **Ship Node, or download it during the wizard?** *Ship it* (D3). 30 MB is cheaper
+1. **Ship Node, or download it during the wizard?** *Ship it* (D3). 34 MB is cheaper
    than an install that fails offline or behind a proxy.
 2. **Should this machine move to bundled?** *No.* It stays checkout, which is what
    D1's rule 3 gives it. Bundled is for everyone else, and a checkout user can try it
