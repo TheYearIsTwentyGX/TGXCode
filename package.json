@@ -36,6 +36,15 @@
       "app/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "dist/shell-bundle",
+        "to": "bridge",
+        "filter": [
+          "bridge-bundle.*"
+        ]
+      }
+    ],
     "publish": {
       "provider": "github",
       "owner": "TheYearIsTwentyGX",

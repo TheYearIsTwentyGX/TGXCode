@@ -42,8 +42,19 @@ function run(cmd, args, opts = {}) {
 }
 
 // Anything after `--` goes through to the packager (e.g. -NoInstall on Windows,
-// or --dir on Linux to skip building an AppImage).
-const passthrough = process.argv.slice(2);
+// or --dir on Linux to skip building an AppImage). Except --with-bundle, on Linux: pack
+// the bridge in as well (scripts/bundle.js), for an app that runs with no checkout.
+const WITH_BUNDLE = '--with-bundle';
+const passthrough = process.argv.slice(2).filter(a => a !== WITH_BUNDLE);
+const withBundle = process.argv.includes(WITH_BUNDLE);
+
+/** Where `extraResources` in package.json looks. Emptied first: an old one would be packed. */
+async function packBridge() {
+    const out = path.join(repo, 'dist', 'shell-bundle');
+    fs.rmSync(out, { recursive: true, force: true });
+    if (!withBundle) return;
+    await require('./bundle').forShell(require('../bridge/shell-build').buildInfo(repo), { out });
+}
 
 async function buildOnLinux() {
     if (!fs.existsSync(path.join(repo, 'node_modules'))) {
@@ -59,6 +70,8 @@ async function buildOnLinux() {
         return 1;
     }
 
+    await packBridge();
+
     // `build.publish` names GitHub so electron-builder writes latest.yml; a local
     // build never uploads anything.
     const code = await run(bin, ['--linux', '--publish', 'never', ...passthrough]);
@@ -70,6 +83,10 @@ async function buildOnLinux() {
 }
 
 async function buildViaPowerShell() {
+    if (withBundle) {
+        console.error(`${WITH_BUNDLE} is for Linux. From WSL, npm run release:local builds an installer that carries the bridge.`);
+        return 1;
+    }
     const script = path.join(repo, 'install.ps1');
     const winScript = toWindowsPath(script);
     if (!winScript) {

@@ -106,6 +106,7 @@ function preflight({ info, target, sh, args = [] }) {
     const tag = `v${info.version}`;
 
     if (args.includes('--allow-dev')) problems.push('--allow-dev is for release:local only; GitHub gets clean main or nothing');
+    if (args.includes('--no-bundle')) problems.push('--no-bundle is for release:local only; a GitHub build runs with no checkout, so it carries its bridge');
     if (args.includes('--feed') || args.some(a => a.startsWith('--feed='))) problems.push('--feed is for release:local; release:github publishes to GitHub');
     if (info.branch !== 'main') problems.push(`on branch ${info.branch || '(none)'}, not main`);
     if (info.dirty || /-/.test(info.version) || !parseVersion(info.version)) {
@@ -169,12 +170,19 @@ function previousRelease(remoteTags, version) {
     return usable[0] || null;
 }
 
-/** The release notes: what was built, from which commit, its sha256, and the commits since the last one. */
-function releaseNotes({ info, sha, installer, sha256, previous, sh }) {
+/**
+ * The release notes: what was built, from which commit, its sha256, the Node inside it
+ * and who signed that, and the commits since the last one. `bundle` is the manifest
+ * scripts/bundle.js wrote.
+ */
+function releaseNotes({ info, sha, installer, sha256, bundle = null, previous, sh }) {
     const lines = [
         `TGXCode ${info.version}, the Windows shell, built from ${sha} on main.`,
         '',
         `sha256 ${sha256 || '(computed after the build)'}  ${installer}`,
+        '',
+        bundle ? `It carries the bridge, with Node.js ${bundle.node} for Linux x64 (sha256 ${bundle.nodeSha256}, from a SHASUMS256.txt signed by ${bundle.nodeSignedBy}).`
+            : 'It carries the bridge, with Node.js for Linux x64 (version, sha256 and signer filled in after the build).',
         '',
         'Builds are unsigned: a browser download gets *Windows protected your PC*, and *More info → Run anyway* gets past it. '
             + 'Installed copies update themselves from this release without that prompt.',
@@ -247,7 +255,7 @@ function publish({ steps, tag, target, files, sh, log = () => {} }) {
 /**
  * The whole of `release:github` after the WSL check, with everything outside
  * this file passed in: `sh(cmd, argv)` → `{ code, stdout, stderr }`, `build()` →
- * `{ dist, pick }` (scripts/release.js's Windows build), `ask(question)` → the
+ * `{ dist, pick, bundle }` (scripts/release.js's Windows build), `ask(question)` → the
  * typed answer, `writeNotes(text)` → a file path. Returns the exit code.
  */
 async function run({ info, pkg, args, sh, isTTY, ask, build, writeNotes, exists = fs.existsSync,
@@ -306,7 +314,11 @@ async function run({ info, pkg, args, sh, isTTY, ask, build, writeNotes, exists 
         manifest: join(names.manifest),
     };
     const sha256 = hash(files.installer);
-    const notes = releaseNotes({ info, sha: pre.sha, installer: names.installer, sha256, previous, sh });
+    if (!built.bundle || built.bundle.version !== info.version) {
+        err(`release:github: the build carries ${built.bundle ? `bridge ${built.bundle.version}` : 'no bridge'}, expected ${info.version}. Not published.`);
+        return 1;
+    }
+    const notes = releaseNotes({ info, sha: pre.sha, installer: names.installer, sha256, bundle: built.bundle, previous, sh });
     log('');
     log(`  sha256    ${sha256}  ${names.installer}`);
     log('');

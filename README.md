@@ -444,6 +444,15 @@ Or skip the shell entirely — `npm run bridge`, then open
 <http://127.0.0.1:45888>. The UI is identical; what you give up is the window
 raising itself when you click a notification.
 
+### Without a checkout
+
+A build can carry the bridge and a Node of its own. The machine it is installed on then
+needs only WSL (on Windows), `claude` and the packages under
+[Requirements](#requirements). Make one with `npm run release:local -- --feed <folder>
+--no-checkout` for Windows or `npm run build -- --with-bundle` for Linux. *Settings →
+Bridge* switches between that bridge and a checkout.
+[`docs/manual.md`](docs/manual.md) §The bridge that comes with the app has the rest.
+
 ### Windows (WSL2), by hand
 
 The bridge runs inside WSL and the window is a Windows Electron app, so there
@@ -564,7 +573,7 @@ three places — copy them across before the first launch:
 | | |
 |---|---|
 | `~/.tgxcode/` | Settings, and the spinner's verbs |
-| `~/.local/share/tgxcode/` | Schedules, snippets, drafts, the API token and the rest of the bridge's state — everything but the `host-*.sock` sockets |
+| `~/.local/share/tgxcode/` | Schedules, snippets, drafts, the API token and the rest of the bridge's state — everything but the `host-*.sock` sockets, and `app/`, which the app fills in again |
 | `~/.claude/projects/` | Claude Code's transcripts |
 | `~/.codex/sessions/` | Codex's, if you use it (`$CODEX_HOME/sessions`) |
 
@@ -825,8 +834,8 @@ Two rules worth knowing before you send a patch:
 | `scripts/dev.js` | `npm run dev` — a development bridge and window that refuse the everyday port |
 | `scripts/start.js` | `npm start` — finds the built app and launches it, on WSL or Linux |
 | `scripts/setup.sh` | A new machine from bare Ubuntu to a built app — packages, Node on both sides, Claude Code, `.wslconfig`, the build |
-| `scripts/build.js` | `npm run build` — `install.ps1` from WSL, electron-builder on Linux |
-| `scripts/release.js` | `npm run release:local` — build the Windows shell without closing the app, and publish it to the updates folder; `--github` is `release:github`; `--info` prints what a build would be |
+| `scripts/build.js` | `npm run build` — `install.ps1` from WSL, electron-builder on Linux, where `--with-bundle` packs the bridge in |
+| `scripts/release.js` | `npm run release:local` — build the Windows shell, with the bridge in it, without closing the app, and publish it to the updates folder; `--github` is `release:github`; `--info` prints what a build would be |
 | `scripts/release-github.js` | `release:github`'s refusals, asset names, release notes and publish order (draft, latest.yml last, then latest), with git and gh passed in |
 | `scripts/win.js` | Helpers for reaching the Windows side from WSL |
 | `scripts/bundle.js` | The bridge, `web/` and a signature-checked linux-x64 Node with npm as one `.tar.br` for an install with no checkout, into `dist/bundle/`; fails if anything it ships reads a file it does not (docs/plans/28) |
@@ -907,6 +916,7 @@ Two rules worth knowing before you send a patch:
 | `web/card-plan.js` | `planRow()`: how the row of cards is shared — the conversation fills it, 600px beside cards, 520 at least; side cards 240 at least, else stacked; the Overview a card or a 56px strip — and how the widths dragged by hand fit into that, plus the handles' arithmetic (`movePair`, `overDrag`, `moveSplit`, `railWidth`) and what stands left of the rail in each layout (`LEAD`). Pure, so `test/card-plan.test.js` loads it under node |
 | `web/card-resize.js` | The cards' resize handles: one `role="separator"` strip laid over each gap between cards, dragged or stepped with the keys, double-click or Enter to reset; a veil over the terminal and preview while dragging. Sizes kept in localStorage (`tgx.card.*`, `tgx.card.activity.*`) |
 | `web/settings/window.js` | The Window group: *Use system titlebar*, kept by the shell rather than in `settings.json`, and drawn only in the desktop app |
+| `web/settings/bridge-mode.js` | The Bridge group: whether the app runs the bridge it came with or a checkout's, and switching, which the shell does |
 | `web/settings/updates.js` | The Updates group — where the shell looks for a build, what it found, Restart to update, and Build update |
 | `web/settings/memory.js` | The Memory group — the CLAUDE.md and AGENTS.md files — and the full-height dialog on the same file |
 | `web/settings/codex-config.js` | The Codex group, shown where Codex is installed: one key saved per change |
@@ -1042,8 +1052,10 @@ Two rules worth knowing before you send a patch:
 | `web/css/palette.css` | The command palette. Last in the cascade |
 | `web/vendor/` | The libraries worth not writing — xterm; diff2html for the diff viewer; and `preact.js`, htm's standalone build (Preact 10 + hooks + htm in one ESM file) for components written without JSX; and `qrcode.js`, the QR encoder behind the pairing code. Checked-in prebuilt bundles, not a `node_modules` |
 | `app/main.js` | The Electron shell, and the rules for what a preview `<webview>` may load |
+| `app/bridge-mode.js` | Which bridge the app runs, its own or a checkout's: the order that decides it, whether the one on the port is that one, and changing it. No Electron, so `test/mode.test.js` covers all of it |
+| `app/bridge-deploy.js` | Puts the bridge that ships in the app into `~/.local/share/tgxcode/app/<version>` and moves `current`, through `wsl.exe` or directly; also checks a checkout and hands it the port |
 | `app/frame-guard.js` | Keeps the `<webview>` forwarder of Electron before 33.1 from throwing "Render frame was disposed" (it reads a frame a cancelled cross-site iframe navigation left disposed; inert on the 45 the shell now ships), and the backstop that logs that one uncaught exception to `shell.log` and still shows every other |
-| `app/preload.js` | The page's only doors into the shell: raise the window, the preview's two clipboard writes, the titlebar's colours, drag and frame setting, and agent control of the preview |
+| `app/preload.js` | The page's only doors into the shell: raise the window, the preview's two clipboard writes, the titlebar's colours, drag and frame setting, updates, which bridge to run, and agent control of the preview |
 | `app/titlebar.js` | The top bar as the window's titlebar: native caption-button overlay (traffic lights on macOS) coloured from the page's theme and resized with the zoom, the window drag a bar button carries, dragging out of maximised, and the *Use system titlebar* way back (`shell-prefs.json` in the shell's profile) |
 | `app/update-feed.js` | The updater's pure half: electron-builder's `latest.yml`, semver order, settings validation, the installer's arguments, sha512 |
 | `app/updater.js` | The updater's state machine: check, download, verify, install on quit or with a restart, and what the next launch says about it |

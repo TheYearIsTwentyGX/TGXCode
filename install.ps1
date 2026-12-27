@@ -5,7 +5,8 @@
 .DESCRIPTION
     Only the Electron shell is packaged -- the bridge and the UI stay in WSL and
     are loaded at runtime, so this installer is small and you rarely need to
-    rerun it. Editing anything under bridge/ or web/ takes effect on the next
+    rerun it. (-BundleDir packs a copy of the bridge in as well, for a machine with no
+    checkout: docs/manual.md, "The bridge that comes with the app".) Editing anything under bridge/ or web/ takes effect on the next
     app restart (or Ctrl+R for UI-only changes); rerun this script only when
     app/main.js or package.json changes.
 
@@ -27,6 +28,16 @@
     Build for the updates feed: stage in TGXCode-release, leave the running app
     alone, and do not run the installer. scripts/release.js passes this, then
     copies the result into the feed folder.
+
+.PARAMETER BundleDir
+    A folder scripts/bundle.js wrote, to pack into the app so that it can run its bridge
+    with no checkout. Without it the build carries none and needs one. scripts/release.js
+    passes this; a plain run is for a machine that has a checkout, and does not.
+
+.PARAMETER NoCheckout
+    Do not bake -BridgeDir into the build. A new install of it runs the bridge it
+    carries, and one that already has a checkout keeps it. For builds that go to other
+    machines, where this one's path means nothing.
 
 .PARAMETER Version
     The version to build. Asked of scripts/release.js when not given.
@@ -56,7 +67,9 @@ param(
     [switch]$Release,
     [string]$Version = '',
     [string]$ShellHash = '',
-    [string]$Commit = ''
+    [string]$Commit = '',
+    [string]$BundleDir = '',
+    [switch]$NoCheckout
 )
 
 $ErrorActionPreference = 'Stop'
@@ -157,14 +170,31 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item (Join-Path $here 'package.json') $stage
 Copy-Item (Join-Path $here 'app') $stage -Recurse
 
-# Bake in where to find the bridge so the app needs no setup on first run.
+# Bake in where to find the bridge so the app needs no setup on first run. A bridgeDir
+# with no mode means a checkout (app/bridge-mode.js).
 # Write UTF-8 *without* a BOM: Set-Content -Encoding UTF8 adds one on Windows
 # PowerShell 5.1, and JSON.parse refuses to read it.
-$config = [ordered]@{ bridgeDir = $BridgeDir; distro = $Distro }
-$json = $config | ConvertTo-Json
-[System.IO.File]::WriteAllText(
-    (Join-Path $stage 'app\config.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
-Say '      config.json written.' Green
+$bakedConfig = Join-Path $stage 'app\config.json'
+if ($NoCheckout) {
+    # One may have come across with app\.
+    if (Test-Path $bakedConfig) { Remove-Item $bakedConfig -Force }
+    Say '      no config.json: a new install runs the bridge it carries.' Green
+} else {
+    $config = [ordered]@{ bridgeDir = $BridgeDir; distro = $Distro }
+    [System.IO.File]::WriteAllText(
+        $bakedConfig, ($config | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+    Say '      config.json written.' Green
+}
+
+# The bridge itself, where `extraResources` in package.json looks for it.
+if ($BundleDir) {
+    $packed = Join-Path $stage 'dist\shell-bundle'
+    New-Item -ItemType Directory -Path $packed -Force | Out-Null
+    foreach ($f in 'bridge-bundle.tar.br', 'bridge-bundle.json') {
+        Copy-Item (Join-Path $BundleDir $f) $packed
+    }
+    Say '      bridge packed.' Green
+}
 
 # What this build is, for the updater and the UI's "shell out of date" check.
 $buildInfo = [ordered]@{
@@ -189,6 +219,7 @@ if (-not $Release -and ($PSBoundParameters.ContainsKey('BridgeDir') -or $PSBound
             foreach ($p in $parsed.PSObject.Properties) { $current[$p.Name] = $p.Value }
         } catch { }
     }
+    if ($PSBoundParameters.ContainsKey('BridgeDir')) { $current['mode'] = 'checkout' }
     $current['bridgeDir'] = $BridgeDir
     $current['distro'] = $Distro
     New-Item -ItemType Directory -Path $profileDir -Force | Out-Null
