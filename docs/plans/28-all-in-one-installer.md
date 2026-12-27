@@ -390,6 +390,15 @@ It downloads Node and checks it against `SHASUMS256.txt` before it unpacks.
 `release:local` and the folder feed stay as the way the user tests a build on this
 machine.
 
+**As built, for the shell alone** (scripts/release-github.js, docs/manual.md
+§Updating the desktop app). `--dry-run` checks and prints without building, and
+`--dry-run --build` builds and hashes too. The staging directory is removed before
+the build. There is no lockfile for `npm ci`, so the clean install is a fresh
+`npm install` into an empty staging directory. The notes carry the full commit and
+the installer's sha256. The release goes up as a draft, `latest.yml` last, and is
+published only after the asset names are checked. The AppImage, `bundle.js` and the
+Node checksum line come with S1 and S4.
+
 ## Security
 
 - **SmartScreen.** An unsigned installer downloaded in a browser carries the Mark of

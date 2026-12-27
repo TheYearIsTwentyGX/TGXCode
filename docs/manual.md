@@ -3896,8 +3896,8 @@ including the ones that only touch `web/`.
 
 - **Folder** — `%LOCALAPPDATA%\TGXCode-updates` unless you name another, which may be
   a share or a synced drive. `release:local` publishes to the folder the app is set to.
-- **GitHub releases** — the latest release of a public repository. Nothing publishes
-  there yet; see below.
+- **GitHub releases** — the latest release of a public repository, by default
+  `TheYearIsTwentyGX/TGXCode`. `npm run release:github` publishes there; see below.
 - **Off.**
 
 **Versions.** `<major>.<minor>` comes from `package.json` and is yours to change. The
@@ -3943,34 +3943,60 @@ build`, which rebuilds in place.
 which closes the app and runs the wizard as it always did, because a shell with no
 updater cannot fetch one. `install.ps1` keeps working after that.
 
-**Publishing to GitHub releases** is not set up, but the pieces are in place:
-`build.publish` already names the repository, and `latest.yml` is the same file. A
-workflow would look like this:
+**Publishing to GitHub releases** is `npm run release:github`, run by the user from
+WSL. It is the route recorded in docs/plans/28-all-in-one-installer.md D7, chosen
+over an Actions workflow. It is the GitHub version of `release:local`, with the same
+staging, version and `build-info.json`, and it is what an app reads when *Where to
+look* is **GitHub releases**:
 
-```yaml
-on: { push: { tags: ['v*'] } }
-permissions: { contents: write }
-jobs:
-  release:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - run: npm install --no-audit --no-fund
-      - run: npm version ${{ github.ref_name }} --no-git-tag-version --allow-same-version
-      - run: npx electron-builder --win --publish always
-        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+```bash
+npm run release:github -- --dry-run          # check, and print what it would do
+npm run release:github -- --dry-run --build  # also build and hash, still publish nothing
+npm run release:github                       # build, confirm, publish
 ```
 
-Three things to settle first: such a build needs a step writing `app/build-info.json`
-(`node scripts/release.js --info` has the fields), or every shell from it reads as out
-of date; tag versions and the commit-count versions share one ordering, so pick tags
-above the current count; and the repository's releases have to be public, because the
-app holds no token. The app would then download the whole installer each time.
-electron-updater's differential downloads are the reason to adopt it at that point. It
-reads this same feed, so that is one dependency and a config change, weighed against
-CLAUDE.md's rule about dependencies.
+**It refuses rather than publish anything doubtful.** It needs `main`, a clean tree
+(untracked files count), HEAD on `origin/main`, and a version with no `-dev`. There
+is no `--allow-dev` and no `--feed`. It also refuses if a release or tag for that
+version already exists, or if `build.publish` in `package.json` names a repository
+other than the one the app reads by default. Every refusal is listed at once.
+
+**What it does.** It clears the Windows-side staging directory
+(`%LOCALAPPDATA%\TGXCode-release`), and refuses if it cannot, so a file left
+locked there cannot leak an old build into a release. It then builds the NSIS
+installer exactly as `release:local` does, in a fresh staging directory with a fresh
+`npm install`. There is no lockfile, so `npm ci` has nothing to install from. It
+uploads three assets under the names the app asks for:
+`releases/latest/download/latest.yml`, then the installer `latest.yml` names
+(`TGXCode-Setup-<version>.exe`), plus its `.blockmap`. The release is tagged
+`v<version>` at the exact commit. The notes give the full commit, the installer's
+sha256, the SmartScreen note, and the commits since the previous `v*` tag.
+
+**The order, so that no app sees half a release.** The release is created as a draft
+with the installer and blockmap, then `latest.yml` is uploaded last. The asset names
+are checked, and only then is the draft made a normal release marked latest. A draft
+is invisible to `releases/latest`, and GitHub makes the tag on publish. If any step
+fails, the release is deleted, with its tag if one was made.
+
+**It asks first.** In a terminal it prints the version, commit and assets, and you
+type the version to publish. With no terminal it refuses unless `--yes` is passed.
+`--yes` is for your own scripts.
+
+**Agents run it only with your explicit approval.** Every installed copy set to
+GitHub releases fetches and runs what this publishes, and `gh` is signed in as you in
+every session. CLAUDE.md therefore forbids agents to run it, or `gh release
+create/upload/edit/delete`, without your approval of that release in the
+conversation. `.claude/settings.json` lists those commands under `permissions.ask`,
+so the harness prompts too, `--dry-run` included, because an `ask` rule outranks
+any `allow`. This guards against an agent's mistake, not a determined one: none of
+it stops someone who edits the script or calls the GitHub API directly.
+
+**For now it ships the shell only**, like `release:local`. The bundled bridge
+(`scripts/bundle.js`) and the AppImage join it in later stages of the installer plan.
+The repository's releases have to be public, because the app holds no token. The
+code is MIT-licensed (see `LICENSE`). The app downloads the whole installer each
+time; electron-updater's differential downloads would read this same feed, at the
+cost of one dependency.
 
 ### The shell's own log
 

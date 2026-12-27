@@ -15,6 +15,11 @@
 //   npm run release:local -- --dry-run        # say what would happen
 //   npm run release:local -- --allow-dev      # publish a branch or dirty build to the real feed
 //   node scripts/release.js --info            # the version and hash a build would get, as JSON
+//   npm run release:github -- --dry-run       # what publishing to GitHub releases would do
+//
+// `release:github` (`--github`) builds the same installer and publishes it as a
+// GitHub release instead; scripts/release-github.js has its guards. Agents run it
+// only with the user's explicit approval (CLAUDE.md). `--dry-run` is always fine.
 //
 // The feed folder, first that is set: --feed, TGXCODE_UPDATE_FEED, the folder
 // chosen in the installed app's Settings (read from its profile across /mnt/c),
@@ -28,7 +33,7 @@
 require('../bridge/legacy-env');
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, spawnSync, execFileSync } = require('child_process');
 const { toWindowsPath, winEnvAsWslPath, isWsl } = require('./win');
 const { buildInfo } = require('../bridge/shell-build');
 const { compareVersions, parseLatestYml, pickInstaller } = require('../app/update-feed');
@@ -116,15 +121,83 @@ function prune(dir, keepFile) {
     }
 }
 
+/**
+ * Package the shell on the Windows side (install.ps1 -Release) and read back what
+ * electron-builder says it built. `clean` removes the staging directory first and
+ * refuses if it cannot. install.ps1 wipes it too, but quietly, and a file left
+ * locked there would carry an old build into a public release.
+ */
+async function buildInstaller(info, bridgeDir, dist, { clean = false } = {}) {
+    if (clean) {
+        const stage = path.dirname(dist);
+        try { fs.rmSync(stage, { recursive: true, force: true }); } catch (err) {
+            throw new Error(`could not clear ${stage} before building (${err.message}); close whatever holds it`);
+        }
+        if (fs.existsSync(stage)) throw new Error(`could not clear ${stage} before building`);
+        console.log(`  cleared ${stage}`);
+    }
+    const script = toWindowsPath(path.join(repo, 'install.ps1'));
+    if (!script) throw new Error('Could not translate install.ps1 for Windows.');
+    const code = await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
+        '-Release', '-BridgeDir', bridgeDir, '-Version', info.version,
+        '-ShellHash', info.shellHash, '-Commit', info.commit || ''], { cwd: '/mnt/c' });
+    if (code !== 0) throw Object.assign(new Error(`install.ps1 exited ${code}`), { exitCode: code });
+
+    // What electron-builder said it built, checked before anything is published.
+    const yml = fs.readFileSync(path.join(dist, 'latest.yml'), 'utf8');
+    const pick = pickInstaller(parseLatestYml(yml));
+    if (pick.error) throw new Error(`electron-builder's latest.yml is unusable: ${pick.error}`);
+    if (pick.version !== info.version) throw new Error(`built ${pick.version}, expected ${info.version}`);
+    return { dist, yml, pick };
+}
+
+/** release:github: the build above, then scripts/release-github.js. */
+async function releaseGithub(info, bridgeDir, dist) {
+    const gh = require('./release-github');
+    const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'));
+    const sh = (cmd, argv) => {
+        const r = spawnSync(cmd, argv, { cwd: repo, encoding: 'utf8' });
+        if (r.error) return { code: 127, stdout: '', stderr: `could not run ${cmd}: ${r.error.message}` };
+        if (cmd === 'gh' && argv[1] !== 'view' && r.stdout) process.stdout.write(r.stdout);
+        return { code: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || '' };
+    };
+    const ask = (question) => new Promise((resolve) => {
+        const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+        rl.question(question, (a) => { rl.close(); resolve(a); });
+    });
+    const writeNotes = (text) => {
+        const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tgxcode-release-'));
+        const file = path.join(dir, 'notes.md');
+        fs.writeFileSync(file, text);
+        return file;
+    };
+    return gh.run({
+        info, pkg, args, sh, ask, writeNotes,
+        isTTY: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+        build: () => buildInstaller(info, bridgeDir, dist, { clean: true }),
+    });
+}
+
 (async () => {
     const info = buildInfo(repo);
     if (flag('--info')) {
         process.stdout.write(JSON.stringify(info) + '\n');
         return;
     }
+    const github = flag('--github');
     if (!isWsl()) {
+        if (github) {
+            console.error('release:github builds the Windows installer, so it runs from WSL.');
+            process.exit(2);
+        }
         console.error('release:local builds the Windows installer, so it runs from WSL. On Linux, npm run build rebuilds in place.');
         process.exit(2);
+    }
+
+    if (github) {
+        const local = winEnvAsWslPath('LOCALAPPDATA');
+        if (!local) throw new Error('Could not find %LOCALAPPDATA% for the Windows-side staging directory.');
+        process.exit(await releaseGithub(info, mainCheckout(), path.join(local, 'TGXCode-release', 'dist')));
     }
 
     // The everyday window installs whatever turns up in its feed, and a `-dev`
@@ -155,19 +228,7 @@ function prune(dir, keepFile) {
         return;
     }
 
-    const script = toWindowsPath(path.join(repo, 'install.ps1'));
-    if (!script) throw new Error('Could not translate install.ps1 for Windows.');
-    const code = await run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
-        '-Release', '-BridgeDir', bridgeDir, '-Version', info.version,
-        '-ShellHash', info.shellHash, '-Commit', info.commit || ''], { cwd: '/mnt/c' });
-    if (code !== 0) process.exit(code);
-
-    // What electron-builder said it built, checked before anything is published.
-    const ymlPath = path.join(dist, 'latest.yml');
-    const yml = fs.readFileSync(ymlPath, 'utf8');
-    const pick = pickInstaller(parseLatestYml(yml));
-    if (pick.error) throw new Error(`electron-builder's latest.yml is unusable: ${pick.error}`);
-    if (pick.version !== info.version) throw new Error(`built ${pick.version}, expected ${info.version}`);
+    const { yml, pick } = await buildInstaller(info, bridgeDir, dist);
 
     fs.mkdirSync(feed.wsl, { recursive: true });
     for (const n of [pick.file, `${pick.file}.blockmap`]) {
@@ -187,6 +248,6 @@ function prune(dir, keepFile) {
     console.log(`Published ${info.version} to ${feed.win}.`);
     console.log('The installed app picks it up on its next check — or Settings → Updates → Check now.');
 })().catch((err) => {
-    console.error(`release:local failed: ${err.message}`);
-    process.exit(1);
+    console.error(`${flag('--github') ? 'release:github' : 'release:local'} failed: ${err.message}`);
+    process.exit(err.exitCode || 1);
 });

@@ -1,5 +1,16 @@
 {
   "worktree": {
     "baseRef": "head"
+  },
+  "permissions": {
+    "ask": [
+      "Bash(npm run release:github*)",
+      "Bash(node scripts/release.js --github*)",
+      "Bash(node scripts/release.js *--github*)",
+      "Bash(gh release create*)",
+      "Bash(gh release upload*)",
+      "Bash(gh release edit*)",
+      "Bash(gh release delete*)"
+    ]
   }
 }
