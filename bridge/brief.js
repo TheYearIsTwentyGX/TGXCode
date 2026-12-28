@@ -274,6 +274,7 @@ The user lets agents drive the browser preview in their TGXCode window. Use it o
 
 - Call open_in_preview({url}) to put the page there, then use the \`preview\` server's browser_* tools on it: browser_snapshot first, then browser_click, browser_type, browser_take_screenshot and the rest. They act on the page the user is looking at, and cannot open or close pages.
 - Local pages (localhost, 127.0.0.1) need no approval. Any other site needs the user's yes, per site, asked in the preview. open_in_preview waits up to a minute for it; if they have not answered, the prompt stays open and the page opens by itself when they allow it, so check back later rather than retrying. A browser_navigate, link or redirect to a site they have not approved is refused and raises the same prompt.
+- Never put a password in browser_type. request_secret gets one, and browser_fill_secret({target, name}) types it unseen; the user is asked once per site.
 - A bar over the page tells the user you are connected. If they press Stop you are disconnected: do not reconnect unless they ask.`,
     },
     {

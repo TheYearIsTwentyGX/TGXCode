@@ -328,6 +328,8 @@ class Runner extends EventEmitter {
         this.sudoAskFor = opts.sudoAskFor || (() => null);
         // The secret this session's agent asked for and you have not answered.
         this.secretAskFor = opts.secretAskFor || (() => null);
+        // And the site it wants to type one into, in the preview.
+        this.secretUseAskFor = opts.secretUseAskFor || (() => null);
         this.projectAskFor = opts.projectAskFor || (() => null);
         this.lastActivityAt = null;    // the last stream line, tool or answered ask
         this.stalled = false;
@@ -2997,6 +2999,9 @@ class Runner extends EventEmitter {
             // A secret the agent asked for with request_secret, in
             // bridge/secrets.js's public form (kind 'secret'), or null. Names only.
             secretAsk: this.secretAskFor(this.sessionId),
+            // A site it wants to type one into, in bridge/secret-uses.js's public
+            // form (kind 'secret-use'), or null.
+            secretUseAsk: this.secretUseAskFor(this.sessionId),
             projectAsk: this.projectAskFor(this.sessionId),
             canPrompt: this.caps.permissionPrompt,
             // Lets the UI show how long a turn has been going, which matters
@@ -3210,6 +3215,7 @@ class RunnerPool extends EventEmitter {
         this.sudoAccess = () => null;
         this.sudoAskFor = () => null;
         this.secretAskFor = () => null;
+        this.secretUseAskFor = () => null;
         this.projectAskFor = () => null;
         // Orchestration, replaced by the server with bridge/orchestration.js.
         // Without one no session has a role and nobody answers for a window.
@@ -3360,6 +3366,7 @@ class RunnerPool extends EventEmitter {
             sudoAccess: (id) => this.sudoAccess(id),
             sudoAskFor: (id) => this.sudoAskFor(id),
             secretAskFor: (id) => this.secretAskFor(id),
+            secretUseAskFor: (id) => this.secretUseAskFor(id),
             projectAskFor: (id) => this.projectAskFor(id),
             previewControl: (dir) => this.previewControl(dir),
             agentBrief: (dir, role, o) => this.agentBrief(dir, role, o) });

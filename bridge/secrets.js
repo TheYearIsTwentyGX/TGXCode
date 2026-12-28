@@ -36,6 +36,9 @@
 //     with the token, runs the command in `bash -c` with them in its
 //     environment, and redacts every value — and its URL, base64 and hex forms —
 //     out of what comes back.
+//   - **The preview** (bridge/preview-mcp.js). The other way to use one: an agent
+//     driving the browser preview has it typed into a field, on a site you allowed
+//     (bridge/secret-uses.js), and the page's answers are redacted.
 //
 // **What this does not do.** It keeps a secret out of the transcript *by
 // accident*. An agent runs as you, can read the bridge token, can call the
@@ -185,6 +188,45 @@ function list(root) {
     }));
 }
 
+const sitesOf = (s) => (s && Array.isArray(s.previewOrigins) ? s.previewOrigins.filter(o => typeof o === 'string') : []);
+
+/** The sites a secret may always be typed into in the preview — bridge/secret-uses.js. */
+function previewOrigins(root, name) {
+    const { secrets } = readDoc(root);
+    return Object.prototype.hasOwnProperty.call(secrets, name) ? sitesOf(secrets[name]) : [];
+}
+
+/** Replace them. False when there is no such secret. The caller has checked the list. */
+function setPreviewOrigins(root, name, origins) {
+    const doc = readDoc(root);
+    if (!Object.prototype.hasOwnProperty.call(doc.secrets, name)) return false;
+    doc.secrets[name].previewOrigins = [...origins];
+    writeDoc(root, doc);
+    return true;
+}
+
+/** Note that a secret was typed into the preview, so later sessions there redact it. */
+function markPreviewUse(root, name) {
+    const doc = readDoc(root);
+    const s = Object.prototype.hasOwnProperty.call(doc.secrets, name) && doc.secrets[name];
+    if (!s || s.previewUsedAt) return;
+    s.previewUsedAt = Date.now();
+    writeDoc(root, doc);
+}
+
+/**
+ * The values that may be on a page in the preview, `{NAME: value}`: every secret
+ * that has been typed there, or may be. A page outlives the session that typed
+ * into it, so what to redact cannot be only what this session typed.
+ */
+function previewValues(root) {
+    const out = {};
+    for (const [name, s] of Object.entries(readDoc(root).secrets)) {
+        if (typeof s.value === 'string' && (s.previewUsedAt || sitesOf(s).length)) out[name] = s.value;
+    }
+    return out;
+}
+
 function has(root, name) {
     return Object.prototype.hasOwnProperty.call(readDoc(root).secrets, name);
 }
@@ -200,7 +242,8 @@ function set(root, name, value) {
     const doc = readDoc(root);
     const now = Date.now();
     const old = doc.secrets[name];
-    doc.secrets[name] = { value, createdAt: (old && old.createdAt) || now, updatedAt: now };
+    // A new value keeps the sites the old one was allowed on.
+    doc.secrets[name] = { ...old, value, createdAt: (old && old.createdAt) || now, updatedAt: now };
     writeDoc(root, doc);
     return { name, createdAt: doc.secrets[name].createdAt, updatedAt: now };
 }
@@ -397,6 +440,7 @@ module.exports = {
     NAME_RE, MAX_VALUE, MAX_WHY, EXEC, HOOK,
     nameProblem, valueProblem, storeDir, projectRoot, fileFor,
     list, has, get, set, remove, resolve,
+    previewOrigins, setPreviewOrigins, markPreviewUse, previewValues,
     shQuote, referencedNames, wrapCommand, unwrapCommand, callsWrapper, sessionSettings,
     SecretAsks,
 };

@@ -98,6 +98,7 @@ import { refreshSudo, resolveSudo } from './transcript/sudo.js';
 import { syncSudoDevices } from './sudo-device.js';
 import { sudoDevicesChanged } from './settings/sudo.js';
 import { refreshSecret, resolveSecret } from './transcript/secret.js';
+import { refreshSecretUse, resolveSecretUse } from './transcript/secret-use.js';
 import { refreshProject, resolveProject } from './transcript/project.js';
 import {
     closeDiff, collapseChanges, fetchDiff, jumpFromDiff, loadChanges, renderChanges,
@@ -1064,6 +1065,7 @@ function clearCurrent() {
     state.ask = null;
     state.sudoAsk = null;
     state.secretAsk = null;
+    state.secretUseAsk = null;
     state.projectAsk = null;
     clearPendingSend();   // the conversation it was drawn in is gone
     leaveAgent();
@@ -3636,6 +3638,28 @@ function connect() {
         resolveSecret(p);
     });
 
+    // A site an agent wants to type one into, in the preview — bridge/secret-uses.js.
+    es.addEventListener('secret-use-ask', (e) => {
+        const p = JSON.parse(e.data);
+        announceAsk(p);
+        state.waiting.add(p.sessionId);
+        paintLiveBadge();
+        paintTaskboardBadge();
+        if (state.current && p.sessionId === state.current.sessionId) refreshSecretUse(p);
+    });
+
+    es.addEventListener('secret-use-resolved', (e) => {
+        const p = JSON.parse(e.data);
+        clearAsk(p.sessionId);
+        digestOnResolved(p);
+        if (!(state.ask && state.current && state.current.sessionId === p.sessionId)) {
+            state.waiting.delete(p.sessionId);
+        }
+        paintLiveBadge();
+        paintTaskboardBadge();
+        resolveSecretUse(p);
+    });
+
     // A new project an agent asked for — bridge/projects.js. The secret ask's
     // rules again; this payload carries the seed files' text for the card.
     es.addEventListener('project-ask', (e) => {
@@ -3949,6 +3973,8 @@ export function applyRunner(s) {
     refreshSudo((s && s.sudoAsk) || null);
     // And a secret the agent asked for, which has one too.
     refreshSecret((s && s.secretAsk) || null);
+    // And a site it wants to type one into — web/transcript/secret-use.js.
+    refreshSecretUse((s && s.secretUseAsk) || null);
     // And a project create_project asked for — web/transcript/project.js.
     refreshProject((s && s.projectAsk) || null);
 

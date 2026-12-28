@@ -57,6 +57,7 @@ function SecretsGroup() {
     const [error, setError] = useState(null);
     const [shown, setShown] = useState({});       // name → value, while revealed
     const [editing, setEditing] = useState(null); // the name being updated
+    const [siting, setSiting] = useState(null);   // the name whose sites are being edited
     const timers = useRef({});
     const desk = !state.remote;
 
@@ -66,7 +67,7 @@ function SecretsGroup() {
             .then((d) => { setData(d); setError(null); })
             .catch((err) => setError(err.message));
     };
-    useEffect(() => { setShown({}); setEditing(null); load(); }, [dir]);
+    useEffect(() => { setShown({}); setEditing(null); setSiting(null); load(); }, [dir]);
     useEffect(() => {
         reloadSecrets = load;
         return () => {
@@ -100,6 +101,13 @@ function SecretsGroup() {
             return true;
         } catch (err) { toast(`Could not save ${name}: ${err.message}`, 'error'); return false; }
     };
+    const saveSites = async (name, origins) => {
+        try {
+            await put(`/api/secrets/${name}/origins`, { cwd: dir, origins });
+            load();
+            return true;
+        } catch (err) { toast(`Could not save the sites for ${name}: ${err.message}`, 'error'); return false; }
+    };
     const remove = async (name) => {
         try {
             await del(`/api/secrets/${name}?cwd=${encodeURIComponent(dir)}`);
@@ -121,16 +129,25 @@ function SecretsGroup() {
                 <div class="settings-row-text">
                     <div class="settings-row-label"><code>${s.name}</code></div>
                     <div class="settings-row-note">Updated ${when(s.updatedAt)}</div>
+                    ${desk ? html`<div class="settings-row-note">Preview: ${(s.previewOrigins || []).length
+                        ? s.previewOrigins.map((o, i) => html`${i ? ', ' : ''}<code>${o}</code>`)
+                        : 'asks on every site'}</div>` : null}
                     ${shown[s.name] !== undefined ? html`<code class="secret-value">${shown[s.name]}</code>` : null}
                     ${editing === s.name ? html`<${ValueForm} label=${`New value for ${s.name}`} submit="Save"
                         onSubmit=${async (input) => { if (await save(s.name, input)) setEditing(null); }}
                         onCancel=${() => setEditing(null)} />` : null}
+                    ${siting === s.name ? html`<${SitesForm} name=${s.name} sites=${s.previewOrigins || []}
+                        onSubmit=${async (list) => { if (await saveSites(s.name, list)) setSiting(null); }}
+                        onCancel=${() => setSiting(null)} />` : null}
                 </div>
                 ${desk ? html`<div class="secret-actions">
                     <button class="btn small" type="button" onClick=${() => reveal(s.name)}
                         >${shown[s.name] !== undefined ? 'Hide' : 'Reveal'}</button>
                     <button class="btn small" type="button" disabled=${editing === s.name}
                         onClick=${() => setEditing(s.name)}>Update</button>
+                    <button class="btn small" type="button" disabled=${siting === s.name}
+                        title="Sites an agent driving the preview may type this into without asking"
+                        onClick=${() => setSiting(s.name)}>Sites</button>
                     <${DeleteButton} label=${`Delete ${s.name}`} go=${() => remove(s.name)} />
                 </div>` : null}
             </div>`),
@@ -149,6 +166,9 @@ function SecretsGroup() {
             data && data.project ? html`<code>${shortPath(data.project)}</code>` : 'the project'}${
             '. This stops a secret ending up in a transcript by accident; it does not stop an agent '
             + 'that sets out to read it.'}</p>
+        <p class="settings-group-note">An agent driving the browser preview can also have one typed into a field. It
+            asks you the first time on each site, unless the site is listed under the secret here. A site you allow
+            receives the value, so list only sites that should have it.</p>
         ${body}
         ${phoneSwitch(desk)}
     </section>`;
@@ -182,6 +202,24 @@ function ValueForm({ label, submit, onSubmit, onCancel }) {
             onKeyDown=${(e) => { if (e.key === 'Escape' && onCancel) { e.preventDefault(); onCancel(); } }} />
         <button class="btn small primary" type="submit">${submit}</button>
         ${onCancel ? html`<button class="btn small" type="button" onClick=${onCancel}>Cancel</button>` : null}
+    </form>`;
+}
+
+/** The sites a secret may be typed into without asking, one to a line. The bridge says which is not a site. */
+function SitesForm({ name, sites, onSubmit, onCancel }) {
+    const ref = useRef(null);
+    useEffect(() => { if (ref.current) ref.current.focus(); }, []);
+    return html`<form class="secret-form" autocomplete="off" onSubmit=${(e) => {
+        e.preventDefault();
+        onSubmit(ref.current.value.split(/[\s,]+/).filter(Boolean));
+    }}>
+        <textarea ref=${ref} class="settings-text" rows="3" spellcheck="false" aria-label=${`Sites for ${name}`}
+            placeholder="https://example.com" defaultValue=${sites.join('\n')}
+            onKeyDown=${(e) => { if (e.key === 'Escape') { e.preventDefault(); onCancel(); } }}></textarea>
+        <button class="btn small primary" type="submit">Save</button>
+        <button class="btn small" type="button" onClick=${onCancel}>Cancel</button>
+        <p class="settings-row-note">One to a line. <code>https://*.example.com</code> covers every subdomain. Use
+            that only where one company owns them all.</p>
     </form>`;
 }
 

@@ -81,7 +81,8 @@ setInterval(() => {}, 1000);
         assert.ok(on.mcpServers.tgxcode.args.includes('--role'), 'and keeps the role');
         assert.strictEqual(on.mcpServers.preview.command, process.execPath);
         assert.strictEqual(path.basename(on.mcpServers.preview.args[0]), 'preview-mcp.js');
-        assert.deepStrictEqual(on.mcpServers.preview.args.slice(1), ['--port', String(require('../bridge/config').PORT)]);
+        assert.deepStrictEqual(on.mcpServers.preview.args.slice(1),
+            ['--port', String(require('../bridge/config').PORT), '--session', 'sid-1']);
         assert.doesNotMatch(mcpConfig('sid-1', null, { preview: true }), /token|[0-9a-f]{48}/,
             'no token on the command line');
         assert.deepStrictEqual(PREVIEW_TOOLS, ['mcp__preview', 'mcp__tgxcode__open_in_preview']);
@@ -105,6 +106,7 @@ setInterval(() => {}, 1000);
         assert.match(text, /Any other site needs the user's yes, per site/);
         assert.match(text, /prompt stays open/);
         assert.match(text, /do not reconnect unless they ask/);
+        assert.match(text, /browser_fill_secret\(\{target, name\}\)/);
         assert.match(text, /only when they ask you to use the preview/);
         ok('the brief mentions the preview only when agents may drive it');
     }
@@ -247,7 +249,13 @@ setInterval(() => {}, 1000);
         assert.match(relay.UNAVAILABLE, /no browser preview to drive/);
         c.ws.close();
 
-        // A window registered: straight through to it.
+        // A window registered: straight through to it, once the bridge has said that
+        // there is nothing to redact (test/preview-secrets.test.js has the rest).
+        const armed = http.createServer((req, res) => {
+            assert.strictEqual(req.url, '/api/secrets/preview/armed');
+            res.end(JSON.stringify({ values: {} }));
+        });
+        await new Promise(r => armed.listen(RELAY_BRIDGE_PORT, '127.0.0.1', r));
         const dbg = new EventEmitter();
         dbg.attached = false;
         Object.assign(dbg, {
@@ -281,6 +289,7 @@ setInterval(() => {}, 1000);
         assert.strictEqual((await c.send('Browser.getVersion')).error.message, relay.UNAVAILABLE);
         c.ws.close();
         relay.server.close();
+        armed.close();
         ok('the relay finds the window\'s current endpoint per connection, and says why when there is none');
 
         const env = relay.playwrightEnv('http://127.0.0.1:1/x', { PATH: '/bin', PLAYWRIGHT_MCP_HEADLESS: 'true', PLAYWRIGHT_MCP_EXTENSION: '1' });

@@ -396,7 +396,7 @@ function mcpConfig(sessionId, role = null, { preview = false } = {}) {
     if (preview) {
         servers.preview = {
             command: process.execPath,
-            args: [path.join(__dirname, '..', '..', 'preview-mcp.js'), '--port', String(cfg.PORT)],
+            args: [path.join(__dirname, '..', '..', 'preview-mcp.js'), '--port', String(cfg.PORT), '--session', sessionId],
         };
     }
     return JSON.stringify({ mcpServers: servers });
@@ -406,7 +406,9 @@ function mcpConfig(sessionId, role = null, { preview = false } = {}) {
 // on is the consent: what these reach is the page in the preview pane and
 // nothing else (app/preview-cdp.js), the user is watching it happen, and a card
 // per click would make watching an agent use the page impossible. `mcp__preview`
-// with no tool name is every tool that server lists.
+// with no tool name is every tool that server lists. That includes
+// browser_fill_secret, whose own question, which site a secret may be typed into, is
+// asked by its own card (bridge/secret-uses.js) and by nothing here.
 const PREVIEW_TOOLS = ['mcp__preview', 'mcp__tgxcode__open_in_preview'];
 
 // The task statuses that mean it is over, as `task_updated` spells them.

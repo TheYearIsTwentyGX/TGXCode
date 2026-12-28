@@ -43,7 +43,8 @@ const CATEGORY = {
 };
 
 const ASK_CATEGORY = {
-    tool: 'permissions', plan: 'permissions', sudo: 'permissions', secret: 'permissions', project: 'permissions',
+    tool: 'permissions', plan: 'permissions', sudo: 'permissions', secret: 'permissions',
+    'secret-use': 'permissions', project: 'permissions',
     // An MCP server's form is a question for you, whoever asks it.
     question: 'questions', elicitation: 'questions',
 };

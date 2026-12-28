@@ -683,7 +683,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/preview.js` | `/api/preview/*` (local only): a window registers the shell's CDP endpoint, and `open_in_preview` waits for a window to open the page or ask the user |
 | `bridge/routes/phone-installs.js` | `/api/phone-installs*`: filing an APK (local only), the list, the download with `Range`, the phone's status reports and progress heartbeats, cancel, retry |
 | `bridge/routes/sudo.js` | `/api/sudo*`: the askpass helper's held-open ask (session key, not the token; local only), the list, a typed answer (local only, optionally remembered), approve with a device key (`X-TGXCode-Sudo-Device`; remote only for a linked phone with `sudo.allowRemote`), deny, saving and forgetting devices, and linking a phone with a one-time code. Wrong device keys are counted, logged by id and count, and lock the device |
-| `bridge/routes/secrets.js` | `/api/secrets*`: names (open), the agent's held-open ask, the answer, set, delete and reveal (local only), deny (open), and the wrapper's token-auth'd fetch (local only) |
+| `bridge/routes/secrets.js` | `/api/secrets*`: names (open), the agent's held-open ask, the answer, set, delete and reveal (local only), deny (open), the wrapper's token-auth'd fetch, and typing one into the preview: which sites, the ask and the relay's fetch (local only) |
 | `bridge/routes/projects.js` | `/api/projects/*`: create_project's held-open ask (local only), the card's approve (open, except a public repository) and deny (open), the open asks, and a dry run of the path rules (local only) |
 | `bridge/routes/files.js` | `/api/fs`, `mkdir`, `open`, `/api/attachments`, and the attachment helpers the session routes share |
 | `bridge/events.js` | The `/api/events` stream: connections, the fan-out, the live board's and task board's ticks, transcript follows, the peer list |
@@ -825,7 +825,9 @@ Two rules worth knowing before you send a patch:
 | `bridge/mcp.js` | The tools this app gives a session: offer the next piece of work, find the other sessions, hand one of them a fact, search and take up suggested tasks, schedule a session or wake itself later, install an APK on the phone, ask for a secret, read the agent brief's sections, open a page in the preview, and an orchestrator's tools for its workers (and a worker's for reporting back) |
 | `bridge/mcp-calls.js` | An MCP tool call read the same way from a Claude `mcp__<server>__<tool>` block and a Codex `{server, tool}` item, and `parseSuggestion`, which makes a suggestion card of either |
 | `bridge/preview-agent.js` | An agent driving the preview, the bridge's half: the endpoint a window registered (a 0600 file per port) and the `preview-open` handshake |
-| `bridge/preview-mcp.js` | The `preview` MCP server: Playwright MCP, run against a relay that finds the window's current endpoint on every connection |
+| `bridge/preview-mcp.js` | The `preview` MCP server: Playwright MCP, run against a relay that finds the window's current endpoint on every connection, with one tool added, `browser_fill_secret` |
+| `bridge/preview-secrets.js` | Typing a secret into a page in the preview: a placeholder on the way in, the field check, redaction of everything the page sends back, and covering a visible value for a screenshot |
+| `bridge/secret-uses.js` | Which sites a secret may be typed into: exact origins and wildcards, this session or always, and the open asks |
 | `bridge/preview-proxy.js` | Dev servers on the phone: `https://<port>.<domain>` routed by Host to a local dev server, behind a one-use ticket, a per-port cookie and a port allowlist |
 | `bridge/phone-installs.js` | APKs filed for the phone: the copy and its sha256, the state the phone reports, the first-`downloading` claim, progress heartbeats, `stalled` and the 3-minute release of a claim gone quiet, retry, and the 24h retention |
 | `bridge/shell-build.js` | What a shell built from this checkout would be — the hash of what gets packaged, the version — and running that build for the page |
@@ -929,7 +931,7 @@ Two rules worth knowing before you send a patch:
 | `web/settings/codex-config.js` | The Codex group, shown where Codex is installed: one key saved per change |
 | `web/settings/project-commands.js` | The Commands group — a project's `.tgxcode/commands.json`, as a form and as JSON |
 | `web/settings/sudo.js` | Settings › Sudo's saved password — save it on this window, the devices that can approve with Forget and Forget everywhere, and Link a phone with its one-time code |
-| `web/settings/secrets.js` | The Secrets group — a project's secrets by name, with Reveal (30 seconds), Update, Delete and Add; values are never kept in state |
+| `web/settings/secrets.js` | The Secrets group — a project's secrets by name, with Reveal (30 seconds), Update, Sites (where it may be typed in the preview), Delete and Add; values are never kept in state |
 | `web/settings/brief.js` | The Agent brief group — the switches, each text as a draft with Reset to default, and a preview with what is left out struck through |
 | `web/settings/review-types.js` | The Code reviews group — which skills count as reviews, edited as a list and saved whole |
 | `web/settings/toolbar.js` | The top bar's layout — the views' segmented control, its More menu, the state pills and Settings — and the conversation header's Changes/Terminal segment and ⋯ menu, with the Toolbar groups that edit them (a component that holds a drag's order until its save is over). `fitBar()` fits the bar to the window: labels go first, then buttons move into More from the end, and back when there is room |
@@ -947,6 +949,7 @@ Two rules worth knowing before you send a patch:
 | `web/transcript/elicitation.js` | The MCP input card in the ask dock: the server's form as native controls, or its link with an explicit Open, answered Submit, Decline or Cancel |
 | `web/transcript/sudo.js` | The orange sudo card at the foot of the log: the exact command, as whom and where, the Bash command it is part of, then Hold to approve with a saved password, or a password field (sent once and cleared) with Remember on this window |
 | `web/transcript/secret.js` | The secret card: the name an agent asked for, why, and a masked field sent once and cleared |
+| `web/transcript/secret-use.js` | The card for typing a secret into a site in the preview: the site, the kind of field, and Allow in this session, Always allow here or Deny |
 | `web/transcript/project.js` | The new-project card: the folder, git, the GitHub repository (red when public), each seed file's text and the session it starts, with Create and Deny |
 | `web/transcript/review.js` | Reviewing a plan or a question after the fact |
 | `web/transcript/subagents.js` | The subagent list and the pane that opens one's transcript |

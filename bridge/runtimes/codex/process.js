@@ -336,7 +336,11 @@ function threadConfig(o = {}) {
     if (o.preview) {
         config['mcp_servers.preview'] = {
             command: process.execPath,
-            args: [PREVIEW_MCP_JS, '--port', String(cfg.PORT)],
+            args: [
+                PREVIEW_MCP_JS, '--port', String(cfg.PORT),
+                ...(known ? ['--session', known] : []),
+                '--session-from-call',
+            ],
             default_tools_approval_mode: 'approve',
             ...withEnv,
         };
