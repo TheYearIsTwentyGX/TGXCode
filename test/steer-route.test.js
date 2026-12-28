@@ -51,7 +51,7 @@ const index = {
 };
 sessionRoute.init({
     index,
-    pool: { ensure: () => live, get: () => live, statuses: () => ({}) },
+    pool: { accountIdOf: () => 'claude', ensure: () => live, get: () => live, statuses: () => ({}) },
     sessionCwd: () => home,
     modeRefusal: () => null,
     normalizeMode: (m) => m || null,

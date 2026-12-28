@@ -529,6 +529,7 @@ project filter on `GET /api/sessions?project=`.
 | `userMessages`, `assistantMessages`, `toolCalls`, `bytes`, `mtimeMs` | numbers. In a Code Mode session (§*Code Mode*) `toolCalls` counts the calls its scripts made, never the `REPL` script or `Poll` around them, and `assistantMessages` leaves out the virtual entries those calls are filed in |
 | `pinned`, `archived`, `test`, `active` | bools. These flags live in one file every bridge on the machine shares, and a bridge picks up another's change within about a second — so a session labelled `test` on a development bridge is hidden from the everyday bridge's lists too. (Until this release a bridge read them only at startup, so a test session started after the everyday bridge did was listed there, unlabelled.) **`archived` is also true for a Codex thread Codex itself has archived** — see §*Codex archived threads* |
 | **`worktree`** | **object or null** — `{name, branch, path, originalCwd}` |
+| **`account`** | **string**, always present — the `id` of the account the session runs on (§*Accounts*): the runtime's own name for the built-in one, and possibly one no longer in the list. Absent from an older bridge; read absent as the `runtime` |
 | **`codeMode`** | **bool**, always present — the session runs in Claude Code's experimental **Code Mode** (§*Code Mode*). True when it was started with `codeMode: true` here, or its transcript says it was started in Code Mode anywhere else. Fixed for the session's life: show it, never offer to change it. Always `false` on a Codex session |
 | **`snoozed`** | **object or null** — `{until: number\|null, at: number}`, epoch ms. `until` null means "until something happens". **A snoozed session is still in this list**; the web rail moves it into a shut *Snoozed* card and out of every other card, and a client should do the same. See §*Settling and snoozing* |
 | **`settled`** | **object or null** — `{reason: "pr-merged"\|"pr-closed"\|"idle", at: number, pr?: {repo: string\|null, number: number}}`. Set only on a session **the app archived** (`archived` is then true); a session you archived by hand has `settled: null`. See §*Settling and snoozing* |
@@ -4788,6 +4789,59 @@ to `cwd`: `@<path> ` for a file, `@"<path>" ` when the path has whitespace in it
 and `@<path>/` for a directory (the CLI reads `@dir/`; a client keeps its menu open
 on it and sends a further query ending in `/`).
 
+### Accounts
+
+A session runs on one **account**: a Claude or Codex login on the machine the bridge is
+on. Each runtime has a **built-in** one, whose `id` is the runtime's name (`"claude"`,
+`"codex"`): the login there always was. With nothing else added those two are the whole
+list, and a client can leave accounts out of its interface. **Signing in to another is
+not in the API yet**, and drafts, templates, schedules and an orchestrator's workers do
+not carry an account: what they start runs on the default. `GET /api/quota` describes the
+built-in accounts only.
+
+Accounts share their chats, settings, skills and MCP servers. A chat can move from one to
+another and keep its history.
+
+`GET /api/accounts` → `{accounts: Account[]}`, Claude's first, the built-in one first in each runtime.
+
+| `Account` field | Type |
+|---|---|
+| `id` | string. What `account` takes and holds everywhere |
+| `runtime` | `"claude"` \| `"codex"` |
+| `label` | string, never empty. `"Default"` for a built-in one until renamed |
+| `color` | `"#rrggbb"` or null |
+| `builtin` | bool. Cannot be removed |
+| `isDefault` | bool. New sessions of its runtime start on it. Exactly one per runtime |
+| `signedIn` | bool, or **null: not known**, which is not the same as signed out. Always null on a built-in one today |
+| `checkedAt` | epoch ms of the last look at the login, or null |
+| `plan` | string or null |
+| `email`, `org` | string or null. **Absent for a remote caller**: whose login it is stays on the machine, and an organisation is by default named after the email |
+| `createdAt` | epoch ms, or null for a built-in one |
+
+`PATCH /api/accounts/:id` — `{label?: string, color?: "#rrggbb" | null, isDefault?: true}` →
+`{account: Account}`. `400` for an empty label, another colour format or `isDefault: false`
+(make another one the default instead); `404 {error, code: "unknown-account"}`.
+
+`DELETE /api/accounts/:id` → `{removed: string, defaultId: string}`: forgets the account
+and deletes its directory with its login. Chats, settings and skills stay. Processes that
+are idle on it are closed first, which can take a few seconds. `409 {error, code: "in-use"}`
+while a turn, background work or a terminal is running on it; `400 {error, code: "builtin"}`
+for a built-in one; `404` as above.
+
+`PATCH` and `DELETE` are **refused to a remote caller** (`403 {error, remote: true}`).
+
+`POST /api/sessions/:id/account` — `{account: string}` → `{sessionId, account, applied: "now" | "after-turn"}`.
+Moves the session. `"after-turn"`: a turn or background work is running on the old
+account, and the next start after it ends is on the new one. The summary's `account` says the
+new one at once. `400` with `unknown-account` or `account-runtime`; `404` for no such
+session. Allowed from a remote caller.
+
+**A session whose account was removed** is never moved to another. Its summary keeps the
+old `account`, which is then not in the list, and `POST …/send` answers
+`409 {error, code: "account-missing"}`. Offer the list and call the route above. Where the
+bridge itself was sending (a schedule, a wake-up) it is a `send-failed` with
+`kind: "account-missing"`.
+
 ### `GET /api/quota`
 
 How much of the subscription quota is gone, and when it comes back. On a quota
@@ -5583,7 +5637,8 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `open-session` | `{sessionId}` — **only to desktop windows** (`/api/events?shell=1`): raise the window and show this session. Sent by `POST /api/sessions/:id/open`, which `tgx open` calls. A client that is not a desktop window never receives it |
 | `session-budget` | `{sessionId, budget: BudgetStatus \| null}` — a session's budget was set, changed or cleared (§*Budgets*). Replace the header's budget with it |
 | `session-spend` | `{sessionId, totals, basis, budget: BudgetStatus \| null}` — `budget` is the session's cap, if any (§*Budgets*). The rest: `totals` is the `Totals` object of `GET /api/analytics/sessions/:id` and `basis` its `basis`, `"api-equivalent"` or `"tokens"` (a Codex session: show no dollar figure): that session's all-time spend. Sent to every client shortly after a `turn-complete`, once the transcript has been re-read. Replace the header figure with it. Only for turns this bridge ran: a session in a terminal sends nothing, so re-fetch on open |
-| `send-failed` | `{sessionId, kind, message, unsent: [text], notify}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty. **Only text somebody typed**: a message the bridge wrote (`queue[].origin`) is never in it — it is dropped, and a `notice` with `kind: "internal_dropped"` says so — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch. On a Codex session it means another Codex process holds the thread — a `codex` in a terminal, most likely — and still did after the bridge waited up to ten seconds for it to let go; a `fork: true` send still works), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `code-mode` (Claude Code refused to resume a session started in Code Mode without it; the bridge has marked the session a Code Mode session, so sending again resumes it), `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
+| `accounts-changed` | `{at: number}` — an account was renamed, made the default or removed. Refetch `GET /api/accounts`; what changed is not in the event. One made by another bridge on the machine sends nothing here |
+| `send-failed` | `{sessionId, kind, message, unsent: [text], notify}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty. **Only text somebody typed**: a message the bridge wrote (`queue[].origin`) is never in it — it is dropped, and a `notice` with `kind: "internal_dropped"` says so — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch. On a Codex session it means another Codex process holds the thread — a `codex` in a terminal, most likely — and still did after the bridge waited up to ten seconds for it to let go; a `fork: true` send still works), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `code-mode` (Claude Code refused to resume a session started in Code Mode without it; the bridge has marked the session a Code Mode session, so sending again resumes it), `account-missing` (its account was removed; pick another, §*Accounts*), `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
 | `session-forked` | `{from, to}` — follow the new id |
 | `slash-commands` | `{cwd, at}` — that directory's slash commands changed; drop what you cached |
 | `worktree-prep` | `{path: string, top: string\|null, prep: Prep}` — a worktree's prep moved: setup or cleanup started or ended, or a step was found unapproved (§*Worktrees that arrive ready*). Ungated, so **without `tail`** on either step (a terminal's output is local-only); read `GET /api/worktrees/prep` for it |
@@ -5711,8 +5766,15 @@ causes auto-denials.
 
 `{cwd, prompt, title?: string, model?, effort?, permissionMode?, test?, attachments?,
 fromDraft?, worktree?: {name: string, base?: string}, setup?: boolean, orchestrator?: boolean,
-runtime?: "claude" | "codex", codeMode?: boolean}` →
-`{sessionId, status, test, orchestrator: boolean, codeMode: boolean, worktree?: {path: string, branch: string, prep: Prep}}`.
+runtime?: "claude" | "codex", codeMode?: boolean, account?: string}` →
+`{sessionId, status, test, orchestrator: boolean, codeMode: boolean, account: string, worktree?: {path: string, branch: string, prep: Prep}}`.
+
+**`account`** is the `id` of the account to run on (§*Accounts*), one of its `runtime`'s.
+Absent or `null`: that runtime's default. The answer's `account` says which it was, and
+the session keeps it whatever the default becomes. An id that means nothing is
+`400 {error, code: "unknown-account"}` and one of the other runtime
+`400 {error, code: "account-runtime"}`, before anything is made. With `attempts` it goes
+on each attempt; beside them it is a `400`. Allowed from a remote caller.
 
 **`codeMode: true`** starts the session in Claude Code's experimental Code Mode
 (§*Code Mode*). It is marked before the process starts and kept: every later start,
@@ -5733,7 +5795,7 @@ group instead — see *Several ways at once* below.
 
 #### Several ways at once: `attempts`
 
-`attempts?: [{runtime?: "claude" | "codex", model?: string, effort?: string}]`, **2 to
+`attempts?: [{runtime?: "claude" | "codex", model?: string, effort?: string, account?: string}]`, **2 to
 4** of them, starts the prompt once per entry, each in **a worktree of its own**, and
 records them as one group (§*Attempts*). It needs `worktree: {name: string, base?:
 string}`: attempt *i* is made at `.claude/worktrees/<name>-<i>` on a new branch

@@ -324,9 +324,10 @@ class Standing extends EventEmitter {
      * @param {(id: string) => any} o.record  the index record ({file, meta})
      * @param {(id: string) => boolean} o.busy is the runner working again?
      * @param {(id: string) => string|null} [o.resultText] the runner's last text
+     * @param {(id: string) => object} [o.accountEnv] environment for the session's account
      */
     constructor({ mode, record, busy, resultText = () => null, store, debounceMs = DEBOUNCE_MS,
-        timers, summarise } = {}) {
+        timers, summarise, accountEnv = () => ({}) } = {}) {
         super();
         this.mode = () => normalizeMode(mode ? mode() : 'model');
         this.record = record;
@@ -334,7 +335,8 @@ class Standing extends EventEmitter {
         this.resultText = resultText;
         this.store = store || new StandingStore();
         this.debounce = new Debouncer(debounceMs, timers);
-        this.summarise = summarise || ((prompt) => this._callModel(prompt));
+        this.summarise = summarise || ((prompt, id) => this._callModel(prompt, id));
+        this.accountEnv = accountEnv;
         this.queue = Promise.resolve();
         this.child = null;
     }
@@ -373,7 +375,7 @@ class Standing extends EventEmitter {
         let source = 'extract';
         if (mode === 'model' && !failed && uuid) {
             const lastPrompt = rec && rec.meta ? (rec.meta.lastPrompt || rec.meta.firstPrompt) : '';
-            try { text = cleanModelLine(await this.summarise(buildPrompt(lastPrompt, reply))); }
+            try { text = cleanModelLine(await this.summarise(buildPrompt(lastPrompt, reply), id)); }
             catch { text = ''; }
             if (text) source = 'model';
             // The answer took a while; a session that started working meanwhile
@@ -387,9 +389,11 @@ class Standing extends EventEmitter {
         return row;
     }
 
-    _callModel(prompt) {
+    _callModel(prompt, id) {
         return new Promise((resolve, reject) => {
-            const env = { ...process.env };
+            // On the account the session itself runs on. A removed one throws, and the
+            // line is taken from the reply instead.
+            const env = { ...process.env, ...this.accountEnv(id) };
             delete env.CLAUDE_CODE_ENTRYPOINT;
             delete env.CLAUDE_CODE_SIMPLE;
             delete env.TGXCODE_SESSION_ID;

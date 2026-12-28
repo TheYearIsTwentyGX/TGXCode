@@ -49,7 +49,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { HOME } = require('./config');
+const { TASKS_DIR } = require('./config');
 const { readerFor } = require('./transcript');
 const runtimes = require('./runtimes');
 
@@ -60,9 +60,6 @@ const runtimes = require('./runtimes');
 const readerOf = (file) => readerFor(runtimes.runtimeOfFile(String(file)));
 const todoProgress = (file) => { const r = readerOf(file); return r.todoProgress ? r.todoProgress(file) : null; };
 const todoList = (file) => { const r = readerOf(file); return r.todoList ? r.todoList(file) : null; };
-
-const TASKS_DIR = process.env.TGXCODE_TASKS_DIR
-    || path.join(HOME, '.claude', 'tasks');
 
 // Files are a few hundred bytes and there are rarely more than a dozen, but the
 // board asks once a second per live session, so hold the answer briefly.

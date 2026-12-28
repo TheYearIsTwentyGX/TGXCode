@@ -42,6 +42,7 @@ const budget = require('../budget');
 
 // Handed over by server.js — see the note above ROUTES there.
 let CREATE_LIMIT = null;
+let accounts = null;
 let attempts = null;
 let budgets = null;
 let drafts = null;
@@ -56,7 +57,7 @@ let tooManyCreates = null;
 
 function init(deps) {
     ({
-        CREATE_LIMIT, attempts, drafts, flags, index, modeRefusal, normalizeMode, pool, sessionCwd, slashCommands, tooManyCreates,
+        CREATE_LIMIT, accounts, attempts, drafts, flags, index, modeRefusal, normalizeMode, pool, sessionCwd, slashCommands, tooManyCreates,
     } = deps);
     budgets = deps.budgets || null;
 }
@@ -82,7 +83,7 @@ function limitOf(url, fallback, max) {
  * @returns {Promise<{ok: true, out: {sessionId, status}} | {ok: false, status: number, body: object}>}
  */
 async function launchOne({ sessionId, startIn, worktree, setup, prompt, files, model, effort, mode, runtime,
-    orchestrator, codeMode = false }) {
+    orchestrator, codeMode = false, account = null }) {
     // **Ready to build.** The worktree's local files, its port block, and its
     // setup step — which runs on while this answers, with the session's first
     // message held until it ends. See bridge/worktree-prep.js. Before
@@ -110,6 +111,7 @@ async function launchOne({ sessionId, startIn, worktree, setup, prompt, files, m
             permissionMode: mode,
             attachments: files,
             runtime,
+            account,
         });
         return { ok: true, out };
     } catch (err) {
@@ -126,6 +128,7 @@ async function launchOne({ sessionId, startIn, worktree, setup, prompt, files, m
 function failOne(err, { sessionId, worktree, orchestrator }) {
     if (orchestrator) orchestration.disable(sessionId);
     if (flags.get(sessionId).codeMode) flags.set(sessionId, { codeMode: false });
+    if (flags.get(sessionId).account) flags.set(sessionId, { account: null });
     worktreePrep.abandon(sessionId);
     return { ok: false, status: 400, body: { error: err.message, ...(worktree ? { worktree } : {}) } };
 }
@@ -172,15 +175,18 @@ function consumeDraft(body) {
     if (from && drafts.remove(from)) broadcast('drafts-changed', draftsPayload());
 }
 
-/** `{runtime, model, effort}` for one requested attempt, or a string saying what is wrong. */
+/** `{runtime, model, effort, account}` for one requested attempt, or a string saying what is wrong. */
 function attemptSpec(a, i) {
-    if (!a || typeof a !== 'object' || Array.isArray(a)) return `attempts[${i}] must be an object {runtime?, model?, effort?}`;
+    if (!a || typeof a !== 'object' || Array.isArray(a)) return `attempts[${i}] must be an object {runtime?, model?, effort?, account?}`;
     const runtime = a.runtime == null || a.runtime === '' ? runtimes.DEFAULT : String(a.runtime);
     if (!runtimes.known(runtime)) return `unknown runtime: ${runtime}`;
     for (const k of ['model', 'effort']) {
         if (a[k] != null && typeof a[k] !== 'string') return `attempts[${i}].${k} must be a string`;
     }
-    return { runtime, model: a.model || null, effort: a.effort || null };
+    if (a.account != null) {
+        try { accounts.require(a.account, runtime); } catch (err) { return `attempts[${i}]: ${err.message}`; }
+    }
+    return { runtime, model: a.model || null, effort: a.effort || null, account: a.account || null };
 }
 
 /** Does `refs/heads/<branch>` exist in `top`? */
@@ -212,7 +218,7 @@ async function startAttempts(req, res, body, { cwd, prompt, files, title, mode, 
     const list = body.attempts;
     if (!Array.isArray(list) || list.length < MIN_ATTEMPTS || list.length > MAX_ATTEMPTS) {
         return send(res, 400, {
-            error: `attempts must be a list of ${MIN_ATTEMPTS} to ${MAX_ATTEMPTS} {runtime?, model?, effort?}`,
+            error: `attempts must be a list of ${MIN_ATTEMPTS} to ${MAX_ATTEMPTS} {runtime?, model?, effort?, account?}`,
         });
     }
     const specs = [];
@@ -329,7 +335,7 @@ async function startAttempts(req, res, body, { cwd, prompt, files, title, mode, 
             model: row.model, effort: row.effort, mode, runtime: row.runtime, orchestrator: false,
             title: `${name} · ${row.label}`, test: !!body.test,
             // Each Claude attempt; a Codex one has no Code Mode and ignores it.
-            codeMode: body.codeMode === true,
+            codeMode: body.codeMode === true, account: row.account,
         };
         launched.push([opts, await launchOne(opts)]);
     }
@@ -510,6 +516,17 @@ async function handle(req, res, url, pathname, seg, who) {
             return send(res, 400, { error: `Code Mode is a Claude Code mode; ${runtime} has none` });
         }
 
+        // Which account it runs on; absent is the default for its runtime. Checked here
+        // so that a name that means nothing makes no worktree. An attempt has its own.
+        if (body.account != null) {
+            if (body.attempts != null) {
+                return send(res, 400, { error: 'with attempts, account goes on each attempt' });
+            }
+            try { accounts.require(body.account, runtime); } catch (err) {
+                return send(res, 400, { error: err.message, code: err.code });
+            }
+        }
+
         const mode = normalizeMode(body.permissionMode);
         const refusal = modeRefusal(mode, who);
         if (refusal) return send(res, 403, { error: refusal, remote: true });
@@ -585,7 +602,7 @@ async function handle(req, res, url, pathname, seg, who) {
             sessionId, startIn, worktree, setup: body.setup, prompt, files,
             model: body.model || null, effort: body.effort || null, mode, runtime,
             orchestrator: body.orchestrator === true, title, test: !!body.test,
-            codeMode: body.codeMode === true,
+            codeMode: body.codeMode === true, account: body.account || null,
         });
         if (!got.ok) return send(res, got.status, got.body);
         const out = got.out;
@@ -626,7 +643,7 @@ async function handle(req, res, url, pathname, seg, who) {
 
         return send(res, 200, {
             ...out, test: !!body.test, orchestrator: body.orchestrator === true,
-            codeMode: body.codeMode === true,
+            codeMode: body.codeMode === true, account: flags.get(out.sessionId).account || runtime,
             ...(worktree ? { worktree } : {}),
         });
     }

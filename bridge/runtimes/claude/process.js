@@ -509,6 +509,10 @@ function userLine(entry) {
  */
 function sessionSettings(o) {
     const settings = secrets.sessionSettings();
+    // And out of every added account's login. By file and not the whole directory: a
+    // session on such an account reads its own memory, plans and skills through it.
+    settings.permissions.deny.push(...['.credentials.json', 'auth.json'].flatMap(f =>
+        [`Read(/${cfg.ACCOUNTS_DIR}/**/${f})`, `Edit(/${cfg.ACCOUNTS_DIR}/**/${f})`]));
     if (o && o.codeMode) settings.env = { ...(settings.env || {}), [CODE_MODE_ENV]: '1' };
     return settings;
 }

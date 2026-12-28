@@ -65,6 +65,10 @@
 // and because `settled` is only meaningful beside `archived`: the rules that keep
 // the two straight (a manual archive takes over from the app's) are ops below.
 
+// `account` is the same kind of thing: which login the session's process starts on
+// (bridge/accounts.js), kept with the session so that changing the default for new
+// ones moves none that exist. No entry is the login that was there before accounts.
+
 const fs = require('fs');
 const path = require('path');
 
@@ -82,6 +86,8 @@ const FRESH_MS = 5 * 60_000;
 function emptyState() {
     return { pinned: new Set(), archived: new Set(), test: new Set(), restored: new Set(),
         codeMode: new Set(),
+        // The account a session runs on, where it is not the built-in one: id → account id.
+        account: new Map(),
         titles: new Map(), added: new Map(),
         // Settling and snoozing — see bridge/settle.js for what they mean.
         snoozed: new Map(), settled: new Map(), never: new Set(), settleSince: null,
@@ -121,6 +127,11 @@ function parseState(raw) {
     st.test = new Set(Array.isArray(data.test) ? data.test : []);
     st.restored = new Set(Array.isArray(data.restored) ? data.restored : []);
     st.codeMode = new Set(Array.isArray(data.codeMode) ? data.codeMode : []);
+    // Absent is empty here too. The value is checked against the accounts there are
+    // when it is used (bridge/accounts.js), not here.
+    if (data.account && typeof data.account === 'object') {
+        for (const [id, a] of Object.entries(data.account)) if (typeof a === 'string' && a) st.account.set(id, a);
+    }
     // The same again for `titles`: an object of id → name.
     if (data.titles && typeof data.titles === 'object') {
         for (const [id, t] of Object.entries(data.titles)) {
@@ -162,7 +173,7 @@ function parseState(raw) {
  * rules — pinning un-archives, and the reverse — hold in both.
  */
 /** Every per-id collection, for forget and prune. */
-const perId = (st) => [st.pinned, st.archived, st.test, st.restored, st.codeMode, st.titles, st.added,
+const perId = (st) => [st.pinned, st.archived, st.test, st.restored, st.codeMode, st.account, st.titles, st.added,
     st.snoozed, st.settled, st.never, st.back];
 
 function applyOp(st, op) {
@@ -218,6 +229,9 @@ function applyOp(st, op) {
             break;
         case 'codeMode':
             if (op.on) st.codeMode.add(id); else st.codeMode.delete(id);
+            break;
+        case 'account':
+            if (op.account) st.account.set(id, op.account); else st.account.delete(id);
             break;
         case 'title':
             if (op.title) st.titles.set(id, op.title); else st.titles.delete(id);
@@ -307,6 +321,7 @@ class Flags {
                 test: [...this.test],
                 ...(this.restored.size && { restored: [...this.restored] }),
                 ...(this.codeMode.size && { codeMode: [...this.codeMode] }),
+                ...(this.account.size && { account: Object.fromEntries(this.account) }),
                 titles: Object.fromEntries(this.titles),
                 added: Object.fromEntries(this.added),
                 ...(this.snoozed.size && { snoozed: Object.fromEntries(this.snoozed) }),
@@ -331,6 +346,7 @@ class Flags {
             archived: this.archived.has(sessionId),
             test: this.test.has(sessionId),
             codeMode: this.codeMode.has(sessionId),
+            account: this.account.get(sessionId) || null,
             title: this.titles.get(sessionId) || null,
             snoozed: this.snoozed.get(sessionId) || null,
             settled: this.settled.get(sessionId) || null,
@@ -439,7 +455,7 @@ class Flags {
      * for a session to sit at the top and be tucked away at once is a
      * contradiction, and pinning is the more deliberate of the two.
      */
-    set(sessionId, { pinned, archived, test, codeMode, title } = {}) {
+    set(sessionId, { pinned, archived, test, codeMode, account, title } = {}) {
         this.refresh();
         const id = sessionId;
         let gained = false;
@@ -450,6 +466,8 @@ class Flags {
         // business either way.
         if (typeof test === 'boolean') { this._record({ kind: 'test', id, on: test }); gained ||= test; }
         if (typeof codeMode === 'boolean') { this._record({ kind: 'codeMode', id, on: codeMode }); gained ||= codeMode; }
+        // An account's id, or null for the built-in one.
+        if (account !== undefined) { this._record({ kind: 'account', id, account }); gained ||= !!account; }
         // A string names it; `null` or a blank string clears the name, and
         // absence leaves it alone.
         if (title !== undefined) {
@@ -458,7 +476,9 @@ class Flags {
             gained ||= !!clean;
         }
         if (gained) this._record({ kind: 'added', id, at: Date.now() });
-        this.save();
+        // An account is written now and not in 400ms: a process is about to start on it,
+        // and one that outlived a bridge which never wrote this down would be moved back.
+        if (account !== undefined) this._write(); else this.save();
         return this.get(sessionId);
     }
 

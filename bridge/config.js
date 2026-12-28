@@ -8,6 +8,21 @@ const { migrateDir } = require('./legacy-dirs');
 
 const HOME = os.homedir();
 
+// A bridge started from inside a session that runs on an added account (an agent
+// running `npm run dev`) inherits that account's directory, and would take it for the
+// machine's own: its built-in account, its settings, its Codex threads. Dropped here,
+// before anything below reads them. By shape and not by comparing with ACCOUNTS_DIR,
+// because such a bridge often has a state directory of its own. A directory the user
+// chose themselves does not look like this and is left alone.
+{
+    const added = /\/tgxcode\/accounts\/(claude|codex)\/[a-z0-9]+\/?$/;
+    if (added.test(process.env.CLAUDE_CONFIG_DIR || '')) delete process.env.CLAUDE_CONFIG_DIR;
+    if (added.test(process.env.CODEX_HOME || '')) {
+        delete process.env.CODEX_HOME;
+        delete process.env.CODEX_SQLITE_HOME;
+    }
+}
+
 // Claude Code keeps one directory per project here, each holding <session-id>.jsonl
 const PROJECTS_DIR = process.env.TGXCODE_PROJECTS_DIR
     || path.join(HOME, '.claude', 'projects');
@@ -33,6 +48,10 @@ const CODEX_SESSION_INDEX = CODEX_SESSIONS_DIR
 // Where `codex archive` moves a thread's rollout, flat, until `unarchive`.
 const CODEX_ARCHIVED_DIR = CODEX_SESSIONS_DIR
     ? path.join(path.dirname(CODEX_SESSIONS_DIR), 'archived_sessions') : null;
+
+// The checklists sessions keep, one directory each. See bridge/tasks.js.
+const TASKS_DIR = process.env.TGXCODE_TASKS_DIR
+    || path.join(HOME, '.claude', 'tasks');
 
 // And one file per *running* session here, named for its pid. Read-only to us,
 // like everything else under ~/.claude — see bridge/registry.js.
@@ -61,6 +80,9 @@ const CACHE_DIR = path.join(CACHE_BASE, 'tgxcode');
 // write here and used to each define the path — one definition, so they cannot
 // drift apart.
 const STATE_DIR = path.join(DATA_BASE, 'tgxcode');
+
+// One directory per added account, holding its login — see bridge/account-homes.js.
+const ACCOUNTS_DIR = path.join(STATE_DIR, 'accounts');
 
 // The bearer token every /api/ route but /api/health requires. Created on first
 // run with mode 0600; see bridge/auth.js.
@@ -454,6 +476,7 @@ const VERSION = (BUNDLE && BUNDLE.version) || '1.0.0';
 
 module.exports = {
     HOME, PROJECTS_DIR, REGISTRY_DIR, CACHE_DIR, PORT, HOST, VERSION,
+    ACCOUNTS_DIR, TASKS_DIR,
     CODEX_HOME, CODEX_SESSIONS_DIR, CODEX_SESSION_INDEX, CODEX_ARCHIVED_DIR,
     ROOT, STABLE_ROOT, IS_WORKTREE, BUNDLE, BUNDLED,
     STATE_DIR, TOKEN_FILE,

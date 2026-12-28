@@ -54,6 +54,7 @@ sessionRoute.init({
         get: () => null,
     },
     pool: {
+        accountIdOf: () => 'claude',
         ensure: (id, opts) => { ensured.push(opts.permissionMode); return runner; },
         get: () => (liveMode ? runner : null),
         statuses: () => (liveMode ? { [ID]: { permissionMode: liveMode } } : {}),

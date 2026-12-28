@@ -66,6 +66,7 @@ const TOOL_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image
 const IMAGE_KEY_RE = /^[0-9a-f]{64}$/;
 
 // Handed over by server.js — see the note above ROUTES there.
+let accounts = null;
 let flags = null;
 let index = null;
 let later = null;
@@ -85,7 +86,7 @@ let spend = null;
 
 function init(deps) {
     ({
-        flags, index, later, modeRefusal, normalizeMode, pool, prefs, sessionCwd, suggestions, terminals,
+        accounts, flags, index, later, modeRefusal, normalizeMode, pool, prefs, sessionCwd, suggestions, terminals,
         standing, runs, attempts, settle,
     } = deps);
     budgets = deps.budgets || null;
@@ -550,6 +551,16 @@ async function handle(req, res, url, pathname, seg, who) {
             // runtime that can take a message need not be able to branch.
             if (body.fork && readOnly(res, sessionId, 'fork')) return;
             if (fromUuid && readOnly(res, sessionId, 'branchFromTurn')) return;
+            // Its account was removed. Said here, before the message is taken, so it
+            // stays in the composer while another is picked. A process still running
+            // on it is not asked: it is already where it is.
+            const running = pool.get(sessionId);
+            if (!(running && running.proc)) {
+                try { pool.accountIdOf(sessionId, summary.runtime); } catch (err) {
+                    if (err.code !== 'account-missing') throw err;
+                    return send(res, 409, { error: err.message, code: err.code });
+                }
+            }
             const cwd = sessionCwd(summary);
 
             // Where the copy is cut, worked out here rather than taken from the
@@ -1021,6 +1032,29 @@ async function handle(req, res, url, pathname, seg, who) {
             }
             const moved = await r.moveToBackground({ taskId, why: 'user' });
             return send(res, 200, { moved });
+        }
+
+        // --- the account it runs on ----------------------------------------
+        // Kept with the session and used from its next start. A live process is
+        // replaced as for a model change: now if it is free, otherwise when its turn
+        // and its background work have ended. The conversation carries on, because the
+        // accounts share their transcripts. Open to a remote caller, like the model.
+        if (tail === 'account' && req.method === 'POST') {
+            const body = await readJson(req);
+            const summary = index.summary(sessionId);
+            if (!summary) return send(res, 404, { error: 'session not found' });
+            const runtime = summary.runtime || runtimes.DEFAULT;
+            let account;
+            try { account = accounts.require(body.account, runtime); } catch (err) {
+                return send(res, 400, { error: err.message, code: err.code });
+            }
+            flags.set(sessionId, { account: account.id === runtime ? null : account.id });
+            const live = pool.get(sessionId);
+            let applied = 'now';
+            const there = live && live.proc && live.account === account.id;
+            if (!there && !pool.recycle(sessionId)) applied = 'after-turn';
+            broadcast('sessions-changed', { at: Date.now() });
+            return send(res, 200, { sessionId, account: account.id, applied });
         }
 
         // --- restart the process -------------------------------------------

@@ -56,6 +56,8 @@ const { createRules } = require('./notify-rules');
 const { createRequested } = require('./requested');
 const attention = require('./attention');
 const { Beacon } = require('./beacon');
+const { Accounts, builtinId } = require('./accounts');
+const accountHomes = require('./account-homes');
 const { KeepAwake } = require('./keepawake');
 const { PhoneInstalls } = require('./phone-installs');
 const { SudoAsks, sessionKey } = require('./sudo');
@@ -98,6 +100,7 @@ const WEB_DIR = path.join(__dirname, '..', 'web');
 const CLIENT_HEADERS = ['x-tgxcode-client', 'x-claude-sessions-client'];
 
 const flags = new Flags();
+const accounts = new Accounts();
 // How the person using the app wants it to behave, from their own file and from
 // whatever the project they are looking at overrides — see bridge/prefs.js.
 const prefs = new Prefs();
@@ -304,6 +307,12 @@ const standing = new Standing({
     record: (id) => index.get(id),
     busy: (id) => { const r = pool.get(id); return !!r && r.state === 'busy'; },
     resultText: (id) => { const r = pool.get(id); return r ? r.lastResultText : null; },
+    accountEnv: (id) => {
+        // The line is always written by Claude, so a Codex session's comes from the
+        // built-in Claude account, as it did before there were others.
+        const runtime = builtinId(pool.runtimeOf(id));
+        return runtime === 'claude' ? pool.accountOf(id, runtime).env : {};
+    },
 });
 index.standing = standing;
 
@@ -544,6 +553,11 @@ function remoteRefusal(pathname, method) {
     // bodies are instructions a model follows.
     if (pathname === '/api/mcp-servers' || pathname.startsWith('/api/mcp-servers/')) {
         return 'MCP servers can only be managed on the machine they are configured on';
+    }
+    // The list stays open, with less in it (routes/accounts.js). Everything else under
+    // it, renaming and removing now and signing in later, is a login on this machine.
+    if (pathname.startsWith('/api/accounts') && !(pathname === '/api/accounts' && method === 'GET')) {
+        return 'accounts can only be managed on the machine they are signed in on';
     }
     if (pathname === '/api/subagents' || pathname.startsWith('/api/subagents/')) {
         return 'subagents can only be managed on the machine they live on';
@@ -944,6 +958,7 @@ const ROUTES = [
     require('./routes/pr-reviews'),
     require('./routes/autopilot'),
     require('./routes/quota'),
+    require('./routes/accounts'),
     require('./routes/analytics'),
     require('./routes/orchestrators'),
     require('./routes/attempts'),
@@ -988,7 +1003,7 @@ const runtimeMeters = { codex: codexQuota };
 
 const ROUTE_DEPS = {
     runtimeVersions, runtimeMeters,
-    index, spend, searchWarmer, pool, registry, flags, prefs, claudeConfig, claudeDocs, codexConfig,
+    accounts, index, spend, searchWarmer, pool, registry, flags, prefs, claudeConfig, claudeDocs, codexConfig,
     hookScripts, hookSources,
     spinner, suggestions,
     beacon, drafts, later, standing, snippetStore, templates, schedules, claudeVersion, terminals,
@@ -1187,6 +1202,25 @@ pool.codeModeOf = (id) => {
     const rec = index.get(id);
     return !!(rec && rec.meta && rec.meta.codeMode);
 };
+
+// The account a session runs on — bridge/accounts.js. `accountOf` is asked at every
+// spawn and makes the account's directory ready; both throw `account-missing` for a
+// session whose account was removed. `assignAccount` runs once, as a session is made,
+// and writes down what it was given or the default of the day.
+pool.accountIdOf = (id, runtime) => accounts.forSession(flags.get(id).account, runtime).id;
+pool.accountOf = (id, runtime) => {
+    const a = accounts.forSession(flags.get(id).account, runtime);
+    return { id: a.id, env: accountHomes.envFor(a) };
+};
+pool.assignAccount = (id, runtime, asked) => {
+    const a = asked ? accounts.require(asked, runtime) : accounts.defaultFor(runtime);
+    if (a.id !== builtinId(runtime)) flags.set(id, { account: a.id });
+};
+// A session that was named by its runtime keeps the account it was started on.
+pool.on('minted', ({ from, to }) => {
+    const { account } = flags.get(from);
+    if (account) { flags.set(to, { account }); flags.set(from, { account: null }); }
+});
 
 // And whether its script is running, which the stream never says — see
 // bridge/script-watch.js. Once a second, for busy Code Mode sessions only: what a
@@ -1904,6 +1938,9 @@ pool.on('forked', ({ from, to }) => {
     // And a copy of a Code Mode session is one: it was started with the opt-in,
     // and its next resume needs it too.
     if (pool.codeModeOf(from)) flags.set(to, { codeMode: true });
+    // And a copy stays on the original's account, which is where its process is.
+    const { account } = flags.get(from);
+    if (account) flags.set(to, { account });
     index.note(to);
     broadcast('session-forked', { from, to });
 });
