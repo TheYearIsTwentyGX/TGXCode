@@ -14,6 +14,7 @@ import { HEADERS, get, post } from './api.js';
 import { state } from './state.js';
 import { dom, closeModal, el, openModal, toast } from './dom.js';
 import { renderQuotaRestart, showQuota } from './quota.js';
+import { noteBundle } from './bundle.js';
 import { openSessionSoon } from './transcript/conversation.js';
 
 // ── picking up new code ─────────────────────────────────────
@@ -29,8 +30,10 @@ import { openSessionSoon } from './transcript/conversation.js';
 // its journal knows about. See docs/api.md §Things that will bite.
 
 // The script waits 30s for the replacement to answer (60 × 0.5s), so anything
-// shorter than that would call a slow but working restart a failure.
+// shorter than that would call a slow but working restart a failure. It gives a
+// bundled one 40.
 const RESTART_WAIT_MS = 45_000;
+const BUNDLE_WAIT_MS = 60_000;
 const RESTART_POLL_MS = 700;
 
 /**
@@ -78,7 +81,7 @@ export async function pullAndRestart(opts = {}) {
  * rail, the drafts and the schedules for exactly this case.
  */
 async function awaitNewBridge(started) {
-    const until = Date.now() + RESTART_WAIT_MS;
+    const until = Date.now() + (state.bundled ? BUNDLE_WAIT_MS : RESTART_WAIT_MS);
     while (Date.now() < until) {
         await new Promise((r) => setTimeout(r, RESTART_POLL_MS));
         let h = null;
@@ -87,11 +90,9 @@ async function awaitNewBridge(started) {
 
         // A bundle pulls nothing, so what is worth saying is which version came back: the
         // app may have put a newer one in place since the old one started.
-        if (h.bundled) {
-            state.bundleVersion = h.bundleVersion || '';
-            state.root = h.root || state.root;
-        }
-        toast(`Bridge restarted. ${h.bundled ? `Running ${h.bundleVersion || 'an unknown version'}.` : arrived(started)}`, 'ok');
+        const newPage = noteBundle(h);
+        toast(`Bridge restarted. ${h.bundled ? `Running ${h.bundleVersion || 'an unknown version'}.` : arrived(started)}`, 'ok',
+            newPage ? RELOAD : undefined);
         // Only true of a bridge that `npm run dev` was watching, but that is the
         // one an agent is looking at, and the terminal it was started from now
         // has no way to stop it.
@@ -111,6 +112,23 @@ async function awaitNewBridge(started) {
     } catch { /* the journal is a nicety; the timeout is the finding */ }
     toast(`The bridge did not restart — it is still on pid ${started.pid}.${why}`,
         'error', { ms: 20000, action: { label: 'Try again', onClick: () => pullAndRestart() } });
+}
+
+// Offered, not done: there may be half a message in the composer, or a dialog open.
+const RELOAD = { action: { label: 'Reload', onClick: () => location.reload() } };
+
+/**
+ * After the event stream reconnects: a bundled bridge may have come back as another version,
+ * restarted by the app once nothing was in the way (app/bridge-update.js). Its pages are new
+ * too, and this one is not. A checkout's `web/` is live, so there is nothing to say there.
+ */
+export async function noticeNewBundle() {
+    if (!state.bundled || dom.quotaRestart.classList.contains('busy')) return;
+    let h;
+    try { h = await get('/api/health'); } catch { return; }
+    const newPage = noteBundle(h);
+    renderQuotaRestart();
+    if (newPage) toast(`The bridge is now ${state.bundleVersion}. Reload to get its version of this page.`, 'info', RELOAD);
 }
 
 /** What the pull brought in, in the terms that decide whether it mattered. */

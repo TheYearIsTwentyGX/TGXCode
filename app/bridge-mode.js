@@ -99,7 +99,7 @@ function expandHome(p, home) {
  * **Bundled:** any version under our `app/` folder is ours, whichever `current` names. A
  * bridge keeps running from its own version's folder after `current` has moved on, so
  * `health.root` never equals the path it was started by, and an older one is waiting to
- * be restarted, not squatting. `appDir` is what the deploy step worked out on the
+ * be restarted (app/bridge-update.js), not squatting. `appDir` is what the deploy step worked out on the
  * bridge's side; until that has run, the default place under its $HOME.
  */
 function servesConfigured(health, { mode, bridgeDir, appDir } = {}) {
@@ -135,9 +135,10 @@ function needsDeploy(health, cfg, { everyday, carried }) {
  * everything back if it does not come up. So a checkout that cannot start is a sentence in
  * Settings, and never a config.json that leaves the next start with no bridge.
  *
- * Returns { ok, cfg, waiting } or { ok: false, error, cfg }, `cfg` being the one in force.
- * `waiting` is a restart the far side put off for a turn it would have ended: the choice
- * is saved, and is what the app starts next time.
+ * Returns { ok, cfg, waiting, deployed } or { ok: false, error, cfg }, `cfg` being the one in
+ * force. `waiting` is a restart the far side put off for a turn it would have ended: the choice
+ * is saved, and is what the app starts next time. `deployed` is what deploy() answered, null
+ * when the switch was to a checkout.
  *
  * `deployer` is app/bridge-deploy.js. `start(cfg)` brings a bridge up from scratch
  * (ensureBridge in main.js), for when the switch took the old one down and the new one
@@ -145,10 +146,10 @@ function needsDeploy(health, cfg, { everyday, carried }) {
  */
 async function switchMode(want, { cfg, deployer, file, port, start, onProgress }) {
     const no = (error) => ({ ok: false, error, cfg });
-    let next;
+    let next, deployed = null;
     if (want.mode === 'bundled') {
-        const { appDir } = await deployer.deploy({ onProgress });
-        next = { ...cfg, mode: 'bundled', why: 'config', appDir };
+        deployed = await deployer.deploy({ onProgress });
+        next = { ...cfg, mode: 'bundled', why: 'config', appDir: deployed.appDir };
     } else {
         const at = await deployer.checkCheckout(want.bridgeDir);
         if (!at.ok) return no(at.error);
@@ -160,8 +161,8 @@ async function switchMode(want, { cfg, deployer, file, port, start, onProgress }
     writeConfig(file, next.mode === 'bundled' ? { mode: 'bundled' } : { mode: 'checkout', bridgeDir: next.bridgeDir });
 
     const r = await deployer.restart(startDir(next), port).catch((err) => ({ ok: false, waiting: false, error: err.message }));
-    if (r.ok) return { ok: true, waiting: false, cfg: next };
-    if (r.waiting) return { ok: true, waiting: true, cfg: next };
+    if (r.ok) return { ok: true, waiting: false, cfg: next, deployed };
+    if (r.waiting) return { ok: true, waiting: true, cfg: next, deployed };
 
     if (before) fs.writeFileSync(file, before); else fs.rmSync(file, { force: true });
     const back = await start(cfg);

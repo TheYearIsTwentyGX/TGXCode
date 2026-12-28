@@ -88,6 +88,8 @@ async function handle(req, res, url, pathname, seg, who) {
             // which build of it: the shell compares that with the one it carries.
             bundled: cfg.BUNDLED,
             bundleVersion: cfg.BUNDLED ? cfg.BUNDLE.version : null,
+            // The version the next restart brings, when an app update has put one in place.
+            bundleNext: cfg.bundleNext(),
             // Whether sessions this bridge starts are given the task tools back.
             // False means a task list will usually be empty, which is worth a
             // client explaining rather than drawing as "no tasks". Says nothing

@@ -11,7 +11,9 @@
 
 import { html, useEffect, useState } from '../vendor/preact.js';
 import { settingTip } from './general.js';
+import { openSettingsAt } from './index.js';
 import { state } from '../state.js';
+import { toast } from '../dom.js';
 
 const shell = () => window.claudeShell && window.claudeShell.bridgeMode;
 
@@ -19,12 +21,33 @@ export const bridgeModeAvailable = () => !!shell();
 
 // One listener for the page's life, whichever card is on screen: the preload has no way
 // to take one off, and Settings is opened and closed all day.
-let onPush = null;
+const onPush = new Set();
 let listening = false;
 function listen(fn) {
-    onPush = fn;
-    if (!listening) { listening = true; shell().onState((st) => { if (onPush) onPush(st); }); }
-    return () => { if (onPush === fn) onPush = null; };
+    onPush.add(fn);
+    if (!listening) { listening = true; shell().onState((st) => { for (const f of onPush) f(st); }); }
+    return () => { onPush.delete(fn); };
+}
+
+/**
+ * Say so when the bridge that came with an update did not start, and the app went back to
+ * the one before (app/bridge-update.js). Once per version: the card below says it for as
+ * long as it is true.
+ */
+export function initBridgeNotice() {
+    if (!shell()) return;
+    const look = (st) => {
+        if (!st || !st.failed) return;
+        const key = 'tgx-bridge-failed';
+        try {
+            if (localStorage.getItem(key) === st.failed) return;
+            localStorage.setItem(key, st.failed);
+        } catch { /* private mode; say it each time */ }
+        toast(`The bridge in ${st.failed} did not start, so TGXCode went back to the one before.`, 'warn',
+            { action: { label: 'Details', onClick: () => openSettingsAt('bridge') } });
+    };
+    listen(look);
+    shell().get().then((r) => { if (r && r.ok) look(r.state); }).catch(() => { /* the card says why */ });
 }
 
 export function bridgeModeCard() {
@@ -44,8 +67,17 @@ function nowText(st) {
     }
     if (st.mode === 'checkout') return `Running from the checkout at ${st.bridgeDir}.`;
     const v = state.bundled && state.bundleVersion ? `, version ${state.bundleVersion}` : '';
-    const waiting = v && st.carried && st.carried !== state.bundleVersion ? ` ${st.carried} is in place, and starts when the bridge next restarts.` : '';
-    return `Running the one that came with the app${v}.${waiting}`;
+    if (st.failed) return `Running the one from before the last update${v}.`;
+    return `Running the one that came with the app${v}.${waitingText(st)}`;
+}
+
+/** A newer version that is in place and not running yet, and what it is waiting for. */
+function waitingText(st) {
+    if (!state.bundleNext) return '';
+    const n = st.waiting ? st.waiting.turns : 0;
+    return ` ${state.bundleNext} is in place, and starts when ${n
+        ? `${n === 1 ? 'the turn' : `the ${n} turns`} a restart would end ${n === 1 ? 'has' : 'have'} finished`
+        : 'the bridge next restarts'}.`;
 }
 
 function BridgeGroup() {
@@ -85,7 +117,15 @@ function BridgeGroup() {
         </section>`;
     }
 
-    const working = busy || !!st.switching;
+    const again = async () => {
+        setBusy(true);
+        setSaid(null);
+        const r = await shell().retry().catch((e) => ({ ok: false, error: e.message }));
+        setBusy(false);
+        if (!r || !r.ok) setSaid({ error: (r && r.error) || 'The app did not answer.' });
+    };
+
+    const working = busy || !!st.switching || !!st.restarting;
     const shown = want || st.mode;
     const pct = st.switching && st.switching.progress != null ? Math.round(st.switching.progress * 100) : null;
     const pick = (mode) => {
@@ -105,11 +145,16 @@ function BridgeGroup() {
                 ${st.locked ? html`<div class="settings-row-note">${st.locked}</div>`
                     : st.mode === 'checkout' && !st.carried
                         ? html`<div class="settings-row-note">This build of the app carries no bridge of its own.</div>` : null}
-                ${working ? html`<div class="settings-row-note">${pct != null && pct < 100 ? `Installing the bridge… ${pct}%` : 'Switching…'}</div>` : null}
+                ${st.failed ? html`<div class="settings-row-note is-warn">${st.failed} came with this app and did not start here, so it
+                    is not tried again by itself. What it said is at the end of ${st.restartLog}.</div>` : null}
+                ${working ? html`<div class="settings-row-note">${pct != null && pct < 100 ? `Installing the bridge… ${pct}%`
+                    : st.switching ? 'Switching…' : 'Restarting the bridge…'}</div>` : null}
                 ${said && said.note ? html`<div class="settings-row-note">${said.note}</div>` : null}
                 ${said && said.error ? html`<div class="settings-row-note is-warn bridge-mode-error">${said.error}</div>` : null}
             </div>
             <div class="settings-row-ctl">
+                ${st.failed && !st.locked ? html`<button type="button" class="btn small" disabled=${working}
+                    onClick=${again}>Try ${st.failed} again</button>` : null}
                 <div class="seg" role="group" aria-label="Where the bridge comes from">
                     ${[['bundled', 'This app', !st.carried && st.mode !== 'bundled'], ['checkout', 'Git checkout', false]].map(([v, t, off]) => html`
                         <button key=${v} class="seg-btn" type="button" aria-pressed=${String(shown === v)}

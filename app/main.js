@@ -38,6 +38,7 @@ const {
     startDir, needsDeploy, switchMode,
 } = require('./bridge-mode');
 const { BridgeDeployer } = require('./bridge-deploy');
+const { BridgeUpdate } = require('./bridge-update');
 
 // ── the shell's own log ──────────────────────────────────────────────────
 //
@@ -193,6 +194,7 @@ const profileConfig = () => path.join(app.getPath('userData'), 'config.json');
 
 let cfg = null;        // what is in force: loadConfig's, or Settings' (bridge-mode-set)
 let deployer = null;   // app/bridge-deploy.js, for the distro in it
+let bridgeUpdate = null;   // app/bridge-update.js: bundled mode's restarts, and going back
 
 function loadConfig() {
     const said = {};
@@ -210,6 +212,12 @@ function loadConfig() {
     usePort(cfg.port);
 
     deployer = new BridgeDeployer({ bundleDir: BUNDLE_DIR, viaWsl: VIA_WSL, distro: cfg.distro });
+    bridgeUpdate = new BridgeUpdate({
+        deployer, port: PORT, ping, log: shellLog,
+        // A dev window's port is given to it, and it takes whatever answers there.
+        serves: (health) => PORT !== DEFAULT_PORT || servesConfigured(health, { mode: 'bundled', appDir: bridgeUpdate.appDir }),
+        onState: () => sendToShell('bridge-mode-state', modeView()),
+    });
     Object.assign(cfg, resolveMode({
         config: said, env: process.env, hasBundle: Boolean(deployer.manifest),
         // Only here on Linux, where looking is free and no install wrote config.json.
@@ -359,7 +367,8 @@ async function reclaimPort(cfg, health, onStatus) {
     let where = health.root || 'an unknown checkout';
 
     for (;;) {
-        const r = await deployer.restart(startDir(cfg), PORT).catch((err) => ({ ok: false, error: err.message }));
+        const r = cfg.mode === 'bundled' ? await bridgeUpdate.restart(onStatus)
+            : await deployer.restart(startDir(cfg), PORT).catch((err) => ({ ok: false, error: err.message }));
         const now = await ping();
         if (now && servesConfigured(now, cfg)) return { ok: true, health: now };
         if (!r.waiting || Date.now() > deadline) {
@@ -386,8 +395,8 @@ async function reclaimPort(cfg, health, onStatus) {
 
 /**
  * Bundled mode: put the bridge this build carries in place, and learn where that is. Null,
- * or why it could not. Moving `current` leaves a bridge already running as it is; it
- * is on the new version from its next restart.
+ * or why it could not. Moving `current` leaves a bridge already running as it is; restarting
+ * it is app/bridge-update.js.
  */
 async function deployBundled(cfg, onStatus) {
     onStatus('Checking the bridge that came with this app…');
@@ -403,6 +412,8 @@ async function deployBundled(cfg, onStatus) {
             },
         });
         cfg.appDir = d.appDir;
+        bridgeUpdate.target(d);
+        if (d.failed) shellLog(`bridge ${d.failed} did not start here before, so ${d.version} stays`);
         if (d.changed) shellLog(`bridge ${d.version} is in ${d.appDir}${d.previous ? `, after ${d.previous}` : ''}`);
         return null;
     } catch (err) {
@@ -410,6 +421,12 @@ async function deployBundled(cfg, onStatus) {
         return err.message;
     }
 }
+
+/** Something else had the port by the time ours came up. */
+const takenBy = (cfg, health) => `Started a bridge in ${startDir(cfg)}, but ${PORT} is being `
+    + `answered by one serving ${health.root || 'an unknown checkout'}.\n\n`
+    + `Something else claimed the port first. Inside WSL:\n`
+    + `  kill ${health.pid}\n\nthen reopen TGXCode.`;
 
 /** Ensure a bridge is answering *for the configured checkout*, starting one if needed. */
 async function ensureBridge(cfg, onStatus) {
@@ -427,6 +444,17 @@ async function ensureBridge(cfg, onStatus) {
     // Adopting whatever is on the port is right for a development instance and
     // wrong for the everyday one — see the note above.
     if (health && (PORT !== DEFAULT_PORT || servesConfigured(health, cfg))) {
+        if (cfg.mode === 'bundled' && PORT === DEFAULT_PORT) {
+            if (!bridgeUpdate.wanted || health.bundleVersion === bridgeUpdate.wanted) {
+                bridgeUpdate.adopted(health);
+            } else {
+                // An update brought a newer one. Before the page, which comes from the
+                // bridge and would otherwise be the old version's.
+                const r = await bridgeUpdate.catchUp(onStatus);
+                if (!r.health) return { ok: false, error: r.error };
+                health = r.health;
+            }
+        }
         return { ok: true, health, started: false };
     }
 
@@ -438,6 +466,13 @@ async function ensureBridge(cfg, onStatus) {
     }
 
     onStatus('Starting the bridge inside WSL…');
+    if (cfg.mode === 'bundled') {
+        const r = await bridgeUpdate.restart(onStatus);
+        if (r.health && (PORT !== DEFAULT_PORT || servesConfigured(r.health, cfg))) {
+            return { ok: true, health: r.health, started: true };
+        }
+        return { ok: false, portHeld: Boolean(r.health), error: r.health ? takenBy(cfg, r.health) : r.error };
+    }
     startBridge(cfg);
 
     // A cold index of a few hundred transcripts takes about a second; allow more.
@@ -448,14 +483,7 @@ async function ensureBridge(cfg, onStatus) {
         if (!health) continue;
         // Ours, or did something else win the race for the port?
         if (PORT === DEFAULT_PORT && !servesConfigured(health, cfg)) {
-            return {
-                ok: false,
-                portHeld: true,
-                error: `Started a bridge in ${startDir(cfg)}, but ${PORT} is being `
-                    + `answered by one serving ${health.root || 'an unknown checkout'}.\n\n`
-                    + `Something else claimed the port first. Inside WSL:\n`
-                    + `  kill ${health.pid}\n\nthen reopen TGXCode.`,
-            };
+            return { ok: false, portHeld: true, error: takenBy(cfg, health) };
         }
         return { ok: true, health, started: true };
     }
@@ -1237,6 +1265,9 @@ const modeView = () => ({
     locked: modeLockedReason(),
     viaWsl: VIA_WSL,
     switching,
+    // { waiting, failed, restarting }: a new version that is not running yet, and why.
+    ...(cfg.mode === 'bundled' ? bridgeUpdate.view() : { waiting: null, failed: null, restarting: false }),
+    restartLog: `~/.cache/tgxcode/restart-${PORT}.log`,
 });
 
 ipcMain.handle('bridge-mode-get', (event) => {
@@ -1253,7 +1284,10 @@ ipcMain.handle('bridge-mode-set', async (event, want) => {
     }
     const locked = modeLockedReason();
     if (locked || switching) return { ok: false, error: locked || 'Already switching.' };
+    if (bridgeUpdate.view().restarting) return { ok: false, error: 'The bridge is restarting. Try again in a minute.' };
 
+    const wasWaiting = bridgeUpdate.active;
+    bridgeUpdate.stop();
     switching = { progress: null };
     const push = () => sendToShell('bridge-mode-state', modeView());
     push();
@@ -1270,6 +1304,11 @@ ipcMain.handle('bridge-mode-set', async (event, want) => {
         });
         cfg = r.cfg;
         shellLog(`bridge mode: ${r.ok ? `now ${cfg.mode}, ${startDir(cfg)}${r.waiting ? ', from the next start' : ''}` : r.error}`);
+        if (r.ok && r.deployed) {
+            bridgeUpdate.target(r.deployed);
+            const health = r.waiting ? null : await ping();
+            if (health && servesConfigured(health, cfg)) bridgeUpdate.adopted(health);
+        }
         // Another bridge serves another web/, so the page starts over. Not when it is the
         // same one still running.
         if (r.ok && !r.waiting && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(ORIGIN);
@@ -1280,6 +1319,32 @@ ipcMain.handle('bridge-mode-set', async (event, want) => {
     } finally {
         switching = null;
         push();
+        // Still on the bundled one, with a newer version waiting as before.
+        if (wasWaiting && cfg.mode === 'bundled' && !bridgeUpdate.active) {
+            bridgeUpdate.catchUp().catch((err) => shellLog(err.message));
+        }
+    }
+});
+
+// *Try again*, for a version that did not start here and has been left alone since.
+ipcMain.handle('bridge-update-retry', async (event) => {
+    if (!fromShell(event) || !cfg || cfg.mode !== 'bundled' || !deployer.manifest) return { ok: false, error: 'refused' };
+    const locked = modeLockedReason();
+    if (locked || switching || bridgeUpdate.view().restarting) {
+        return { ok: false, error: locked || 'The bridge is already restarting.' };
+    }
+    const version = deployer.manifest.version;
+    try {
+        shellLog(`trying bridge ${version} again`);
+        bridgeUpdate.target(await deployer.deploy({ retry: true }));
+        const r = await bridgeUpdate.catchUp();
+        const st = bridgeUpdate.view();
+        if (r.health && r.health.bundleVersion === version && mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(ORIGIN);
+        if (st.failed) return { ok: false, error: `${version} did not start this time either.` };
+        return r.error ? { ok: false, error: r.error } : { ok: true, waiting: Boolean(st.waiting) };
+    } catch (err) {
+        shellLog(err.message);
+        return { ok: false, error: err.message };
     }
 });
 
@@ -1337,7 +1402,10 @@ app.whenReady().then(async () => {
             setStatus('The bridge would not start.',
                 `Tried to run bridge/launch.sh in ${startDir(cfg)}`
                 + `${cfg.distro ? ` on WSL distro ${cfg.distro}` : ''}.\n\n`
-                + `Output from ~/.cache/tgxcode/bridge-${PORT}.log:\n${result.error}\n\n${other}`);
+                + `Output from ~/.cache/tgxcode/bridge-${PORT}.log:\n${result.error}\n\n`
+                + `If it worked before the last update, go back to the version from then and reopen TGXCode:\n`
+                + `  cd ${shellQuote(cfg.appDir)} && to="$(readlink previous)" && readlink current >.failed && ln -sfn "$to" current\n\n`
+                + `${other}`);
             return;
         }
         setStatus('The bridge would not start.',

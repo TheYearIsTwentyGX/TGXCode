@@ -250,8 +250,8 @@ and delete sessions. Which tests to run when:
   `scripts/bundle.js`: `bundle`, and `npm test -- --bundle`.** The installer ships only
   what `SHIP` in `scripts/bundle.js` lists, and a bundle has no `.git`, no `node` on
   `PATH` and `cfg.BUNDLED` set.
-- **`app/bridge-mode.js`, `app/bridge-deploy.js`: `mode` and `bridge-deploy`.** The first
-  asserts that an install with a checkout stays on it.
+- **`app/bridge-mode.js`, `app/bridge-deploy.js`, `app/bridge-update.js`: `mode` and
+  `bridge-deploy`.** The first asserts that an install with a checkout stays on it.
 - **`bridge/host.js`: `host`.** **`bridge/platform.js`: `platform`**, which asserts
   on what got spawned. **`scripts/restart-bridge.sh`: `restart`**, which spawns
   the script `detached` so that it never reaches a real terminal's prompt.

@@ -88,6 +88,7 @@ contextBridge.exposeInMainWorld('claudeShell', {
         get: () => ipcRenderer.invoke('bridge-mode-get'),
         set: (want) => ipcRenderer.invoke('bridge-mode-set',
             { mode: String(want && want.mode), bridgeDir: String((want && want.bridgeDir) || '') }),
+        retry: () => ipcRenderer.invoke('bridge-update-retry'),
         onState: (fn) => { ipcRenderer.on('bridge-mode-state', (_e, st) => fn(st)); },
     },
     previewAgent: {

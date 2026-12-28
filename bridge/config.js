@@ -257,6 +257,17 @@ const STABLE_ROOT = (() => {
     try { return fs.statSync(path.join(current, 'bundle.json')).isFile() ? current : ROOT; } catch { return ROOT; }
 })();
 
+// The version `current` names when it is not this one: what a restart would bring back. The
+// shell moves that link under a running bridge when the app updates, so it is read each time
+// it is asked for (one readlink, for /api/health). Null when there is nothing newer waiting.
+function bundleNext() {
+    if (!BUNDLED) return null;
+    try {
+        const next = path.basename(fs.readlinkSync(path.join(path.dirname(ROOT), 'current')));
+        return next === path.basename(ROOT) ? null : next;
+    } catch { return null; }
+}
+
 // WSL runs with networkingMode=mirrored on this machine, so binding loopback is
 // enough for the Windows-side Electron shell to reach us on 127.0.0.1.
 //
@@ -478,7 +489,7 @@ module.exports = {
     HOME, PROJECTS_DIR, REGISTRY_DIR, CACHE_DIR, PORT, HOST, VERSION,
     ACCOUNTS_DIR, TASKS_DIR,
     CODEX_HOME, CODEX_SESSIONS_DIR, CODEX_SESSION_INDEX, CODEX_ARCHIVED_DIR,
-    ROOT, STABLE_ROOT, IS_WORKTREE, BUNDLE, BUNDLED,
+    ROOT, STABLE_ROOT, IS_WORKTREE, BUNDLE, BUNDLED, bundleNext,
     STATE_DIR, TOKEN_FILE,
     TGX_DIR, COMMANDS_FILE, COMMANDS_LOCAL_FILE, RUNS_LOG_DIR,
     SETTINGS_FILE, SETTINGS_LOCAL_FILE, USER_TGX_DIR, USER_PREFS_FILE,

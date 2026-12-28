@@ -29,6 +29,7 @@ export const state = {
     // from /api/health; web/bundle.js says what that changes.
     bundled: false,
     bundleVersion: '',
+    bundleNext: '',                  // the version a restart would bring, or ''
     stableRoot: '',
     restart: null,          // the 409 the restart button is currently asking about
     pairInfo: null,         // what /api/pairing said this machine is reachable as

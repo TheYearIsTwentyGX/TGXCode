@@ -8,9 +8,9 @@
 `docs/api.md`, README §Install
 
 > Design note. The user asked whether one installer could do the whole setup, bridge
-> included, and chose to read a design before anyone builds it. S0, the spike, and S1,
-> bundled mode, are done. *S0 findings* and *S1 as built* below say what each found and
-> where the code differs from this design.
+> included, and chose to read a design before anyone builds it. S0 (the spike), S1
+> (bundled mode) and S2 (updates) are done. *S0 findings*, *S1 as built* and *S2 as built*
+> below say what each found and where the code differs from this design.
 
 ## Why
 
@@ -667,9 +667,65 @@ profile of its own.
 
 **Not checked:** the NSIS installer itself, a machine with no Node or checkout, and an AppImage.
 
-**Left for S2,** with what is there today: restarting onto a new version when idle (the card
-says one is waiting, and *Restart bridge* does it), deleting old versions (nothing does),
-going back by itself when one does not start (by hand), and the notice in the quota popover.
+**Left for S2,** and done there: restarting onto a new version when idle, deleting old
+versions, going back when one does not start, and the notice in the quota popover.
+
+## S2 as built
+
+One new module, `app/bridge-update.js`, with no Electron in it: which bridge to restart onto,
+when, and what to do if it does not come up. The scripts it needs are in
+`app/bridge-deploy.js`. docs/manual.md §The bridge that comes with the app describes it for
+someone using it. What differs from D5, or was not settled there:
+
+**The restart**
+- **At launch it comes before the page.** `web/` is part of the bundle, so a page loaded from
+  the old bridge would be the old version's. When the restart has to wait, the window opens
+  on the old one, and the page offers to reload once the new one answers.
+- **It looks every minute, not every five.** A look is one `/api/health`. The script is only
+  run when `atRisk` is 0. If it still exits 3, it is asked again after five minutes, or as
+  soon as nothing is running.
+- **Closing the window does not bring the new version in,** because the bridge outlives it.
+  With the window closed nothing retries, and the next launch picks it up.
+- **Terminal panes and header commands end with the old bridge,** as with every restart. D5
+  asks about `atRisk` only, so they are not waited for: a terminal can stay open for days.
+
+**Going back**
+- **Only for a version that has never answered here.** `.trying` names it until a bridge
+  has. One that ran yesterday and does not today is more likely a full disk, and the
+  older one would stop at that too.
+- **`previous` is the last version that ran,** not merely the last one deployed. Two updates
+  in a row with no restart between them do not lose the working one.
+- **A failed version is remembered, in `.failed`.** D5 did not say so, but the app still
+  carries it, and would have deployed it and waited 40 seconds at every launch. The next
+  update clears it, and so does *Try again* in the Bridge card. It is a file in `app/` and not in
+  the profile, so that going back by hand can write it too.
+- **When the older one does not start either,** the new one is not blamed, and the next
+  launch tries it again.
+- **`restart-bridge.sh` stops a bundled bridge that did not answer.** One that got there late
+  would have taken the port from the version put back.
+
+**Deleting versions.** After a bridge has answered, and at each launch, not after each deploy:
+an answer is what proves that the versions left are enough. It keeps `current`, `previous`,
+and any folder on a command line in `/proc`. It deletes nothing if the running bridge is not
+among those, since it then cannot see what is running.
+
+**When `host.js` changes,** it is as D5 says, and tested with a real host carried through three
+updates. **When `PROTOCOL` changes, D5 was not enough.** Turns in the old host do not count
+as `atRisk`, so the restart would have gone ahead, and the new bridge cannot attach to them:
+they would have run on with nobody to answer a permission prompt. A bundle's
+`restart-bridge.sh` compares its own protocol with the host's and, when they differ, waits for
+every turn.
+
+**The notice** comes from the bridge: `bundleNext` in `/api/health`, the version `current` names
+when that is not the one running. A browser sees it too, not only the desktop window.
+
+**Checked.** The suite; `npm test -- --bundle`; restart, going back and deleting from a
+Windows Node through the real `wsl.exe`, including a restart that finished after its `wsl.exe`
+was killed; and the shell under Electron 45.8.2 on a headless Linux display, with real bundles:
+a first start, closing the window, an update, one that waited for a turn, one that did not
+start, *Try again*, and the start after that.
+
+**Not checked:** an update through the NSIS installer into a bundled install, on Windows.
 
 ## Still open
 
