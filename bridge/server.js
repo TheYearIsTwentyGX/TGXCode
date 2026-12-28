@@ -468,9 +468,9 @@ function isKnownHost(host) {
  *   - **Terminals** are a raw pty. Everything else here is mediated by the app —
  *     you answer an ask, you send a prompt — but this is a shell, and a leaked
  *     token that reaches it has the machine. A phone has no use for one.
- *   - **Shutdown**, **restarting** and **stopping a dev server** act on processes the
+ *   - **Restarting** and **stopping a dev server** act on processes the
  *     person at the desk is using, and are trivially a denial of service from
- *     anywhere else. Restarting is the worst of the three to hand out: it ends every
+ *     anywhere else. Restarting is the worse of the two to hand out: it ends every
  *     turn in flight and comes back running whatever is on disk.
  *   - **Reveal**, **opening a path** and **DevBrowser** drive windows on the
  *     Windows host. Opening Explorer on a desktop nobody is sitting at is at best
@@ -552,9 +552,6 @@ function remoteRefusal(pathname, method) {
     // Turning autopilot on stays open; docs/remote.md says why the two differ.
     if (pathname === '/api/autopilot/merge') {
         return 'merging can only be started from the machine the pull request was raised on';
-    }
-    if (pathname === '/api/shutdown') {
-        return 'the bridge can only be shut down from the machine it runs on';
     }
     // The GET stays open: which version is installed is harmless, and a phone
     // is a reasonable place to notice sessions on an old binary.
@@ -996,7 +993,7 @@ const ROUTE_DEPS = {
     spinner, suggestions,
     beacon, drafts, later, standing, snippetStore, templates, schedules, claudeVersion, terminals,
     codexVersion, codexQuota, slashCommands, runs, notifications, reads, orchestrators, attempts,
-    normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd, shutdown,
+    normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd,
     pushTail: (id, rows) => events.pushTail(id, rows),
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
     phoneInstalls, briefFor, sudoAsks, sudoVault, secretAsks, projectAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,

@@ -185,8 +185,6 @@ const VIA_WSL = process.platform === 'win32';
 
 let mainWindow = null;
 let windowTitlebar = null;   // titlebar.attach()'s handle on mainWindow
-let bridgeStartedByUs = false;
-let bridgePid = null;   // the pid this app started, so we only shut that one down
 
 // ── config ───────────────────────────────────────────────────────────────
 
@@ -299,8 +297,6 @@ function startBridge(cfg) {
     const { cmd, args } = bridgeShell(cfg, script);
     const child = spawn(cmd, args, { stdio: 'ignore', windowsHide: true });
     child.on('error', (err) => console.error(`[tgxcode] ${err.message}`));
-
-    bridgeStartedByUs = true;
 }
 
 /** The bridge's own output, for when it never answers. */
@@ -357,9 +353,6 @@ const configured = (cfg) => (cfg.mode === 'bundled' ? 'the one that came with th
  * die with its bridge. That is waited for rather than shot, with the reason on
  * screen. Three minutes is long enough for an ordinary turn to land and short enough that
  * a stuck one does not leave a window saying nothing.
- *
- * This used to ask over /api/shutdown. That needs the bridge's token, which is on the
- * other side of WSL, so since there has been one the answer was always 401.
  */
 async function reclaimPort(cfg, health, onStatus) {
     const deadline = Date.now() + 180_000;
@@ -464,28 +457,9 @@ async function ensureBridge(cfg, onStatus) {
                     + `  kill ${health.pid}\n\nthen reopen TGXCode.`,
             };
         }
-        bridgePid = health.pid || null;
         return { ok: true, health, started: true };
     }
     return { ok: false, error: await readBridgeLog(cfg) || 'The bridge did not start in time.' };
-}
-
-async function stopBridgeIfIdle() {
-    if (!bridgeStartedByUs || !bridgePid) return;
-    await new Promise((resolve) => {
-        const req = http.request(`${ORIGIN}/api/shutdown?pid=${bridgePid}`, {
-            method: 'POST',
-            headers: { 'X-TGXCode-Client': '1', 'X-Claude-Sessions-Client': '1', 'Content-Length': '0' },
-            timeout: 1500,
-        }, (res) => {
-            // 409 means a turn is still running; leaving it up is the right call.
-            res.resume();
-            res.on('end', resolve);
-        });
-        req.on('timeout', () => { req.destroy(); resolve(); });
-        req.on('error', () => resolve());
-        req.end();
-    });
 }
 
 // ── window ───────────────────────────────────────────────────────────────
@@ -1388,10 +1362,9 @@ app.whenReady().then(async () => {
     win.loadURL(ORIGIN);
 });
 
-app.on('window-all-closed', async () => {
-    await stopBridgeIfIdle();
-    app.quit();
-});
+// The bridge is deliberately left running: the phone and schedules need it with no
+// window open, and live turns are its to carry on. The next launch adopts it.
+app.on('window-all-closed', () => app.quit());
 
 app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow().loadURL(ORIGIN);
