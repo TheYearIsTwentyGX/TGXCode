@@ -418,6 +418,14 @@ class Runner extends EventEmitter {
          */
         this.codeModeOf = opts.codeModeOf || (() => false);
         /**
+         * The account this session runs on, asked at each spawn: `{id, env}`, `env`
+         * laid over the child's environment. Throws `account-missing` when it has
+         * been removed. See bridge/accounts.js. `account` is the one the *process*
+         * was started on, which a switch made mid-turn is ahead of.
+         */
+        this.accountOf = opts.accountOf || (() => ({ id: this.runtime, env: {} }));
+        this.account = null;
+        /**
          * Why this session's queue is held when nothing is running — `budget`,
          * `setup` or `move` — or null. Reported, never consulted: `holdQueue` is
          * the gate, and asking it (or `prepareTurn`, where the checkpoint gate
@@ -537,6 +545,19 @@ class Runner extends EventEmitter {
         };
         const args = this.adapter.argv(startOpts);
 
+        // Before anything is spawned: an account that is gone, or whose directory cannot
+        // be made ready, ends the start and never falls back to another login.
+        let account;
+        try { account = this.accountOf(this.sessionId, this.runtime); } catch (err) {
+            const kind = err.code === 'account-missing' ? err.code : 'unknown';
+            this.lastError = kind === 'unknown' ? `Could not get the account ready: ${err.message}` : err.message;
+            this.errorKind = kind;
+            this._handBack(kind, this.lastError);
+            this._setState('error', null);
+            return;
+        }
+        this.account = account.id;
+
         this._setState('starting', `Starting ${this.adapter.label}…`);
 
         try {
@@ -547,8 +568,9 @@ class Runner extends EventEmitter {
             this.proc = hostClient.spawnClaude(this.adapter.bin, args, {
                 cwd: this.cwd,
                 stdio: ['pipe', 'pipe', 'pipe'],
-                env: this.adapter.env({ browser: this.agentBrowser(this.cwd),
+                env: { ...this.adapter.env({ browser: this.agentBrowser(this.cwd),
                     sudo: this.sudoAccess(this.sessionId), cwd: this.cwd, codeMode: startOpts.codeMode }),
+                ...account.env },
                 // Its own process group, so a Ctrl-C aimed at the bridge is not
                 // also delivered to a turn in flight; it gets to shut down on
                 // stdin EOF instead of being interrupted mid-write.
@@ -1385,6 +1407,8 @@ class Runner extends EventEmitter {
             // Only when it is not the default, so a Claude session's note is the
             // one it always was. adoptHeld makes the runner from it.
             ...(this.runtime !== runtimes.DEFAULT && { runtime: this.runtime }),
+            // The same: only when it is an added one.
+            ...(this.account && this.account !== this.runtime && { account: this.account }),
         });
     }
 
@@ -2208,6 +2232,7 @@ class Runner extends EventEmitter {
      */
     adopt({ child, records = [], note = {}, noteSeq = 0 }) {
         this.proc = child;
+        this.account = note.account || this.runtime;
         this.isNew = false;
         this.fork = false;
         // Fresh ids: the old bridge's counter restarted with this one, and a
@@ -3192,6 +3217,12 @@ class RunnerPool extends EventEmitter {
         // Whether a session starts in Code Mode — `(sessionId) => boolean`.
         // Replaced by the server with the session's flag or transcript marker.
         this.codeModeOf = () => false;
+        // The account a session starts on, and choosing one for a session being made.
+        // Replaced by the server with bridge/accounts.js. Without it every session runs
+        // on the login there always was.
+        this.accountOf = (id, runtime) => ({ id: runtime, env: {} });
+        this.accountIdOf = (id, runtime) => runtime;
+        this.assignAccount = () => {};
         this.delegateFor = () => false;
         // And whether a session's queue waits for a move at the end of its turn
         // — `(sessionId, runner) => boolean`. See Runner#_flushQueue.
@@ -3339,6 +3370,7 @@ class RunnerPool extends EventEmitter {
         r.askHoldMs = (kind) => this.askHoldMs(r.sessionId, kind);
         r.roleOf = (id) => this.roleOf(id);
         r.codeModeOf = (id) => this.codeModeOf(id);
+        r.accountOf = (id, runtime) => this.accountOf(id, runtime);
         r.holdQueue = () => this.holdFor(r.sessionId, r);
         r.prepareTurn = () => this.prepareFor(r.sessionId, r);
         r.heldWhy = () => this.heldWhy(r.sessionId);
@@ -3444,6 +3476,12 @@ class RunnerPool extends EventEmitter {
             r.adopt({ child: got.child, records: got.records, note: got.note || note,
                 noteSeq: got.noteSeq });
             this.runners.set(r.sessionId, r);
+            // Moved to another account while this process ran, by a bridge that went
+            // away before it could be replaced. One removed altogether is said at the
+            // next start.
+            try {
+                if (this.accountIdOf(r.sessionId, r.runtime) !== r.account) this.recycle(r.sessionId);
+            } catch { this.recycle(r.sessionId); }
             n++;
         }
         return n;
@@ -3457,10 +3495,13 @@ class RunnerPool extends EventEmitter {
     }
 
     /** Create a brand-new session and deliver its first prompt. */
-    create({ cwd, model, effort, permissionMode, prompt, attachments = [], sessionId = randomUUID(), runtime, review = null, origin = null }) {
+    create({ cwd, model, effort, permissionMode, prompt, attachments = [], sessionId = randomUUID(), runtime, review = null, origin = null, account = null }) {
         // `sessionId` is for a caller that has to file the id somewhere before the
         // process starts — an orchestrator's worker, whose role decides the argv.
         const dir = resolveWorkdir(cwd);
+        // Here and not in each caller, so a schedule's run, a worker and a draft all
+        // have their account written down when they are made.
+        this.assignAccount(sessionId, runtime || runtimes.DEFAULT, account);
         const r = this.ensure(sessionId, { cwd: dir, model, effort, permissionMode, isNew: true, runtime });
         // The first message takes files like any other. `send` has always accepted
         // them and `userContent` has always known what to do with them; this was the

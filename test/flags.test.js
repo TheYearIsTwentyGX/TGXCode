@@ -53,7 +53,7 @@ async function reload(flags) {
         const again = await reload(f);
         assert.deepStrictEqual(again.get('s1'),
             { pinned: true, archived: false, test: false, title: 'Night review',
-                snoozed: null, settled: null, autoSettle: null, codeMode: false });
+                snoozed: null, settled: null, autoSettle: null, codeMode: false, account: null });
         ok('a name survives a pin and a restart');
 
         assert.strictEqual(again.set('s1', { title: '' }).title, null);

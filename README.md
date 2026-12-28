@@ -672,6 +672,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/attempts.js` | `/api/attempts*`: comparing the attempts of a prompt run several ways, and keeping one, which archives the others and can remove their worktrees through the janitor |
 | `bridge/routes/autopilot.js` | `/api/autopilot` (PR autopilot's toggle and state) and `/api/autopilot/merge` (Merge when ready) |
 | `bridge/routes/pr-reviews.js` | `/api/pr-review` (the nightly review's findings) and `/api/pr-review/fix` (a session on the PR's branch to fix them) |
+| `bridge/routes/accounts.js` | `/api/accounts`: listing, renaming and removing Claude and Codex accounts |
 | `bridge/routes/quota.js` | `/api/quota` and refreshing it |
 | `bridge/routes/session.js` | One session's conversation: read, delete, send, later, wake, handoff, stop, queue, permission, flags, budget, attachments, suggestions, tasks, subagents, images |
 | `bridge/routes/checkpoints.js` | A session's file checkpoints: the list, a restore's preview, and the restore (local only) |
@@ -765,6 +766,8 @@ Two rules worth knowing before you send a patch:
 | `bridge/quota-pace.js` | Pace and time to limit for each usage window, from the official percentages smoothed over a small in-memory ring (an estimate) |
 | `bridge/push.js` | Push to a phone: ntfy and UnifiedPush endpoints, what a push says at each content level, RFC 8291 encryption, quiet backoff, the private-address guard, and how long an unattended ask is held (`holdMs`) |
 | `bridge/digest.js` | "While you were away": what happened since a time the client names, assembled from stores the bridge already keeps (pure) |
+| `bridge/accounts.js` | The Claude and Codex accounts sessions can run on, and which one each does |
+| `bridge/account-homes.js` | An added account's directory: its own login, everything else linked to the default home, and the environment that selects it |
 | `bridge/flags.js` | Pinned, archived and test state, snoozes, and why the app archived a session |
 | `bridge/settle.js` | Auto-settle (archive on a merged or closed PR, or after N idle days) and snooze: when each happens, and what wakes a session |
 | `bridge/brief.js` | The agent brief: the short pre-prompt every session is given, the sections `tgxcode_guide` reads, the `{{#if}}` syntax, and gating both on the session's settings, project and role |

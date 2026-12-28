@@ -450,8 +450,12 @@ async function handle(req, res, url, pathname, seg, who) {
             if (!dir) return send(res, 404, { error: 'no directory for this session' });
             const body = await readJson(req);
             try {
+                // On the session's account, so a `claude` typed here is the same login.
+                // One that has been removed leaves an ordinary shell.
+                let env = {};
+                try { env = pool.accountOf(sessionId, summary.runtime).env; } catch { /* see above */ }
                 const term = terminals.open({
-                    sessionId, cwd: dir, rows: body.rows, cols: body.cols,
+                    sessionId, cwd: dir, rows: body.rows, cols: body.cols, env,
                 });
                 // `cwd` in the answer is the shell's own, which for one started
                 // before the session moved is not the directory asked for.

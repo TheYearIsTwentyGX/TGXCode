@@ -133,6 +133,25 @@ once per account.
 **Not checked:** a finished login, quota numbers for a signed-in account, and an MCP server
 with OAuth.
 
+## S1 as built
+
+`bridge/accounts.js`, `bridge/account-homes.js` and `bridge/routes/accounts.js`. The runner
+asks for the account's environment at every spawn and lays it over the adapter's; the
+session's terminal pane and the standing line ask the same way. Known limits:
+
+- **Nothing adds an account yet.** That is S2, with the picker. Until then drafts,
+  templates and schedules start on the default, and so do workers until S4.
+- **A `claude` typed in an account's terminal pane** makes a session with no flag, so the
+  app resumes it on the built-in account.
+- **`settings.json` is shared**, so an `env` block or `apiKeyHelper` in it outranks a login
+  on every account.
+- **Codex set to keep its login in the system keyring** has not been looked at. S2 should
+  check it before offering a second Codex account.
+- **An agent's own memory and plans are reached through the links.** Only the login files
+  are denied to it. To be tried by hand with a real second account in S2.
+- **Removing an account closes its idle processes** and refuses while anything else runs in
+  its directory, which it reads from `/proc`. Without one it sees only this bridge's own.
+
 ## Still open
 
 1. **The pill:** follow the open chat's account, with a dot for each other one

@@ -408,7 +408,7 @@ class TerminalPool {
      * directory you cd'd into and the command you left half-typed, not to a
      * fresh prompt.
      */
-    open({ sessionId, cwd, rows, cols }) {
+    open({ sessionId, cwd, rows, cols, env }) {
         const existing = this.get(this.bySession.get(sessionId));
         if (existing && !existing.exited) {
             existing.resize(rows, cols);
@@ -417,7 +417,7 @@ class TerminalPool {
         if (this.live().length >= MAX_TERMINALS) {
             throw new Error(`too many terminals open (${MAX_TERMINALS}) — close one first`);
         }
-        const term = new Terminal({ sessionId, cwd, rows, cols });
+        const term = new Terminal({ sessionId, cwd, rows, cols, env });
         this.byId.set(term.id, term);
         this.bySession.set(sessionId, term.id);
         return term;

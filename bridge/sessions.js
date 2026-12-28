@@ -738,6 +738,9 @@ class SessionIndex extends EventEmitter {
             // it has none, which is right for every transcript written before
             // Code Mode existed, and one written since was scanned since.
             codeMode: !!(flags.codeMode || m.codeMode),
+            // The account it runs on. A built-in one's id is the runtime's name. See
+            // bridge/accounts.js, which is also what knows whether this one still exists.
+            account: flags.account || runtime,
             // Put aside until a time or an event — `{until, at}` — and why the
             // app archived it, if it did — `{reason, at, pr?}`. `autoSettle` is
             // `'never'` for a session kept out of auto-settle. bridge/settle.js.
