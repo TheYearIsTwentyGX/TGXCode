@@ -4,11 +4,11 @@
 // the user's window instead of at a browser of its own.
 //
 // bridge/runner.js lists this file in a session's `--mcp-config` when
-// `preview.agentControl` is on. It does two things and then gets out of the way:
+// `preview.agentControl` is on. It does three things:
 //
 //  1. **Starts Playwright MCP** — `npx -y @playwright/mcp@latest`, which is what
-//     the user's own Playwright plugin runs — with its stdio passed straight
-//     through, so the session speaks MCP to Playwright and not to us. The package
+//     the user's own Playwright plugin runs — and passes MCP messages between it
+//     and the session line by line, as they are but for (3). The package
 //     can be overridden with TGXCODE_PLAYWRIGHT_MCP (a package spec, or a path to
 //     a cli.js) for a pinned or offline copy.
 //
@@ -18,6 +18,14 @@
 //     app starts or the setting is switched back on; a session that outlives
 //     either would otherwise be holding a dead URL. The relay looks the endpoint
 //     up again on every connection, in the file bridge/preview-agent.js keeps.
+//
+//  3. **Types secrets.** It adds one tool to Playwright's, `browser_fill_secret`,
+//     which types a stored secret into a field without the agent seeing it, on a
+//     site the user allowed. Being on both sides of Playwright is what makes that
+//     possible: bridge/preview-secrets.js has how, and what is redacted on the way
+//     back; bridge/secret-uses.js has which sites. A connection is refused when the
+//     bridge cannot say what to redact, since the page may be holding a password an
+//     earlier session typed.
 //
 // **No token is on a command line.** The relay's URL carries a token minted
 // here, and it reaches Playwright MCP in its environment
@@ -38,9 +46,13 @@ const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const path = require('path');
+const readline = require('readline');
 const { spawn } = require('child_process');
 
+const cfg = require('./config');
 const previewAgent = require('./preview-agent');
+const { PageRedactor, Connection, Frames, frame, newPlaceholder, label } = require('./preview-secrets');
+const { nameProblem } = require('./secrets');
 const { npxCommand } = require('./npx');
 const { FrameReader, encodeFrame } = require('../app/preview-cdp');
 
@@ -51,10 +63,81 @@ function flag(name) {
 
 const BRIDGE_PORT = Number(flag('port')) || 0;
 const TOKEN = crypto.randomBytes(24).toString('hex');
+// Whose session this is, for the card. Codex says so on each call instead
+// (`--session-from-call`), for the reason bridge/mcp.js gives.
+let SESSION_ID = flag('session') || null;
+const SESSION_FROM_CALL = process.argv.includes('--session-from-call');
 
 const UNAVAILABLE = 'TGXCode: there is no browser preview to drive. Agent control is on, but no '
     + 'TGXCode desktop window has it running — the app may be closed, or built before this '
     + 'existed. Tell the user; do not retry in a loop.';
+
+const CANNOT_REDACT = 'TGXCode: the preview is not available right now. The app could not be asked which '
+    + 'secrets to keep out of what the page sends back; it may be restarting. Try again in a moment.';
+
+// ── the bridge ───────────────────────────────────────────────────────────
+
+/** POST to the bridge: `{status, body}`, status 0 when it did not answer. */
+function post(route, body, signal) {
+    return new Promise((resolve) => {
+        let token;
+        try { token = fs.readFileSync(cfg.TOKEN_FILE, 'utf8').trim(); } catch { resolve({ status: 0, body: {} }); return; }
+        const payload = Buffer.from(JSON.stringify({ cwd: process.cwd(), sessionId: SESSION_ID, ...body }));
+        const gone = () => resolve({ status: 0, body: {} });
+        const req = http.request({
+            host: '127.0.0.1', port: BRIDGE_PORT, method: 'POST', path: route, signal,
+            headers: {
+                Authorization: `Bearer ${token}`, 'X-TGXCode-Client': '1',
+                'Content-Type': 'application/json', 'Content-Length': payload.length,
+            },
+        }, (res) => {
+            const chunks = [];
+            res.on('data', c => chunks.push(c));
+            res.on('error', gone);
+            res.on('end', () => {
+                let parsed = {};
+                try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) || {}; } catch { /* the status says it */ }
+                resolve({ status: res.statusCode, body: parsed });
+            });
+        });
+        req.on('error', gone);
+        req.end(payload);
+    });
+}
+
+const later = (ms) => new Promise(r => setTimeout(r, ms));
+
+/** The same, waiting out a bridge that is restarting. */
+async function postPatiently(route, body, ms, signal) {
+    const started = Date.now();
+    for (;;) {
+        const r = await post(route, body, signal);
+        if (r.status !== 0 || Date.now() - started > ms || (signal && signal.aborted)) return r;
+        await later(Math.min(1000, ms / 4));
+    }
+}
+
+const redactor = new PageRedactor();
+const pending = new Map();      // placeholder -> the fill it stands for
+const ARM_WAIT_MS = Number(process.env.TGXCODE_PREVIEW_ARM_WAIT_MS) || 10_000;
+
+/** Learn what must not come back from a page. False when the bridge cannot be asked. */
+async function arm() {
+    const r = await postPatiently('/api/secrets/preview/armed', {}, ARM_WAIT_MS);
+    // A bridge from before this existed has typed nothing anywhere.
+    if (r.status === 400 || r.status === 404) return true;
+    if (r.status !== 200 || !r.body.values) return false;
+    for (const [name, value] of Object.entries(r.body.values)) redactor.add(name, value);
+    return true;
+}
+
+/** The value for one fill, on the site the relay found it going to. */
+async function resolveFill(fill, { origin }) {
+    const r = await post('/api/secrets/preview/resolve', { name: fill.name, origin });
+    if (r.status === 200 && typeof r.body.value === 'string') return { value: r.body.value };
+    if (r.status === 0) return { code: 'bridge', error: 'TGXCode did not answer; it may be restarting. Try again in a moment' };
+    return { code: r.body.code || 'refused', error: r.body.error || `TGXCode refused it (HTTP ${r.status})` };
+}
 
 /** The shell's endpoint, or null. */
 function shellEndpoint() {
@@ -108,18 +191,21 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/json' || p === '/json/list') {
         const ep = shellEndpoint();
-        return reply(200, (ep && await shellGet(ep, '/json/list')) || []);
+        return reply(200, (ep && await arm() && redactor.deep(await shellGet(ep, '/json/list'))) || []);
     }
     return reply(404, { error: 'not found' });
 });
 
-server.on('upgrade', (req, socket, head) => {
+server.on('upgrade', async (req, socket, head) => {
     if (!authorised(req) || !/^\/devtools\/browser(\/|$)/.test(rest(req))) {
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
         return;
     }
+    socket.on('error', () => socket.destroy());
+    if (!shellEndpoint()) return refuseAsBrowser(req, socket, UNAVAILABLE);
+    if (!await arm()) return refuseAsBrowser(req, socket, CANNOT_REDACT);
     const ep = shellEndpoint();
-    if (!ep) return refuseAsBrowser(req, socket);
+    if (!ep) return refuseAsBrowser(req, socket, UNAVAILABLE);
     const upstream = net.connect({ host: ep.host, port: ep.port });
     let linked = false;
     upstream.once('connect', () => {
@@ -133,22 +219,59 @@ server.on('upgrade', (req, socket, head) => {
             lines.push(`${k}: ${req.rawHeaders[i + 1]}`);
         }
         upstream.write(lines.join('\r\n') + '\r\n\r\n');
-        if (head && head.length) upstream.write(head);
-        socket.pipe(upstream);
-        upstream.pipe(socket);
-        socket.on('close', () => upstream.destroy());
-        upstream.on('close', () => socket.destroy());
+        const conn = join(socket, upstream, head);
+        socket.on('close', () => { conn.close(); upstream.destroy(); });
+        socket.on('end', () => upstream.end());
+        upstream.on('close', () => { conn.close(); socket.destroy(); });
+        upstream.on('end', () => socket.end());
     });
     // Never connected: the file names a window that is not there any more.
     upstream.once('error', () => {
         if (linked) socket.destroy();
-        else if (!socket.destroyed) refuseAsBrowser(req, socket);
+        else if (!socket.destroyed) refuseAsBrowser(req, socket, UNAVAILABLE);
     });
     socket.on('error', () => upstream.destroy());
 });
 
-/** Accept the WebSocket and answer every command with UNAVAILABLE. See the header. */
-function refuseAsBrowser(req, socket) {
+/**
+ * Carry the WebSocket between Playwright (`socket`) and the shell (`upstream`), a
+ * message at a time, through a Connection. The shell's answer to the handshake
+ * goes back as it is.
+ */
+function join(socket, upstream, head) {
+    const bytes = (m) => (Buffer.isBuffer(m) ? m : Buffer.from(JSON.stringify(m)));
+    const conn = new Connection({
+        redactor, pending, resolve: resolveFill,
+        toPage: (m) => { if (upstream.writable) upstream.write(frame(0x1, bytes(m), true)); },
+        toClient: (m) => { if (socket.writable) socket.write(frame(0x1, bytes(m), false)); },
+    });
+    const guard = (reader) => (chunk) => { try { reader.push(chunk); } catch { socket.destroy(); upstream.destroy(); } };
+    const fromClient = guard(new Frames((op, payload) => {
+        if (op === 0x1) conn.fromClient(payload);
+        else if (upstream.writable) upstream.write(frame(op, payload, true));
+    }));
+    const fromPage = guard(new Frames((op, payload) => {
+        if (op === 0x1) conn.fromPage(payload);
+        else if (socket.writable) socket.write(frame(op, payload, false));
+    }));
+    let hello = Buffer.alloc(0);
+    upstream.on('data', (chunk) => {
+        if (!hello) return fromPage(chunk);
+        hello = Buffer.concat([hello, chunk]);
+        const end = hello.indexOf('\r\n\r\n');
+        if (end === -1) return;
+        socket.write(hello.subarray(0, end + 4));
+        const rest = hello.subarray(end + 4);
+        hello = null;
+        if (rest.length) fromPage(rest);
+    });
+    if (head && head.length) fromClient(head);
+    socket.on('data', fromClient);
+    return conn;
+}
+
+/** Accept the WebSocket and answer every command with `why`. See the header. */
+function refuseAsBrowser(req, socket, why) {
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
     const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
@@ -160,12 +283,142 @@ function refuseAsBrowser(req, socket) {
         let msg;
         try { msg = JSON.parse(payload.toString('utf8')); } catch { return; }
         if (typeof msg.id !== 'number') return;
-        const out = { id: msg.id, error: { code: -32000, message: UNAVAILABLE } };
+        const out = { id: msg.id, error: { code: -32000, message: why } };
         if (msg.sessionId) out.sessionId = msg.sessionId;
         socket.write(encodeFrame(0x1, Buffer.from(JSON.stringify(out))));
     });
     socket.on('data', (c) => { try { reader.push(c); } catch { socket.destroy(); } });
     socket.on('error', () => socket.destroy());
+}
+
+// ── browser_fill_secret ──────────────────────────────────────────────────
+
+const FILL = 'browser_fill_secret';
+const ASK_RETRY_MS = 90_000;
+const TYPE_ONLY = ['text', 'submit', 'slowly'];
+
+/** Our tool, made from Playwright's browser_type so it names an element the same way. */
+function fillTool(type) {
+    const schema = type.inputSchema || {};
+    const properties = Object.fromEntries(Object.entries(schema.properties || {}).filter(([k]) => !TYPE_ONLY.includes(k)));
+    return {
+        name: FILL,
+        title: 'Type a secret',
+        description: 'Type one of this project\'s secrets (request_secret, list_secrets) into a field without '
+            + 'seeing it. Use this for a password; never put one in browser_type. Works on a password or text '
+            + 'input or a textarea, replaces what is in it, and does not press Enter. The first time on each site '
+            + 'the user is asked, and this waits for their answer. The page\'s answers have the value replaced '
+            + 'with [secret:NAME]; do not try to read it back.',
+        inputSchema: {
+            ...schema,
+            properties: { ...properties, name: { type: 'string', description: 'The secret\'s name, e.g. SITE_PASSWORD' } },
+            required: [...(schema.required || []).filter(k => !TYPE_ONLY.includes(k)), 'name'],
+        },
+        ...(type.annotations ? { annotations: { ...type.annotations, title: 'Type a secret' } } : {}),
+    };
+}
+
+/**
+ * One call of it. `type(args)` runs Playwright's browser_type and resolves with its
+ * result. Returns the tool's result.
+ */
+async function fillSecret(args, type, signal) {
+    const say = (text, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
+    const { name, ...rest } = args || {};
+    const problem = nameProblem(name);
+    if (problem) return say(problem, true);
+    if (!SESSION_ID) return say('this session does not know its own id, so the user cannot be asked', true);
+    for (const k of TYPE_ONLY) delete rest[k];
+
+    for (let asked = false; ; asked = true) {
+        const placeholder = newPlaceholder();
+        const fill = { name, outcome: null, over: false };
+        pending.set(placeholder, fill);
+        let result;
+        try { result = await type({ ...rest, text: placeholder }); } finally {
+            fill.over = true;
+            pending.delete(placeholder);
+        }
+        const o = fill.outcome;
+        if (!o) {
+            // Playwright never got as far as typing: no such element, or not editable.
+            const why = ((result && result.content) || []).map(c => c.text || '').join('\n').replaceAll(placeholder, label(name));
+            return say(result && result.isError ? why
+                : `${name} was not typed: Playwright did not type into that element. Check what the field holds before going on.`, true);
+        }
+        if (o.typed) {
+            return say(`Typed ${name} into the ${o.field} field on ${o.origin}.${o.changed
+                ? ' The page changed what was typed, so the field does not hold exactly the secret. Check whether the page says why.' : ''}`);
+        }
+        if (o.code !== 'ask' || asked) return say(`${name} was not typed: ${o.error}.`, true);
+        const r = await postPatiently('/api/secrets/preview/ask', { name, origin: o.origin, field: o.field }, ASK_RETRY_MS, signal);
+        if (!r.body.allowed) {
+            return say(`${name} was not typed into ${o.origin}: ${r.body.reason || r.body.error || 'TGXCode did not answer'}. `
+                + 'Do not ask again unless the user says to.', true);
+        }
+    }
+}
+
+/**
+ * MCP between the session and Playwright, a line at a time. Everything passes
+ * through unchanged except our own tool, which Playwright never hears of, and a
+ * secret's value, which should not be in an answer by now and is looked for again.
+ */
+function proxyMcp(child, input = process.stdin, output = process.stdout) {
+    const lists = new Set();        // ids of tools/list requests
+    const ours = new Map();         // id of a browser_type we sent -> its resolve
+    const fills = new Map();        // id of a browser_fill_secret -> AbortController
+    let n = 0;
+    const toChild = (m) => { if (child.stdin.writable) child.stdin.write(`${JSON.stringify(m)}\n`); };
+    const toSession = (m) => output.write(`${JSON.stringify(redactor.deep(m))}\n`);
+    child.stdin.on('error', () => { /* it exited; its exit is ours */ });
+
+    const type = (args) => new Promise((resolve) => {
+        const id = `tgxcode-${++n}`;
+        ours.set(id, (m) => resolve(m.result
+            || { isError: true, content: [{ type: 'text', text: String((m.error && m.error.message) || 'Playwright refused it') }] }));
+        toChild({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'browser_type', arguments: args } });
+    });
+
+    readline.createInterface({ input }).on('line', (line) => {
+        let m = null;
+        try { m = JSON.parse(line); } catch { /* Playwright's to answer */ }
+        const p = (m && m.params) || {};
+        if (m && m.method === 'tools/list') lists.add(m.id);
+        if (m && m.method === 'tools/call') {
+            if (SESSION_FROM_CALL && p._meta && typeof p._meta.threadId === 'string' && p._meta.threadId) SESSION_ID = p._meta.threadId;
+            if (p.name === FILL) {
+                const stop = new AbortController();
+                fills.set(m.id, stop);
+                fillSecret(p.arguments, type, stop.signal)
+                    .catch(err => ({ isError: true, content: [{ type: 'text', text: `Not typed: ${err.message}` }] }))
+                    .then((result) => { if (fills.delete(m.id)) toSession({ jsonrpc: '2.0', id: m.id, result }); });
+                return;
+            }
+        }
+        if (m && m.method === 'notifications/cancelled' && fills.has(p.requestId)) {
+            // The card goes with the request, and a cancelled call gets no answer.
+            fills.get(p.requestId).abort();
+            fills.delete(p.requestId);
+            return;
+        }
+        if (child.stdin.writable) child.stdin.write(`${line}\n`);
+    }).on('close', () => child.stdin.end());
+
+    readline.createInterface({ input: child.stdout }).on('line', (line) => {
+        let m;
+        try { m = JSON.parse(line); } catch { output.write(`${redactor.string(line)}\n`); return; }
+        const answer = m.method === undefined;
+        if (answer && ours.has(m.id)) { ours.get(m.id)(m); ours.delete(m.id); return; }
+        if (answer && lists.delete(m.id) && m.result && Array.isArray(m.result.tools)) {
+            const t = m.result.tools.find(x => x.name === 'browser_type');
+            if (t) m.result.tools.push(fillTool(t));
+            toSession(m);
+            return;
+        }
+        const out = redactor.deep(m);
+        output.write(out === m ? `${line}\n` : `${JSON.stringify(out)}\n`);
+    });
 }
 
 // ── Playwright MCP ───────────────────────────────────────────────────────
@@ -197,12 +450,17 @@ function main() {
     server.listen(0, '127.0.0.1', () => {
         const endpoint = `http://127.0.0.1:${server.address().port}/${TOKEN}`;
         const [cmd, args, env] = playwrightCommand();
-        const child = spawn(cmd, args, { stdio: 'inherit', env: playwrightEnv(endpoint, env) });
+        const child = spawn(cmd, args, { stdio: ['pipe', 'pipe', 'inherit'], env: playwrightEnv(endpoint, env) });
+        if (child.stdout) proxyMcp(child);
         child.on('error', (err) => {
             process.stderr.write(`[preview] could not start Playwright MCP (${cmd}): ${err.message}\n`);
             process.exit(1);
         });
-        child.on('exit', (code, signal) => process.exit(code == null ? (signal ? 1 : 0) : code));
+        const done = (code, signal) => process.exit(code == null ? (signal ? 1 : 0) : code);
+        // 'close' comes once its last answers have been passed on. A process it left
+        // behind holding the pipe would keep that from ever coming.
+        child.on('close', done);
+        child.on('exit', (code, signal) => setTimeout(done, 1000, code, signal));
         for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
             process.on(sig, () => { try { child.kill(sig); } catch { /* gone */ } });
         }
@@ -211,4 +469,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { playwrightCommand, playwrightEnv, server, TOKEN, UNAVAILABLE };
+module.exports = { playwrightCommand, playwrightEnv, server, TOKEN, UNAVAILABLE, CANNOT_REDACT, fillTool };

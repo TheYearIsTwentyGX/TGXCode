@@ -2676,6 +2676,45 @@ rule like `Bash(npm test:*)` does not match the wrapped command, so a secret-usi
 From the phone you can see the names and deny an ask. Entering, changing or revealing
 a value is the desk's alone.
 
+#### Typing one into a page in the preview
+
+When an agent drives the browser preview (§*Letting an agent drive it*), it can have a
+secret typed into a field with `browser_fill_secret`, and is told only that it was typed.
+A password for a sign-up form is the usual case.
+
+**You are asked the first time on each site.** The card shows the site's address, the
+secret's name, and whether the field is a password field or a visible one, where the value
+will show on your screen. **Check the address: that site receives the value.** Your answers:
+
+- **Allow in this session**: that session, that secret, that site.
+- **Always allow here**: kept with the secret, and listed in Settings › Secrets.
+- **Deny**: not asked again for ten minutes.
+
+This is separate from letting the agent *open* the site, and local pages ask too. A phone
+shows the card but cannot answer it.
+
+**Sites**, on a secret's row in Settings › Secrets, edits the list. Some services give each
+customer an address of its own, as Workday does; `https://*.myworkdayjobs.com` there covers
+them all. The card only ever offers the exact site. Use a wildcard only where one company
+owns every address under it, never on shared hosting such as `https://*.github.io`.
+
+It types into password, text, email, phone, URL and search inputs and text areas, in the
+page itself or a frame from the same site. It refuses a page that is not `https` (unless it
+is on this computer), a value shorter than 8 characters or with a line break in it, and a
+field too short to hold the value.
+
+**What the agent gets back from the page has the value replaced** with `[secret:NAME]`:
+snapshots, the console, the address, network requests, and what its scripts return. For a
+screenshot, a field showing the value is covered with dots while the picture is taken. If
+the page has written the value out as text, the screenshot is refused. This also holds for
+other sessions in the same project, since the page may outlive the one that typed it.
+
+Not covered: a script the agent writes to scramble the value or send it away; a page that
+draws it as a picture, or shows it in a frame from another site; a session from *another*
+project that is later pointed at the same page; and a screenshot you take yourself. A
+password *you* type into a preview page is not a stored secret, and an agent's snapshot
+of that page does include it.
+
 #### What this protects against, and what it does not
 
 **It stops a secret ending up in a transcript, a tool result or a command by
@@ -3196,6 +3235,9 @@ Then ask. The agent opens the page with `open_in_preview` and drives it with the
 `browser_type`, …). While it is connected, a blue bar under the toolbar says
 *Agent is controlling this page* with the site it is on, and **Stop** disconnects
 it; the page stays as it is.
+
+For a password, it uses `browser_fill_secret`, which types one of the project's secrets
+without showing it to the agent and asks you once per site (§*Secrets*).
 
 **Your keyboard stays where you put it.** An agent clicking, typing or navigating
 does not move the focus, so you can go on writing in the composer beside it, and

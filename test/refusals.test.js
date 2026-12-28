@@ -863,6 +863,12 @@ const HOME = os.homedir();
     check('a phone over plain HTTP may not answer', plainAnswer.status, 403);
     check('and is told the reason that applies',
         (phoneMayAnswer ? /not encrypted/ : /Settings › Secrets/).test(plainAnswer.body.error), true);
+    // Typing one into the preview: every route of it, by the prefix alone.
+    for (const [method, p] of [['POST', '/api/secrets/preview/armed'], ['POST', '/api/secrets/preview/resolve'],
+        ['POST', '/api/secrets/preview/ask'], ['POST', '/api/secrets/uses/x/allow'], ['POST', '/api/secrets/uses/x/deny'],
+        ['PUT', '/api/secrets/TGX_TEST_NOPE/origins']]) {
+        check(`a phone may not ${method} ${p}`, (await call(method, p, { headers: PHONE, body: {} })).status, 403);
+    }
     check('a phone may not raise an ask', (await call('POST', '/api/secrets/ask', {
         headers: PHONE, body: { cwd: HOME, name: 'TGX_TEST_NOPE', sessionId: 'x' },
     })).status, 403);

@@ -3237,7 +3237,7 @@ waiting, running }`, already ordered needs-you-first. A card is:
 | **`prs[]`** | **array of objects** — `{number, url, repo}`, as on a session summary; empty `[]` if none, never null. Part of `sig`. **Status is not here** — colour it from `prs-changed` / `GET /api/prs`, keyed by `sessionId`, which do not move `sig`. The web board draws the glyph on `recent` and `pinned` cards only |
 | **`live`** | **object or null** — the registry entry, as on a session summary |
 | **`runner`** | **object or null — eight fields**, not the `runner-status` payload: `{state, activity, queued, busySince, retry, error, errorKind, stalled}`. `stalled` is a bool — see §*`runner-status`*. `lastActivityAt` is deliberately not here: the card's signature would change on every line the turn streams |
-| **`ask`** | **object or null** — the *whole* ask (`runner.pendingPermission`), so a tool ask is answerable from the card. Same shape as `permission-request`. **Or a sudo ask** (`runner.sudoAsk`, `kind: "sudo"`) when that is all the session is waiting on — answered with `POST /api/sudo/:id/…`, never with `/permission`. A sudo ask's `askFor` is always `"you"`: an orchestrator has no password to give. **Or a secret ask** (`runner.secretAsk`, `kind: "secret"`), answered with `POST /api/secrets/asks/:id/…` (§*Secrets*), `askFor` always `"you"`. **Or a project ask** (`runner.projectAsk`, `kind: "project"`), answered with `POST /api/projects/asks/:id/…` (§*New projects*), `askFor` always `"you"` |
+| **`ask`** | **object or null** — the *whole* ask (`runner.pendingPermission`), so a tool ask is answerable from the card. Same shape as `permission-request`. **Or a sudo ask** (`runner.sudoAsk`, `kind: "sudo"`) when that is all the session is waiting on — answered with `POST /api/sudo/:id/…`, never with `/permission`. A sudo ask's `askFor` is always `"you"`: an orchestrator has no password to give. **Or a secret ask** (`runner.secretAsk`, `kind: "secret"`), answered with `POST /api/secrets/asks/:id/…` (§*Secrets*), `askFor` always `"you"`. **Or a secret-use ask** (`runner.secretUseAsk`, `kind: "secret-use"`), answered at the desk only (§*Typing a secret into the preview*), `askFor` always `"you"`. **Or a project ask** (`runner.projectAsk`, `kind: "project"`), answered with `POST /api/projects/asks/:id/…` (§*New projects*), `askFor` always `"you"` |
 | **`askFor`** | **`"you"`, `"orchestrator"` or null** — null exactly when `ask` is. `"orchestrator"` only on a worker card whose orchestrator is carrying it (`orchestratorId` set) and is still handling its asks; it becomes `"you"` once the ask is *stuck* — the orchestrator paused, or not working (not `busy`/`starting`, or itself waiting on an ask) and the ask's `askedAt` at least 3 minutes old. The orchestrator page's rule (`needsYou`). It moves with the clock alone, and moves `sig` when it does. Either way the ask is answerable from the card; the first answer wins and the orchestrator is told |
 | **`orchestratorId`** | **string or null** — on a worker card, the orchestrator whose card it is drawn inside (that card's `workers.ids` lists it). Null for every other card, including a worker whose orchestrator is not on the board, archived or gone — that one is an ordinary card |
 | **`workers`** | **object or null** — on an orchestrator's card when it carries workers, null otherwise: `{ids: string[], queued: [{id, title, at}], idle: number, finished: number, own: boolean, paused: boolean, quiet: [{id, title, state, at, standing}]}`. Set on an orchestrator card in `sessions` that carries active workers or queued spawns, **and** on any orchestrator card — in `sessions` or in `recent` — that has quiet workers (below); the second kind has `ids: []`, `queued: []` and `own: true`. `ids` are the session ids of its *active* open workers — a reason of `ask`, `here`, `error` or `elsewhere` — whose cards are elsewhere in `sessions`, ordered asks that are yours first, then errors, then asks the orchestrator has, then by when each was started. `queued` are spawns waiting behind the orchestrator's `maxRunning` and have no session yet (`title` a string or null, `at` epoch ms, or 0 when the spawn recorded none). **`quiet`** is an array of objects, its *quiet* workers — open ones with no active reason, and closed ones — which have **no card of their own anywhere on the board**: `id` string (a session id), `title` string or null, `state` `"idle"` (open) or `"finished"` (closed), `at` epoch ms or null (the session's last activity, `lastTs` else file mtime), `standing` string or null (the session's `standing.text`). Idle first, then finished, newest first within each, **at most 20**. `idle` and `finished` are the uncapped counts of those same two kinds, so `idle + finished - quiet.length` is how many were left off the list. A *pinned* worker, or one whose session is missing (deleted, or a test session the bridge is not listing), is in neither the list nor the counts — see below. An archived one is listed: closing a worker archives its session by default, so most `finished` rows are archived sessions, which still open. `own` is false when the orchestrator is on the board only because of its workers — it has no reason of its own, or only `pinned`, which does not count. Part of `sig`, and so are the worker cards it lists: a change on any of them, or on a `quiet` row, moves this card's `sig`. (Until this release `quiet` did not exist, `idle` counted pinned workers too, and the quiet workers were also cards in `recent`.) |
@@ -4444,14 +4444,14 @@ needing you (`Alt+N`) walks and its rail dots are drawn from:
 ```
 { at: number,                                  // epoch ms
   asks:   [ { sessionId: string,
-              kind: "tool" | "plan" | "question" | "elicitation" | "sudo" | "secret" | "project",
+              kind: "tool" | "plan" | "question" | "elicitation" | "sudo" | "secret" | "secret-use" | "project",
               since: number } ],               // epoch ms the ask was raised
   unread: [ { sessionId: string, at: number } ] }   // epoch ms of the turn, or of the Mark unread
 ```
 
 - **`asks`**: one entry per session, its oldest pending ask, **oldest first**. Includes
   asks of orchestrator workers (they still reach you). Assembled from the live runners'
-  `pendingPermission`, plus sudo and secret asks, so a session whose ask was raised before
+  `pendingPermission`, plus sudo, secret, secret-use and project asks, so a session whose ask was raised before
   this bridge adopted it shows up as soon as the runner is adopted.
 - **`unread`**: sessions with an unread turn or a Mark unread (§*Unread turns*), **oldest
   first**, excluding any already in `asks`.
@@ -4469,7 +4469,7 @@ fetch the route when the stream opens.
 
 Every event that can notify carries **`notify`**: `"never"` | `"background"` |
 `"always"`. These are `turn-complete` (plus `routed`), `permission-request`, `sudo-ask`,
-`secret-ask`, `project-ask`, `send-failed` and `runner-stalled`. The bridge works the level out from
+`secret-ask`, `secret-use-ask`, `project-ask`, `send-failed` and `runner-stalled`. The bridge works the level out from
 `notifications` in the settings (§`PUT /api/prefs`): the category, a muted project, a
 routed worker turn. The client does the half only it can do:
 - **`never`**: no toast, no sound. The card, the rail and History still show it.
@@ -4517,7 +4517,7 @@ sum of `counts`. All times are epoch ms unless the field says ISO.
 
 | Group | Item shape | |
 |---|---|---|
-| `waiting` | `{sessionId, title: string\|null, project: string\|null, kind: "tool"\|"plan"\|"question"\|"sudo"\|"secret"\|"project", tool: string\|null, requestId: string\|null, askedAt: number\|null}` | **Live, not "since"**: every ask pending *now*, whenever it was raised. An ask raised and answered while you were away is not here; one raised before you left still is. Answer it with `POST /api/sessions/:id/permission` (a `"sudo"` row: §*Approving sudo*, and watch `sudo-resolved`; a `"secret"` row: §*Secrets*, and watch `secret-resolved`; a `"project"` row: §*New projects*, and watch `project-resolved`); watch `permission-resolved` and `runner-status` to drop a row the moment it is answered elsewhere |
+| `waiting` | `{sessionId, title: string\|null, project: string\|null, kind: "tool"\|"plan"\|"question"\|"sudo"\|"secret"\|"secret-use"\|"project", tool: string\|null, requestId: string\|null, askedAt: number\|null}` | **Live, not "since"**: every ask pending *now*, whenever it was raised. An ask raised and answered while you were away is not here; one raised before you left still is. Answer it with `POST /api/sessions/:id/permission` (a `"sudo"` row: §*Approving sudo*, and watch `sudo-resolved`; a `"secret"` row: §*Secrets*, and watch `secret-resolved`; a `"project"` row: §*New projects*, and watch `project-resolved`); watch `permission-resolved` and `runner-status` to drop a row the moment it is answered elsewhere |
 | `failed` | `{id, sessionId: string\|null, title, project: string\|null, type, summary: string\|null, at, anchorId: string\|null}` | Notification rows of type `failed`, `stalled`, `schedule-failed`, `schedule-missed`, `later-failed`, `later-missed`. `id` and `anchorId` are the notification row's, so a client can open it exactly as it opens a History row. **`sessionId` may be null** (a schedule that never produced a session) |
 | `finished` | `{sessionId, title, project: string\|null, turns: number, lastAt: number, standing: {text, source: "model"\|"extract", at}\|null}` | `finished` notification rows grouped **one entry per session**; `turns` is how many, `lastAt` the newest. `standing` is the session's current standing line, as on `/api/sessions` rows. A finish re-emitted by a bridge adopting a turn after a restart (two within 5 s) is counted once |
 | `prs` | `{repo, number, url, title: string\|null, change: "opened"\|"merged"\|"closed", at: number, approx: boolean}` | From the PR cache, so only repositories some session has touched. `opened` is GitHub's `createdAt`. For `merged`/`closed`, `at` is GitHub's `mergedAt`/`closedAt` when the cache has it; otherwise it is **when this bridge noticed** the PR had settled, and `approx` is `true` — draw that as approximate, it can be well after the fact |
@@ -5566,7 +5566,8 @@ bubble needs nothing of its own for them: `runner-status` (full, **for every ses
 bridge has a process for**, not only the followed one — the cheapest way to show another
 session's state, its `pendingPermission` and `sudoAsk`, and its `permissionMode`),
 `permission-request` / `permission-resolved`, `sudo-ask` / `sudo-resolved` /
-`sudo-devices`, `secret-ask` / `secret-resolved`, `project-ask` / `project-resolved`,
+`sudo-devices`, `secret-ask` / `secret-resolved`,
+`secret-use-ask` / `secret-use-resolved`, `project-ask` / `project-resolved`,
 `notification` / `notification-resolved` / `notification-read` / `notifications-cleared`,
 `attention`, `notice`, `runner-stalled`, `quota`, `sessions-changed`, `session-deleted`,
 `session-settle`, `peer-message`, `handoff`, `prs-changed`, `phone_install`, the
@@ -5632,6 +5633,8 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `sudo-devices` | `{version: number, saved: bool, devices: [device], linkPending: {expiresAt}\|null}` — the same four fields as `GET /api/sudo` (§*Approving sudo*), sent whenever a device is saved, linked, forgotten, dropped because sudo turned its password down, or refused a key, and whenever a link is started or voided. **Replace your copy only if `version` is at least the one you hold** (§*Ordering: `version`*); drop it otherwise. **If your own device id is not in `devices` of a snapshot whose `version` is above the one your claim's `201` was followed by, your key opens nothing: delete it.** `version` is absent from a bridge before it existed; then confirm with a new `GET` first. Never carries a key, a link code or a password |
 | `secret-ask` | a **secret ask**, the object in §*Secrets* (`kind: "secret"`, `id` = `requestId`): an agent asked for a secret by name. Ungated: every stream gets it. **Never carries a value**, and there is no event that does. Also files a `notification` row and pushes a `runner-status` for that session, whose `secretAsk` is this object. Carries `notify`, the level (§*Notification levels*) |
 | `secret-resolved` | `{id, requestId, sessionId, name, outcome, reason?}` — `outcome` is `"saved"` (the value is stored; the agent is told it is set), `"denied"` or `"cancelled"` (the agent's tool call went away; `reason` says so). Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
+| `secret-use-ask` | a **secret-use ask**, the object in §*Typing a secret into the preview* (`kind: "secret-use"`): an agent wants to type a secret into a site it is not allowed on yet. Ungated. **Never carries a value.** Also files a `notification` row and pushes a `runner-status` with `secretUseAsk`. Answered at the desk only |
+| `secret-use-resolved` | `{id, requestId, sessionId, name, origin, outcome, scope?, reason?}` — `outcome` is `"allowed"`, `"denied"` or `"cancelled"`. Take the card down. Its notification row is resolved `allow`, `deny` or `cancelled` |
 | `project-ask` | a **project ask**, the object in §*New projects* (`kind: "project"`, `id` = `requestId`): an agent called `create_project` and nothing is made until it is answered. Ungated: every stream gets it. **Carries the seed files' text** (each `content` capped at 4000 characters, `truncated` set when cut). Also files a `notification` row and pushes a `runner-status` for that session, whose `projectAsk` is this object **without** `files[].content`. Carries `notify`, the level (§*Notification levels*) |
 | `project-resolved` | `{id, requestId, sessionId, outcome, path, newSessionId?, reason?}` — `outcome` is `"created"`, `"failed"` (approved, and a step after the folder was made failed; `reason` names it — what was made stays), `"denied"` (by a person, or `reason: "nobody answered the card in time"` when a hold ran out) or `"cancelled"` (the agent's tool call went away). `newSessionId` is the session it started, when it started one. Take the card down. Its notification row is resolved `allow` (created or failed), `deny` or `cancelled` |
 | `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred`, `session_moved`, `internal_dropped` and `subagent_backgrounded`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue), `subagent_backgrounded` (`level: 'info'`; a message handed to a running Code Mode turn moved the subagents its script was waiting on to the background, so the script got a launch receipt instead of the report, which follows as a task notification — §*Code Mode*. `web/` toasts it only for the session on screen, and notes it on the status line until the session's `background` is 0), `internal_dropped` (`level: 'info'`; a message the bridge wrote — `queue[].origin` set — left the queue unsent, because the session was stopped or its process ended, and was dropped rather than handed back. **Carries `origins`**, an array of the dropped entries' `origin` strings. An orchestrator's message or a worker's first prompt is also filed to that orchestrator's inbox as a `note`, since it assumed delivery. `web/` toasts it only for the session on screen), `code_mode_hook` (Claude Code refused a Code Mode script in auto mode because a hook changed one of its calls — TGXCode's secrets hook; nothing in the script ran. `text` says so and what to do. **Carries `toolId`**, the script's `tool` event id, which also has `result.refusal: "hook"` — §*Code Mode*. Once per script), `code_mode` (Claude Code's word on Code Mode for this session: it refused the opt-in — model, provider, tool list — or the session is not in Code Mode, or a resume was refused because it is; quoted in `text`. **Only this kind carries `refusal`**, Claude Code's reason code — `not_asked_headless`, `model`, `provider`, `tools`, … — or null. `level` is `error` for a refused resume, `warn` otherwise. The bridge sets the session's `codeMode` to match: on for `not_asked_headless`, off for the rest) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
@@ -5684,7 +5687,8 @@ still hands it back in `dropped` if somebody typed it, since it was never writte
 | **`pendingPermission`** | **object or null** — the whole ask, same shape as `permission-request` |
 | **`sudoAsk`** | **object or null** — a `sudo -A` waiting on a password, same shape as `sudo-ask` (§*Approving sudo*). Separate from `pendingPermission`, and both can be set at once |
 | **`secretAsk`** | **object or null** — a secret the agent asked for with `request_secret`, same shape as `secret-ask` (§*Secrets*). Separate from `pendingPermission` and `sudoAsk` |
-| **`projectAsk`** | **object or null** — a project the agent asked for with `create_project`, the `project-ask` shape (§*New projects*) **minus `files[].content`**: fetch `GET /api/projects/asks` for the text before drawing the card. Separate from the other three |
+| **`secretUseAsk`** | **object or null** — a site the agent wants to type a secret into, in the preview, same shape as `secret-use-ask` (§*Typing a secret into the preview*). Separate from `secretAsk`, and names only |
+| **`projectAsk`** | **object or null** — a project the agent asked for with `create_project`, the `project-ask` shape (§*New projects*) **minus `files[].content`**: fetch `GET /api/projects/asks` for the text before drawing the card. Separate from the others |
 | `canPrompt` | bool — whether this process supports permission prompts at all |
 | `busySince` | number or null — epoch ms, and null unless `state` is `busy` |
 | `background` | number — tasks the process started and has not finished: a command run with `run_in_background`, a subagent sent off on its own. **A session can be `idle` with this above zero**, and while it is the bridge will not restart or evict the process (see the send route). On a Codex session every spawned agent counts while it runs, including one its turn is waiting on, and `agent-done` (`status` `"completed"` or `"interrupted"`, `toolUseId` the agent's thread id) says when it stopped. `0` whenever there is no process. Carried over when a bridge adopts a process |
@@ -10010,8 +10014,9 @@ change how a command runs are refused (`PATH`, `HOME`, `IFS`, `NODE_OPTIONS`, `L
 `BASH_*`, `CLAUDE_*`, `TGXCODE_*`, `SUDO_*`, `LC_*` and a few more): `400` with a
 sentence. A value is a non-empty string of at most 16 KB with no NUL.
 
-**No event, list or ask ever carries a value.** Two routes return one: `reveal` and
-`resolve`, both refused to remote callers. **A remote client may list names, deny an
+**No event, list or ask ever carries a value.** Four routes return one: `reveal`,
+`resolve`, and the preview relay's `preview/resolve` and `preview/armed`, all refused to
+remote callers. **A remote client may list names, deny an
 ask, and, while `secrets.allowRemote` is on, answer a pending ask, and nothing else.**
 It cannot set, change, delete, reveal or fetch, and it can never replace a value that
 is already set. **`secrets.allowRemote` is off by default.**
@@ -10049,8 +10054,11 @@ is resolved `allow`, `deny` or `cancelled`.
 
 ### `GET /api/secrets?cwd=`
 
-`{project: string, allowRemote: bool, secrets: [{name, createdAt, updatedAt}], asks: [ask]}`
-— the project's names (dates are epoch ms), its open asks, and `secrets.allowRemote`.
+`{project: string, allowRemote: bool, secrets: [{name, createdAt, updatedAt,
+previewOrigins?: [string]}], asks: [ask]}` — the project's names (dates are epoch ms), its
+open asks, and `secrets.allowRemote`. `previewOrigins` is the sites a secret may be typed
+into without asking (§*Typing a secret into the preview*); **it is absent for a remote
+caller**, which is not told where a secret is used.
 **Never a value.** Open to remote callers. `400` without an absolute `cwd`.
 
 ### `POST /api/secrets/asks/:id/answer`
@@ -10107,6 +10115,65 @@ name, existed?}` or `200 {denied: true, reason}`. Local only.
 missing: [names]}` when any is not set. Local only, token required like every route.
 Called by `bridge/secret-exec.js`; the bridge logs which names were used by which
 session, never a value.
+
+### Typing a secret into the preview
+
+With `preview.agentControl` on, a session's `preview` MCP server has one tool that is not
+Playwright's: **`browser_fill_secret`**, `{target: string, element?: string, name: string}`
+(everything but `name` copied from the `browser_type` of the Playwright MCP that is
+running). It types a stored secret into a field and answers with a sentence naming the
+secret, the kind of field and the site, never the value. The design is in
+`bridge/preview-secrets.js`.
+
+- **Which fields:** the focused `<input>` of type `password`, `text`, `email`, `tel`, `url`
+  or `search`, or a `<textarea>`, in the page's top document or a frame of the same
+  origin. Anything else is refused, and so is a field whose `maxlength` is shorter than
+  the value.
+- **Which sites:** none until the user allows it, per secret and per origin, apart from
+  the approval to *open* a site. `https:` only, or loopback, which asks like any other.
+- **Which values:** at least 8 characters, no line breaks or tabs, no leading or trailing
+  space.
+- **What comes back** from the page to that session is redacted to `[secret:NAME]`. A
+  screenshot or PDF is taken with any field that shows the value covered, and refused when
+  the page shows it as text; screencasts and page archives are refused.
+
+The first use on a site raises a **secret-use ask** and holds the tool call until it is
+answered:
+
+```json
+{ "id": "Vb2…", "requestId": "Vb2…", "kind": "secret-use", "tool": "secret-use",
+  "displayName": "Secret in the preview", "sessionId": "…", "name": "WORKDAY_PASSWORD",
+  "origin": "https://acme.wd5.myworkdayjobs.com", "field": "password",
+  "cwd": "/home/me/jobs", "project": "/home/me/jobs", "askedAt": 1798500000000 }
+```
+
+| Field | Type | |
+|---|---|---|
+| `origin` | string | The site, as Chromium reports it. **Draw it prominently**: telling a real sign-in from a look-alike is the whole question. |
+| `field` | `"password"` or `"text"` | `"text"` is any field that shows what is typed; say that the value will be visible on screen. |
+
+It arrives as `secret-use-ask`, sits on `runner.secretUseAsk` and a board card's `ask`, and
+ends with `secret-use-resolved`, `{id, requestId, sessionId, name, origin, outcome, scope?,
+reason?}`: `outcome` is `"allowed"` (with `scope`, `"session"` or `"always"`), `"denied"` or
+`"cancelled"`. No expiry. Raised while no client is watching, it is denied at once.
+
+**All of it is local only**, by the same prefix rule as the rest of `/api/secrets`: every
+route below answers a remote caller `403`. **A phone shows the ask read-only and points at
+the desk**; it can neither allow nor deny it, whatever `secrets.allowRemote` says.
+
+| Route | Body | Answer |
+|---|---|---|
+| `POST /api/secrets/uses/:id/allow` | `{scope: "session" \| "always"}` | `200 {ok: true}`; `400` for another scope; `409` when it was already answered. `"session"` is that session, secret and origin until the bridge restarts. `"always"` adds the origin to the secret's `previewOrigins`. |
+| `POST /api/secrets/uses/:id/deny` | none | `200 {ok: true}` or `409`. The same session is refused there without a card for 10 minutes. |
+| `PUT /api/secrets/:NAME/origins` | `{cwd, origins: [string]}` | `200 {ok: true, previewOrigins: [string]}`, replacing the list; `404` when the secret is not set; `400` naming the first entry that is not a site. An entry is an exact origin, or `https://*.example.com` for every subdomain of a name with at least two labels (not that name itself). At most 50. |
+
+Three more are the `preview` server's own, not a client's:
+`POST /api/secrets/preview/armed` `{cwd}` → `200 {values: {NAME: value}}`, what it must
+redact: every secret of the project that has been typed into the preview or has a site;
+`POST /api/secrets/preview/resolve` `{cwd, sessionId, name, origin}` → `200 {value}`,
+`404 {error, code: "missing"}`, or `403 {error, code}` with `code` `"ask"` (the user can
+still allow it), `"denied"`, `"origin"` or `"value"`; and `POST /api/secrets/preview/ask`,
+the same body and `field`, held open → `200 {allowed: true}` or `200 {denied: true, reason}`.
 
 ### What the transcript shows
 
@@ -10767,7 +10834,9 @@ the last two are the bridge's:
   (`npx -y @playwright/mcp@latest`) pointed at a relay of its own, which reads that
   file on every connection. Its tools are Playwright MCP's (`browser_snapshot`,
   `browser_click`, `browser_type`, `browser_navigate`, `browser_take_screenshot`, …),
-  named `mcp__preview__*`.
+  named `mcp__preview__*`, and one of ours, `browser_fill_secret` (§*Typing a secret into
+  the preview*). The relay asks the bridge what to redact on every connection, and refuses
+  the connection when it cannot.
 
 Every route below is **local-only** (403 to a remote caller). A phone has nothing to
 do here: it neither hosts the preview nor answers `preview-open`.

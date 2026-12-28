@@ -2262,6 +2262,8 @@ async function callReport(id, args) {
 // bridge never sends one on these routes.
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const SECRET_RETRY_MS = 90_000;
+/** The other way to use one, when this session may drive the preview. */
+const inPreview = (what) => (PREVIEW ? ` To type ${what} into a page in the preview, use the preview server's browser_fill_secret.` : '');
 
 async function callRequestSecret(id, args) {
     const name = typeof args.name === 'string' ? args.name.trim() : '';
@@ -2285,7 +2287,7 @@ async function callRequestSecret(id, args) {
     if (b.saved) {
         return say(id, `${name} is ${b.existed ? 'already ' : ''}set. Use it as $${name} in a Bash command; `
             + 'its value is put into that command\'s environment and redacted from its output. '
-            + 'Do not echo it or write it to a file.');
+            + 'Do not echo it or write it to a file.' + inPreview(name));
     }
     return say(id, `The user did not provide ${name} (${b.reason || 'denied'}). Do not ask again `
         + 'unless they say to; tell them what it was needed for.');
@@ -2340,7 +2342,7 @@ async function callListSecrets(id) {
     if (!r.ok) return toolError(id, msgOf(r));
     const names = ((r.body && r.body.secrets) || []).map(s => s.name);
     return say(id, names.length
-        ? `Secrets set for this project: ${names.join(', ')}. Use one as $NAME in a Bash command.`
+        ? `Secrets set for this project: ${names.join(', ')}. Use one as $NAME in a Bash command.${inPreview('one')}`
         : 'No secrets are set for this project. Ask for one with request_secret.');
 }
 

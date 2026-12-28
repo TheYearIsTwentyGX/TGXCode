@@ -67,6 +67,7 @@ const secretRoutes = require('./routes/secrets');
 const projectRoutes = require('./routes/projects');
 const { ProjectAsks } = require('./projects');
 const { SecretAsks } = require('./secrets');
+const { SecretUses } = require('./secret-uses');
 const devbrowser = require('./devbrowser');
 const prStore = require('./pr-store');
 const { Settler, mayAutoSettle, realStateDir } = require('./settle');
@@ -239,6 +240,8 @@ const sudoAsks = new SudoAsks({ allowRemote: () => sudoRoutes.settings().allowRe
     saved: () => sudoVault.saved });
 // The secrets agents have asked for and you have not answered — bridge/secrets.js.
 const secretAsks = new SecretAsks({ allowRemote: () => secretRoutes.allowRemote() });
+// And the sites they want to type one into — bridge/secret-uses.js.
+const secretUses = new SecretUses();
 // New projects agents have asked for with create_project — bridge/projects.js.
 // `pool.hasViewer` is assigned further down, so it is looked up when a hold runs out.
 const projectAsks = new ProjectAsks({ hasViewer: (id) => pool.hasViewer(id) });
@@ -1011,7 +1014,7 @@ const ROUTE_DEPS = {
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd,
     pushTail: (id, rows) => events.pushTail(id, rows),
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
-    phoneInstalls, briefFor, sudoAsks, sudoVault, secretAsks, projectAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
+    phoneInstalls, briefFor, sudoAsks, sudoVault, secretAsks, secretUses, projectAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
     requested,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
@@ -1284,6 +1287,7 @@ pool.sudoAskFor = (sessionId) => sudoAsks.forSession(sessionId);
 // Secrets — bridge/secrets.js. Every session gets the hook and the wrapper's port;
 // what is asked for and not yet answered rides on its status like a sudo ask.
 pool.secretAskFor = (sessionId) => secretAsks.forSession(sessionId);
+pool.secretUseAskFor = (sessionId) => secretUses.forSession(sessionId);
 // And a project create_project asked for, the same way — bridge/projects.js.
 pool.projectAskFor = (sessionId) => projectAsks.forSession(sessionId);
 
@@ -1357,7 +1361,7 @@ pool.on('status', (s) => { notifications.noteRunner(s); broadcast('runner-status
 pool.on('status', (s) => settle.onStatus(s));
 pool.on('turn-complete', (r) => settle.onTurn(r));
 pool.on('failed', (f) => settle.onFailed(f));
-for (const asks of [pool, sudoAsks, secretAsks, projectAsks]) {
+for (const asks of [pool, sudoAsks, secretAsks, secretUses, projectAsks]) {
     asks.on(asks === pool ? 'permission-request' : 'ask', (p) => settle.onAsk(p));
 }
 // A card is answered from the board, so the board must not be up to a second
@@ -1450,6 +1454,22 @@ const SECRET_OUTCOME = { saved: 'allow', denied: 'deny', cancelled: 'cancelled' 
 secretAsks.on('resolved', (p) => {
     broadcast('secret-resolved', p);
     const row = notifications.resolve(p.requestId, SECRET_OUTCOME[p.outcome] || p.outcome);
+    if (row) broadcast('notification-resolved', { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt });
+    sudoStatus(p.sessionId);
+    attentionChanged();
+});
+// And a site one wants to be typed into. Names the secret and the site, no value.
+secretUses.on('ask', (p) => {
+    const v = askVerdict(p);
+    broadcast('secret-use-ask', { ...p, notify: v.level });
+    filed(notifications.ask(p, v));
+    sudoStatus(p.sessionId);
+    attentionChanged();
+});
+const SECRET_USE_OUTCOME = { allowed: 'allow', denied: 'deny', cancelled: 'cancelled' };
+secretUses.on('resolved', (p) => {
+    broadcast('secret-use-resolved', p);
+    const row = notifications.resolve(p.requestId, SECRET_USE_OUTCOME[p.outcome] || p.outcome);
     if (row) broadcast('notification-resolved', { id: row.id, outcome: row.outcome, outcomeAt: row.outcomeAt });
     sudoStatus(p.sessionId);
     attentionChanged();
@@ -1832,6 +1852,7 @@ function attentionPayload() {
     }
     for (const a of sudoAsks.list()) asks.push({ sessionId: a.sessionId, kind: 'sudo', since: a.askedAt });
     for (const a of secretAsks.list()) asks.push({ sessionId: a.sessionId, kind: 'secret', since: a.askedAt });
+    for (const a of secretUses.list()) asks.push({ sessionId: a.sessionId, kind: 'secret-use', since: a.askedAt });
     for (const a of projectAsks.list()) asks.push({ sessionId: a.sessionId, kind: 'project', since: a.askedAt });
     const out = attention.compute({
         asks,
@@ -1987,6 +2008,7 @@ function shutdown(code = 0) {
     try { keepAwake.shutdown(); } catch { /* nothing to clean */ }
     try { sudoAsks.close(); } catch { /* nothing to clean */ }
     try { secretAsks.close(); } catch { /* nothing to clean */ }
+    try { secretUses.close(); } catch { /* nothing to clean */ }
     try { projectAsks.close(); } catch { /* nothing to clean */ }
     try { standing.shutdown(); } catch { /* nothing to clean */ }
     // Drafts are written on a 400ms debounce and this process exits 200ms from

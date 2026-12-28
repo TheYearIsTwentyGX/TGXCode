@@ -16,7 +16,7 @@
    something and the turn does not move until you answer. The ground says it
    (Layout A); the outline is only where every surface has one (--bw). */
 
-.perm, .sudo-ask, .secret-ask, .project-ask {
+.perm, .sudo-ask, .secret-ask, .secret-use-ask, .project-ask {
     /* Left-aligned with event bodies: the gutter is for timestamps, and this
        has no time of its own until the transcript records the outcome. */
     margin: var(--sp-5) 0 var(--sp-3) calc(var(--gutter) + var(--sp-7));
@@ -28,7 +28,10 @@
     animation: perm-in var(--dur-base) var(--ease-out);
 }
 .perm:focus-visible { box-shadow: 0 0 0 var(--focus-w) var(--focus-colour); }
-.perm[data-pending], .sudo-ask[data-pending], .secret-ask[data-pending], .project-ask[data-pending] { opacity: 0.55; }
+.perm[data-pending], .sudo-ask[data-pending], .secret-ask[data-pending], .secret-use-ask[data-pending], .project-ask[data-pending] { opacity: 0.55; }
+
+/* A secret going into a field that shows it (web/transcript/secret-use.js). */
+.perm-why.secret-use-shows { color: var(--yellow); }
 
 /* create_project's card (web/transcript/project.js). A public repository turns
    the outline red and puts a band across the top: it is the one effect on the
