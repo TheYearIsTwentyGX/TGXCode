@@ -69,18 +69,18 @@ const CONTEXT_ID = 'TGXCODEPREVIEWCONTEXT';
 const MAX_FRAME = 64 * 1024 * 1024;   // a full-page screenshot comes back as one message
 const PING_MS = 20_000;
 
-// Keystrokes go to whichever page has the keyboard focus, and Chromium routes
-// them there whatever the agent focused with script: an `Input.insertText` into a
-// guest that does not have focus is dropped without an error, so Playwright's
-// fill() appears to work and the field stays empty. Measured, and two things that
-// look as though they should help do not: the guest's `isFocused()` says yes
-// throughout, and `webContents.focus()` on it changes nothing. What works is the
-// `<webview>` element having focus in the window around it — which is also how
-// the picker in web/preview.js gives a guest the keys. So before a keystroke the
-// endpoint asks for that (`o.focusGuest`, app/main.js). It takes the keyboard from
-// wherever the user was typing, which is the honest consequence of an agent
-// typing into the page they are watching.
-const KEYBOARD = new Set(['Input.insertText', 'Input.dispatchKeyEvent', 'Input.imeSetComposition']);
+// An agent's input must not take the keyboard from the user, who may be typing in
+// the composer beside the page. app/preview-input.js says what Chromium does and
+// how it is got round; what is here is which commands need it. Keys are not sent
+// through the guest's debugger at all, because Chromium would deliver them to
+// whatever the user has focused, and a press is sent with the focus held.
+const KEYBOARD = new Set(['Input.dispatchKeyEvent', 'Input.insertText']);
+
+/** Whether Chromium answers this command by focusing the page. */
+function takesFocus(method, params) {
+    if (method === 'Input.dispatchMouseEvent' || method === 'Input.emulateTouchFromMouseEvent') return params.type === 'mousePressed';
+    return method === 'Input.dispatchTouchEvent' || method === 'Input.synthesizeTapGesture';
+}
 
 // ── websocket, server side ───────────────────────────────────────────────
 // Enough of RFC 6455 for one JSON-speaking client: text frames in either
@@ -185,8 +185,10 @@ function refusal(method, params, navigationRefusal, topLevel = true) {
  * @param {() => object[]} o.guests  the preview's guest webContents, active one first
  * @param {(url: string) => string|null} o.navigationRefusal  why a top-level
  *   navigation is refused (the whole text an agent reads), or null to allow it
- * @param {(wc: object) => Promise<void>} [o.focusGuest]  give a guest the keyboard;
- *   see KEYBOARD
+ * @param {(wc: object, params: object) => void} o.sendKey  one key event into a
+ *   guest, wherever the keyboard focus is; see KEYBOARD
+ * @param {(wc: object) => Promise<() => Promise<void>>} [o.holdFocus]  keep the
+ *   window's focus where it is until the function it resolves with is called
  * @param {string} [o.product]   e.g. `Chrome/126.0.6478.234`
  * @param {string} [o.userAgent]
  *
@@ -357,7 +359,7 @@ class PreviewCdp extends EventEmitter {
 
         const c = {
             socket,
-            sessions: new Map(),     // our sessionId -> {id, wc, dbg, onMessage, onDetach, children:Set}
+            sessions: new Map(),     // our sessionId -> {id, wc, dbg, onMessage, onDetach, children:Map}
             children: new Map(),     // a child session id Chromium minted -> our session
             autoAttach: false,
             discover: false,
@@ -522,7 +524,6 @@ class PreviewCdp extends EventEmitter {
         const topLevel = Boolean(own) && (!params.frameId || params.frameId === sess.targetId);
         const why = refusal(method, params, this.o.navigationRefusal || (() => 'TGXCode: navigation is not available'), topLevel);
         if (why) return this._send(c, { id, sessionId, error: { code: -32000, message: why } });
-        if (KEYBOARD.has(method) && this.o.focusGuest) await Promise.resolve(this.o.focusGuest(sess.wc)).catch(() => {});
         // Page.reload on a guest's debugger reloads the *outer* WebContents —
         // this app's own window — in Electron 31, measured: the shell reloaded and
         // every preview page with it. So it never reaches the debugger; the guest
@@ -533,13 +534,82 @@ class PreviewCdp extends EventEmitter {
             return this._send(c, { id, sessionId, result: {} });
         }
         try {
-            const result = own
-                ? await sess.dbg.sendCommand(method, params)
-                : await sess.dbg.sendCommand(method, params, sessionId);
+            const child = own ? undefined : sessionId;
+            const result = method.startsWith('Input.')
+                ? await this._input(sess, method, params, child)
+                : await send(sess, method, params, child);
             this._send(c, { id, sessionId, result: result || {} });
         } catch (err) {
             this._send(c, { id, sessionId, error: { code: -32000, message: String(err && err.message || err) } });
         }
+    }
+
+    // ── input ────────────────────────────────────────────────────────────
+
+    /**
+     * An Input command, in turn. Playwright sends a click's press and release
+     * without waiting for the first, so whatever has to be asked before one goes
+     * out must not let the next one past it. Only the sending is in turn; the
+     * answers come when they come.
+     */
+    async _input(sess, method, params, child) {
+        const before = sess.inputTurn;
+        let next;
+        sess.inputTurn = new Promise((r) => { next = r; });
+        await before;
+        let answer;
+        let release = null;
+        try {
+            if (!child && KEYBOARD.has(method)) {
+                const frame = await this._focusedFrame(sess);
+                if (frame) answer = send(sess, method, params, frame);
+                else answer = this._type(sess, method, params);
+            } else {
+                if (takesFocus(method, params) && this.o.holdFocus) release = await this.o.holdFocus(sess.wc);
+                answer = send(sess, method, params, child);
+            }
+        } finally { next(); }
+        try { return await answer; } finally { if (release) await release(); }
+    }
+
+    /** A keystroke for the guest's own process. */
+    async _type(sess, method, params) {
+        if (method === 'Input.insertText') await sess.wc.insertText(String(params.text ?? ''));
+        else this.o.sendKey(sess.wc, params);
+        // Neither says when the page has handled it, and Playwright reads the
+        // page as soon as the key is answered. A round trip through the page's
+        // main thread, where input goes first, is behind it.
+        await send(sess, 'Runtime.evaluate', { expression: '0' });
+        return {};
+    }
+
+    /**
+     * The session of the cross-site frame that has the page's focus, or null. Such
+     * a frame is in a process of its own, which keys sent to the guest do not
+     * reach; its debugger takes them, and without asking about the focus.
+     */
+    async _focusedFrame(sess) {
+        let child = null;
+        while ([...sess.children.values()].some(t => t.type === 'iframe')) {
+            const frameId = await this._activeFrame(sess, child).catch(() => null);
+            const next = frameId && [...sess.children].find(([, t]) => t.targetId === frameId);
+            if (!next || next[0] === child) break;
+            child = next[0];
+        }
+        return child;
+    }
+
+    /** The frame id of the iframe element that has the focus in this target's document, or null. */
+    async _activeFrame(sess, child) {
+        const { result } = await send(sess, 'Runtime.evaluate', {
+            expression: `(() => { let e = document.activeElement;
+                while (e && e.contentDocument) e = e.contentDocument.activeElement;
+                return e; })()`,
+        }, child);
+        if (!result || !result.objectId) return null;
+        const { node } = await send(sess, 'DOM.describeNode', { objectId: result.objectId }, child);
+        send(sess, 'Runtime.releaseObject', { objectId: result.objectId }, child).catch(() => {});
+        return (node && node.frameId) || null;
     }
 
     // ── sessions ─────────────────────────────────────────────────────────
@@ -609,14 +679,16 @@ class PreviewCdp extends EventEmitter {
         const sess = {
             id: crypto.randomBytes(16).toString('hex').toUpperCase(),
             wc, dbg, targetId,
-            children: new Set(),
+            children: new Map(),     // a child session id -> its targetInfo
+            inputTurn: null,
             announced: false,
         };
         sess.onMessage = (_e, method, params, childId) => {
             if (c.closed) return;
             if (method === 'Target.attachedToTarget' && params && params.sessionId) {
-                sess.children.add(params.sessionId);
+                sess.children.set(params.sessionId, params.targetInfo || {});
                 c.children.set(params.sessionId, sess);
+                if (params.targetInfo && params.targetInfo.type === 'iframe') emulateFocus(sess, params.sessionId);
             } else if (method === 'Target.detachedFromTarget' && params && params.sessionId) {
                 sess.children.delete(params.sessionId);
                 c.children.delete(params.sessionId);
@@ -630,6 +702,7 @@ class PreviewCdp extends EventEmitter {
         dbg.on('message', sess.onMessage);
         dbg.on('detach', sess.onDetach);
         c.sessions.set(sess.id, sess);
+        emulateFocus(sess);
         this._emitState();
         return sess;
     }
@@ -722,7 +795,7 @@ class PreviewCdp extends EventEmitter {
 
     _dropSession(c, sess, tell, alreadyDetached = false) {
         c.sessions.delete(sess.id);
-        for (const child of sess.children) c.children.delete(child);
+        for (const child of sess.children.keys()) c.children.delete(child);
         safe(() => sess.dbg.removeListener('message', sess.onMessage));
         safe(() => sess.dbg.removeListener('detach', sess.onDetach));
         // Detaching is what clears what the agent set on the page. See the header.
@@ -757,6 +830,18 @@ class PreviewCdp extends EventEmitter {
         this._activityTimer = setTimeout(tick, 1000);
         this._activityTimer.unref?.();
     }
+}
+
+/** A command on a guest's debugger, or on one of its frames' sessions. */
+function send(sess, method, params, child) {
+    return child ? sess.dbg.sendCommand(method, params, child) : sess.dbg.sendCommand(method, params);
+}
+
+// The page is never given the real focus for the agent's sake, so it is told it
+// has it: `:focus` applies and document.hasFocus() is true. It ends with the
+// debugger. Playwright asks for the same, but not every client does.
+function emulateFocus(sess, child) {
+    send(sess, 'Emulation.setFocusEmulationEnabled', { enabled: true }, child).catch(() => {});
 }
 
 function safe(fn, fallback) {

@@ -29,6 +29,7 @@ const http = require('http');
 const { spawn, execFile } = require('child_process');
 const titlebar = require('./titlebar');
 const { PreviewCdp } = require('./preview-cdp');
+const { sendKey, holdFocus, takeBackKey } = require('./preview-input');
 const { PreviewGrants, originOf, popupBounds, previewUserAgent, embeddedSignInRefusal } = require('./preview-grants');
 const { Updater } = require('./updater');
 const { Readable } = require('stream');
@@ -801,7 +802,9 @@ function ensurePreviewCdp() {
     previewCdp = new PreviewCdp({
         guests: previewGuests,
         navigationRefusal: (url) => grants.navigationRefusal(url, 'cdp'),
-        focusGuest,
+        sendKey,
+        holdFocus: async (wc) => (mainWindow && !mainWindow.isDestroyed()
+            ? holdFocus(mainWindow.webContents, wc) : async () => {}),
         product: `Chrome/${process.versions.chrome}`,
         userAgent: PREVIEW_UA,
     });
@@ -810,21 +813,6 @@ function ensurePreviewCdp() {
     // nobody is, nobody is waiting on it.
     previewCdp.on('disconnect', () => grants.dropRequester('cdp'));
     return previewCdp;
-}
-
-/**
- * Give a guest the keyboard, by focusing its `<webview>` in this window. See
- * KEYBOARD in app/preview-cdp.js for why nothing less works. Asked before each
- * keystroke an agent sends, and a no-op when it already has the focus.
- */
-function focusGuest(wc) {
-    if (!mainWindow || mainWindow.isDestroyed() || !Number.isInteger(wc.id)) return Promise.resolve();
-    return mainWindow.webContents.executeJavaScript(`(() => {
-        const v = [...document.querySelectorAll('webview')].find((el) => {
-            try { return el.getWebContentsId() === ${wc.id}; } catch { return false; }
-        });
-        if (v && document.activeElement !== v) v.focus();
-    })()`).catch(() => {});
 }
 
 // ── a guest's pop-ups ──────────────────────────────────────────────────
@@ -995,6 +983,8 @@ app.on('web-contents-created', (_event, contents) => {
     // it. The shell's own F12 is handled on its webContents above and does not
     // see keys typed into a guest.
     contents.on('before-input-event', (event, input) => {
+        // Typed for the window, while an agent's click had the focus for a moment.
+        if (takeBackKey(contents, input)) { event.preventDefault(); return; }
         if (input.type !== 'keyDown') return;
         const key = typeof input.key === 'string' ? input.key : '';
         const inspect = key === 'F12' || (input.control && input.shift && key.toLowerCase() === 'i');

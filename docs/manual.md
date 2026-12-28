@@ -3195,8 +3195,15 @@ Then ask. The agent opens the page with `open_in_preview` and drives it with the
 `preview` tools (Playwright's — `browser_snapshot`, `browser_click`,
 `browser_type`, …). While it is connected, a blue bar under the toolbar says
 *Agent is controlling this page* with the site it is on, and **Stop** disconnects
-it; the page stays as it is. Typing takes the keyboard to the page, the same as
-clicking into it would.
+it; the page stays as it is.
+
+**Your keyboard stays where you put it.** An agent clicking, typing or navigating
+does not move the focus, so you can go on writing in the composer beside it, and
+the page still behaves as if it had the focus. Click into the page yourself and
+your keys go there, as ever. A few keys cannot be sent to the page this way
+(`ContextMenu`, `Pause` and the numpad's `5` without NumLock), and the agent is
+told so. This part is the shell's: an app built before it still takes the keyboard
+on every click and keystroke until you update the desktop app.
 
 Leaving the preview does not lose the page. While an agent is on a page you are
 not looking at, the conversation that opened it — or every conversation, when
