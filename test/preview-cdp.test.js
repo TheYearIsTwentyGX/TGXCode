@@ -36,7 +36,10 @@ function fakeGuest(id, url, title) {
         if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: `REAL-${id}`, loaderId: dbg.loader, url: 'https://example.com/' } } };
         return {};
     };
-    return { id, debugger: dbg, getURL: () => url, getTitle: () => title, isDestroyed: () => false, focusCalls: 0 };
+    return { id, debugger: dbg, getURL: () => url, getTitle: () => title, isDestroyed: () => false,
+        // What reaches the guest's own widget rather than its debugger, and the
+        // window's focus being held and let go, in the order they happen.
+        input: dbg.sent, insertText: async (text) => { dbg.sent.push({ insertText: text }); } };
 }
 
 function get(port, path, headers = {}) {
@@ -83,7 +86,15 @@ const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
     const cdp = new PreviewCdp({
         guests: () => guests,
         navigationRefusal: (url) => { asked.push(url); return /example\.org/.test(url) ? `blocked ${url}` : null; },
-        focusGuest: async (wc) => { wc.focusCalls++; },
+        sendKey: (wc, params) => {
+            if (params.key === 'Nope') throw new Error('TGXCode: no such key');
+            wc.input.push({ key: params.key });
+        },
+        holdFocus: async (wc) => {
+            wc.input.push('hold');
+            await tick(5);
+            return async () => { wc.input.push('release'); };
+        },
         product: 'Chrome/126.0.0.0',
     });
     const states = [];
@@ -198,12 +209,49 @@ const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(refusal('Page.navigate', { url: 'x' }, () => 'no', false), null);
     ok('a page session cannot reach past its page, and its navigations are put to the grant check');
 
-    // Keystrokes into a guest without focus are dropped by Chromium; see KEYBOARD.
-    await c.send('Runtime.evaluate', { expression: 'x' }, sa);
-    assert.strictEqual(a.focusCalls, 0, 'nothing but typing takes the focus');
-    await c.send('Input.insertText', { text: 'hi' }, sa);
-    await c.send('Input.dispatchKeyEvent', { type: 'keyDown' }, sa);
-    assert.strictEqual(a.focusCalls, 2, 'each keystroke asks for the guest to have the keyboard');
+    // An agent's input leaves the user's keyboard alone; app/preview-input.js.
+    const inputs = () => a.input.splice(0).filter(x => typeof x === 'string' || x.key || x.insertText || /^Input\./.test(x.method))
+        .map(x => (typeof x === 'string' ? x : x.key ? `key ${x.key}` : x.insertText ? `text ${x.insertText}`
+            : `${x.params.type || x.method}${x.sessionId ? ` @${x.sessionId}` : ''}`));
+    assert.ok(a.debugger.sent.some(x => x.method === 'Emulation.setFocusEmulationEnabled' && x.params.enabled),
+        'the page is told it has the focus, since it is never given it');
+    inputs();
+    assert.ok(!(await c.send('Input.insertText', { text: 'hi' }, sa)).error);
+    assert.ok(!(await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'x' }, sa)).error);
+    assert.deepStrictEqual(inputs(), ['text hi', 'key x'],
+        'keys go to the guest\'s widget: through its debugger Chromium would type them where the user is');
+    assert.match((await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Nope' }, sa)).error.message, /no such key/);
+    inputs();
+    // Playwright sends all four of a click without waiting.
+    await Promise.all(['mouseMoved', 'mousePressed', 'mouseReleased', 'mouseMoved']
+        .map(type => c.send('Input.dispatchMouseEvent', { type, x: 1, y: 1 }, sa)));
+    const click = inputs();
+    assert.deepStrictEqual(click.filter(x => x !== 'release'), ['mouseMoved', 'hold', 'mousePressed', 'mouseReleased', 'mouseMoved'],
+        'a press waits for the window to hold its focus, and nothing overtakes it');
+    assert.ok(click.indexOf('release') > click.indexOf('mousePressed'), 'the focus is let go after');
+    ok('typing never goes by the focus, and a press is sent with the window\'s focus held');
+
+    // Focus in a cross-site frame: a process of its own, which only its session reaches.
+    a.debugger.emit('message', {}, 'Target.attachedToTarget', { sessionId: 'KID', targetInfo: { targetId: 'FRAME', type: 'iframe' } });
+    const plain = a.debugger.sendCommand;
+    let focused = 'FRAME';
+    a.debugger.sendCommand = async (method, params, sessionId) => {
+        if (method === 'Runtime.evaluate' && /activeElement/.test(params.expression)) {
+            return { result: sessionId || !focused ? { subtype: 'null' } : { objectId: 'OBJ' } };
+        }
+        if (method === 'DOM.describeNode') return { node: { frameId: focused } };
+        return plain(method, params, sessionId);
+    };
+    await c.send('Input.insertText', { text: 'in' }, sa);
+    await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'y' }, sa);
+    assert.deepStrictEqual(inputs(), ['Input.insertText @KID', 'keyDown @KID'], 'keys follow the page\'s focus into the frame');
+    focused = null;
+    await c.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'z' }, sa);
+    assert.deepStrictEqual(inputs(), ['key z'], 'and come back out with it');
+    a.debugger.sendCommand = plain;
+    a.debugger.emit('message', {}, 'Target.detachedFromTarget', { sessionId: 'KID' });
+    ok('keys reach a cross-site frame that has the page\'s focus');
+
     a.reloads = 0;
     a.reload = () => { a.reloads++; };
     const before = a.debugger.sent.length;
@@ -211,7 +259,7 @@ const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
     assert.strictEqual(a.reloads, 1, 'the guest reloads itself');
     assert.ok(!a.debugger.sent.slice(before).some(x => x.method === 'Page.reload'),
         'Page.reload never reaches a guest\'s debugger: there it reloads the whole window');
-    ok('typing gives the guest the keyboard first, and a reload is the guest\'s own');
+    ok('a reload is the guest\'s own');
 
     // ── guests coming and going ──────────────────────────────────────────
     const g = fakeGuest(11, 'http://localhost:3000/', 'New');

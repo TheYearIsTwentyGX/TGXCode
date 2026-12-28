@@ -1068,6 +1068,7 @@ Two rules worth knowing before you send a patch:
 | `app/update-feed.js` | The updater's pure half: electron-builder's `latest.yml`, semver order, settings validation, the installer's arguments, sha512 |
 | `app/updater.js` | The updater's state machine: check, download, verify, install on quit or with a restart, and what the next launch says about it |
 | `app/preview-cdp.js` | The CDP endpoint an agent's Playwright drives the preview through — a pretend browser over each preview guest's own debugger, with nothing else in it |
+| `app/preview-input.js` | An agent's keys and clicks into the preview without moving the user's keyboard: keys straight to the guest, and the window's focus held through a click |
 | `app/preview-grants.js` | Which sites a preview guest may show and an agent may open: loopback, Allow once, Always, Deny, and the asks that wait for the user; also the preview's user agent, and the shell's copy of the Google-refusal match for pop-ups |
 | `app/make-icon.js` | Generates the packaged shell's icon |
 

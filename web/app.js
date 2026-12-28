@@ -4969,7 +4969,9 @@ document.addEventListener('scroll', () => closeContextMenu({ focus: false }),
 window.addEventListener('resize', () => closeContextMenu({ focus: false }));
 // Not hypothetical: Open hands focus to Windows, and a menu still on screen
 // when you come back is a menu you have forgotten you opened.
-window.addEventListener('blur', () => closeContextMenu({ focus: false }));
+// Except when it is an agent's click in the preview, which takes the focus and
+// has it given straight back (app/preview-input.js): nobody left.
+window.addEventListener('blur', () => { if (!window.__tgxFocusHold) closeContextMenu({ focus: false }); });
 
 // ── connect a phone ──────────────────────────────────────────────────────
 //

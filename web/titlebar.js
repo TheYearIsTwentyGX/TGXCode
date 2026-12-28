@@ -177,7 +177,8 @@ function wireDrag(bar) {
     }, true);
     const cancel = (e) => { if (st.phase !== 'idle') step({ type: 'cancel' }, e); };
     window.addEventListener('pointercancel', cancel, true);
-    window.addEventListener('blur', cancel);
+    // Not for an agent's click in the preview; see the same check in app.js.
+    window.addEventListener('blur', (e) => { if (!window.__tgxFocusHold) cancel(e); });
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') cancel(e); }, true);
     bar.addEventListener('lostpointercapture', cancel);
 
