@@ -261,6 +261,21 @@ let PORT = 0;
     await stopStub(PORT);
     ok('and a plain restart ignores the repository above it, and journals the version');
 
+    // --- a bundle that never comes up is not left trying ---------------------
+    // The app starts the version before it next (app/bridge-update.js), on the same port.
+    fs.writeFileSync(path.join(bundle, 'bridge', 'launch.sh'),
+        `#!/usr/bin/env bash\nexec node -e 'process.on("SIGTERM", () => {}); require("fs").writeFileSync("${path.join(TMP, 'hung')}", String(process.pid)); setInterval(() => {}, 1000)'\n`);
+    const at = Date.now();
+    process.env.TGXCODE_START_WAIT = '2';
+    const hung = await bundled([]);
+    delete process.env.TGXCODE_START_WAIT;
+    assert.strictEqual(hung.code, 1);
+    assert.match(hung.err, /it did not come back/);
+    assert.ok(Date.now() - at < 15_000, 'it did not wait as long as it was told to');
+    const left = Number(fs.readFileSync(path.join(TMP, 'hung'), 'utf8'));
+    assert.throws(() => process.kill(left, 0), /ESRCH/, 'it is still there, and would take the port when it got that far');
+    ok('and a bundled bridge that never answers is stopped, ignoring SIGTERM or not');
+
     console.log(`\n${pass} groups passed`);
 })().then(
     async () => { await cleanup(); },

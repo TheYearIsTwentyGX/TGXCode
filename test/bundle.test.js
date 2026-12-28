@@ -227,6 +227,17 @@ let bridge = null;
     state.stableRoot = '/home/u/my data/tgxcode/app/current';
     assert.strictEqual(repoScript('x.js'), "'/home/u/my data/tgxcode/app/current/node/bin/node' '/home/u/my data/tgxcode/app/current/scripts/x.js'");
     ok('and the page shows the command with the shipped node, by a path that will still be there');
+    const { noteBundle } = await import('../web/bundle.js');
+    Object.assign(state, { bundled: false, bundleVersion: '' });
+    assert.strictEqual(noteBundle({ bundled: true, bundleVersion: '1.0.5', bundleNext: '1.0.6', root: '/a/1.0.5' }), false, 'the first answer is this page’s own');
+    assert.strictEqual(state.bundleNext, '1.0.6');
+    assert.strictEqual(noteBundle({ bundled: true, bundleVersion: '1.0.5', bundleNext: null }), false);
+    assert.strictEqual(noteBundle({ bundled: true, bundleVersion: '1.0.6', bundleNext: null, root: '/a/1.0.6' }), true);
+    assert.deepStrictEqual([state.bundleVersion, state.bundleNext, state.root], ['1.0.6', '', '/a/1.0.6']);
+    Object.assign(state, { bundled: false, bundleVersion: '' });
+    assert.strictEqual(noteBundle({ bundled: false, bundleVersion: null, root: '/co' }), false);
+    assert.strictEqual(noteBundle({ bundled: false, root: '/co' }), false, 'a checkout’s web/ is live, whatever restarts');
+    ok('and knows when it is a page from the version before');
 
     // ── the bridge, from the bundle ──
     const port = await freePort();
@@ -249,6 +260,7 @@ let bridge = null;
     assert.strictEqual(health.root, dir);
     assert.strictEqual(health.stableRoot, current);
     assert.strictEqual(health.worktree, false);
+    assert.strictEqual(health.bundleNext, null);
     ok('/api/health says it is bundled, which version, and the path that outlives it');
 
     const token = fs.readFileSync(at('data', 'tgxcode', 'token'), 'utf8').trim();
@@ -273,6 +285,9 @@ let bridge = null;
     fs.writeFileSync(path.join(app, NEXT, 'bundle.json'), JSON.stringify({ version: NEXT, commit: 'abc1234', node: 'v99.1.0' }));
     fs.unlinkSync(current);
     fs.symlinkSync(NEXT, current);
+    const waiting = (await request(port, '/api/health')).body;
+    assert.deepStrictEqual([waiting.bundleVersion, waiting.bundleNext], [VERSION, NEXT]);
+    ok('and once a newer one is in place, that a restart would bring it');
     const restart = await request(port, '/api/restart', { method: 'POST', body: {}, token });
     assert.strictEqual(restart.status, 200, JSON.stringify(restart.body));
     assert.strictEqual(restart.body.pulled.skipped, true);
@@ -284,7 +299,7 @@ let bridge = null;
     }
     assert.ok(next && next.pid !== health.pid, `it did not restart: ${read(at('cache/tgxcode', `restart-${port}.out`))}`);
     bridge = { pid: next.pid, exitCode: null };
-    assert.strictEqual(next.bundleVersion, NEXT);
+    assert.deepStrictEqual([next.bundleVersion, next.bundleNext], [NEXT, null]);
     assert.strictEqual(next.root, path.join(app, NEXT));
     // The script writes its last line just after the bridge answers.
     let journal = '';

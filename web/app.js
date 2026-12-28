@@ -58,7 +58,9 @@ import { resumeLine } from './agent-name.js';
 import { ago, clip, dur, noteHome, setClock, shortPath } from './format.js';
 import { loadChannels, renderChannels } from './channels.js';
 import { PR_ICON, icon } from './icons.js';
-import { pullAndRestart, closeRestart, startFixSession } from './restart.js';
+import { pullAndRestart, closeRestart, noticeNewBundle, startFixSession } from './restart.js';
+import { noteBundle } from './bundle.js';
+import { initBridgeNotice } from './settings/bridge-mode.js';
 import {
     noteRunner, announceTurn, announceSendFailure, announceAsk,
     askBody, clearAsk, announceStall, clearStall, registerWorker, openFromHash,
@@ -1328,8 +1330,7 @@ async function markInstance() {
         // it: it is the checkout the restart button pulls, and the cwd a session
         // started to sort that checkout out has to run in.
         state.root = h.root || '';
-        state.bundled = h.bundled === true;
-        state.bundleVersion = h.bundleVersion || '';
+        noteBundle(h);
         state.stableRoot = h.stableRoot || state.root;
         // The other way in to `homeDir`, and the earlier one: noteHome() reads
         // it off the user prefs file, which arrives well after first paint, so
@@ -3134,6 +3135,8 @@ function connect() {
         // A bridge that restarted may be a different checkout's; tell it where
         // the preview's endpoint is again. Nothing happens with agent control off.
         previewAgentReconnected();
+        // Or another version, when the app has updated the bridge it comes with.
+        noticeNewBundle();
         // A new client id knows nothing about what this window was following, so
         // the boards have to be asked for again — including when no session is
         // open, which is the ordinary case for a window left on one of them.
@@ -5233,6 +5236,7 @@ dom.setProject.addEventListener('change', () => {
 });
 
 initShellUpdates();
+initBridgeNotice();
 
 dom.btnSched.addEventListener('click', () => showSched(!state.sched.open));
 // `schedule: true` rather than a row: a new one, so Save posts instead of

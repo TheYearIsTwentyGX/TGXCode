@@ -24,6 +24,7 @@
 #
 # From a bundle (no .git beside bridge/; docs/plans/28-all-in-one-installer.md) there is
 # nothing to pull and nothing uncommitted, so --pull is refused and the check is skipped.
+# A bridge that never answers is stopped again, so the app can start another version.
 #
 # Deliberately narrow: it only ever touches the instance on the everyday port.
 # `pkill -f bridge/server.js` would match development bridges too, and killing
@@ -82,7 +83,7 @@ for arg in "$@"; do
         --yes) YES=1 ;;
         --force) FORCE=1 ;;
         --status) STATUS_ONLY=1 ;;
-        -h|--help) sed -n '3,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '3,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "restart-bridge: unknown option '$arg'" >&2; exit 1 ;;
     esac
 done
@@ -202,6 +203,18 @@ if [ -n "$CURRENT" ]; then
     # host reports only `busy`, and there every busy turn is at risk.
     BUSY="$(printf '%s' "$CURRENT" | field atRisk)"
     [ -n "$BUSY" ] || BUSY="$(printf '%s' "$CURRENT" | field busy)"
+    # Unless the bridge about to start cannot talk to that host. An app update can change
+    # the protocol, and the turns would then run on with nobody to answer them: count
+    # them all. Only from a bundle, whose bridge restarts by itself after an update.
+    if [ "$IS_CHECKOUT" = 0 ]; then
+        THEIRS="$(printf '%s' "$CURRENT" | python3 -c "import json,sys
+try: print((json.load(sys.stdin).get('sessionHost') or {}).get('protocol',''))
+except Exception: print('')" 2>/dev/null)"
+        OURS="$(sed -n 's/^const PROTOCOL = \([0-9][0-9]*\);.*/\1/p' "$REPO/bridge/host-client.js" 2>/dev/null)"
+        if [ -n "$THEIRS" ] && [ -n "$OURS" ] && [ "$THEIRS" != "$OURS" ]; then
+            BUSY="$(printf '%s' "$CURRENT" | field busy)"
+        fi
+    fi
     if [ -n "$BUSY" ] && [ "$BUSY" != "0" ] && [ "$FORCE" != 1 ]; then
         die 3 skipped-busy "$BUSY turn(s) still running." \
             "A restart ends them — Claude stops when its input pipe closes." \
@@ -292,20 +305,36 @@ else
     say "Nothing was listening on $PORT."
 fi
 
+# Thirty seconds to answer, or what the desktop app says it allows a bundled one
+# (app/bridge-update.js). Said to this script, and not to the bridge it starts.
+WAIT=30
+case "$IS_CHECKOUT:${TGXCODE_START_WAIT:-}" in
+    0:|0:*[!0-9]*) WAIT=40 ;;
+    0:*) WAIT="$TGXCODE_START_WAIT" ;;
+esac
+unset TGXCODE_START_WAIT
+
 mkdir -p "$LOG_DIR"
 cd "$REPO" || exit 1
 # setsid so it is its own session: it outlives this shell, and a stray signal
 # aimed at the terminal cannot reach it.
 setsid nohup bash bridge/launch.sh >"$LOG" 2>&1 </dev/null &
+STARTED=$!
 disown 2>/dev/null || true
 
-for _ in $(seq 1 60); do
+for _ in $(seq 1 $((WAIT * 2))); do
     sleep 0.5
     NEW="$(health)"
     [ -n "$NEW" ] && break
 done
 
 if [ -z "${NEW:-}" ]; then
+    # From a bundle, whatever is still trying is ended: the app starts the version before
+    # it next, and one that got there late would take the port from under that. The pid is
+    # the bridge's own, since setsid and launch.sh both exec.
+    if [ "$IS_CHECKOUT" = 0 ]; then
+        kill "$STARTED" 2>/dev/null && { sleep 1; kill -9 "$STARTED" 2>/dev/null; }
+    fi
     TAIL="$(tail -n 20 "$LOG" 2>/dev/null)"
     echo "restart-bridge: it did not come back. Last output:" >&2
     printf '%s\n' "$TAIL" >&2

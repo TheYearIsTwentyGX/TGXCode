@@ -50,7 +50,7 @@ import { state } from './state.js';
 import { repoScript } from './bundle.js';
 import { dom, el, toast } from './dom.js';
 import { pad, shortPath } from './format.js';
-import { pullAndRestart } from './restart.js';
+import { noticeNewBundle, pullAndRestart } from './restart.js';
 import { showNewMenu } from './new-session/recent.js';
 import { openSession, renderHeader } from './transcript/conversation.js';
 import { openContextMenu } from './transcript/context-menu.js';
@@ -643,9 +643,13 @@ export function renderQuotaRestart() {
         ? 'Waiting for the replacement to answer'
         // The checkout is in the tooltip: a path wrapped over three lines of a
         // 306px popover, and it is the same path every time.
-        : state.bundled ? `Version ${state.bundleVersion || 'unknown'}` : 'Pull and restart';
+        : !state.bundled ? 'Pull and restart'
+        : state.bundleNext ? `${state.bundleNext} is waiting. Now on ${state.bundleVersion || 'an unknown version'}`
+        : `Version ${state.bundleVersion || 'unknown'}`;
     btn.title = busy
         ? 'Waiting for a bridge with a different pid to answer'
+        : state.bundled && state.bundleNext ? `Restart onto ${state.bundleNext}, which came with the last update. `
+            + 'The app does this by itself once no running turn would be ended by it'
         : state.bundled ? 'Restart the bridge that came with this app'
         : `Fast-forward ${state.root ? shortPath(state.root) : 'the checkout this bridge is serving'}, then restart it`;
 }
@@ -913,7 +917,7 @@ export function showQuota(on) {
     // pill does not draw — the pill only clocks a window that has a percentage
     // or a status — so opening it is one of the ways a first reset time reaches
     // the screen, and closing it is one of the ways the last one leaves.
-    if (on) { renderQuotaPanel(); showNewMenu(false); showBarMore(false); showCv(false); showPhoneInstalls(false); }
+    if (on) { noticeNewBundle(); renderQuotaPanel(); showNewMenu(false); showBarMore(false); showCv(false); showPhoneInstalls(false); }
     syncQuotaClock();
 }
 

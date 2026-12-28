@@ -3902,20 +3902,42 @@ takes a second or two. The `node` in there is only for the bridge. Sessions and 
 your own `PATH`, and `npx`, for the preview browser and skill search, falls back to the
 shipped npm.
 
-**After an update** the new version is in place, but the bridge already running is still
-the old one until it restarts: *Restart bridge* in the quota popover does it, and so does
-a reboot. The Bridge card says when one is waiting. Old versions are not deleted yet. Each is
-about 165 MB, and any that no process uses (`pgrep -af tgxcode/app`) can go.
+**After an update** the app restarts the bridge onto the new version when it next opens,
+before the window loads. Running turns carry on in the session host. Terminal panes and
+commands run from the header end, as with any restart. A turn that a restart would end
+(`atRisk` in `/api/health`) is waited for: the window opens on the old version and looks
+again every minute. The quota popover's *Restart bridge* row and the Bridge card say
+that a version is waiting, and pressing the row does it now. Closing the window never
+restarts anything, since the bridge outlives it. If the page was already open when the
+bridge changed, it offers to reload.
 
-**If a version will not start**, point `current` at the one before and open the app again:
+**If the new version does not start**, meaning that nothing answers within 40 seconds, the
+app stops it, points `current` back at the version before and starts that. It says so
+once, and the Bridge card says so for as long as it is true, with *Try again*. It does not try
+that version again by itself. The next update clears it. What the bridge printed is at the
+end of `~/.cache/tgxcode/restart-45888.log`. This is only for a version that has never run
+on this machine. When one that has run before stops starting, the older one would most
+likely fail too, so the app shows its output and leaves the choice to you.
+
+**Old versions** are deleted once a bridge has answered. Each is about 165 MB. What stays is
+the current one, the one before it, and any that a running process was started from: a
+session keeps its version's folder for as long as its `claude` runs. In the same folder,
+`previous` is the version to go back to, `.trying` names one that has not answered yet and
+`.failed` one that did not start.
+
+**Going back by hand**, when a version starts but does not work, is a last resort for when
+*Install older version* in Settings → Updates cannot help. In a terminal, inside WSL on
+Windows:
 
 ```bash
-ls ~/.local/share/tgxcode/app
-ln -sfn 1.0.512 ~/.local/share/tgxcode/app/current
+cd ~/.local/share/tgxcode/app
+to="$(readlink previous)" && readlink current >.failed && ln -sfn "$to" current
+bash current/scripts/restart-bridge.sh
 ```
 
-The app moves `current` back to its own version when it finds no bridge running, so for more
-than one start use *Install older version* in Settings → Updates, or a checkout.
+The second line also records the version you left as one that failed, so the app does not
+put it back at its next start. If there is no `previous`, `ls` shows what else is there.
+*Try again* in the Bridge card, or the next update, moves forward again.
 
 **Building one.** `npm run release:local` puts the bridge in every build, and still bakes
 in this checkout's path, so your own install does not move. For another machine, leave the
@@ -3930,7 +3952,8 @@ npm run build -- --with-bundle                           # an AppImage
 `--no-bundle` builds the shell alone. The Node is downloaded once and checked against
 nodejs.org's signed checksums each time, so a build needs the network. To try a bundle with
 no build at all, `node scripts/bundle.js`, then start the shell with
-`TGXCODE_BUNDLE_DIR=dist/bundle`. `mode` and `bridge-deploy` are its tests, and `npm test --
+`TGXCODE_BUNDLE_DIR=dist/bundle`. `--version` gives a second one a newer number, to try an
+update. `mode` and `bridge-deploy` are its tests, and `npm test --
 --bundle` runs the live suite on a bundled bridge.
 
 ### Updating the desktop app

@@ -6,7 +6,10 @@
 //     ~/.local/share/tgxcode/app/
 //       1.0.512/              one folder per version, never changed after it is written
 //       1.0.519/
-//       current -> 1.0.519
+//       current -> 1.0.519    the one to start
+//       previous -> 1.0.512   the last one before it that ran, to go back to
+//       .trying               `current`'s version, until a bridge has answered from it
+//       .failed               a version that never did, and is not tried again by itself
 //
 // The build carries `bridge-bundle.tar.br` and `bridge-bundle.json` (scripts/bundle.js)
 // among its resources. This checks the first against the second, decompresses it here,
@@ -19,7 +22,8 @@
 // version, and nothing is renamed without it: a stream cut off between two files looks
 // to tar like the end of the archive. Then `current` moves with a rename(2) of a new
 // link, so there is no moment without one. A bridge already running is not affected:
-// Node resolved its folder when it started.
+// Node resolved its folder when it started. Restarting onto the new one, and going back
+// when it does not start, is app/bridge-update.js; the scripts it needs are here.
 //
 // On Linux too, and not run from the AppImage's own mount, which goes away with the
 // window while the session host and every live `claude` still need these files.
@@ -44,7 +48,7 @@ const MANIFEST = 'bridge-bundle.json';
 // A cold WSL takes its time over the first command; a deploy writes 170 MB.
 const PROBE_MS = 90_000;
 const DEPLOY_MS = 10 * 60_000;
-// restart-bridge.sh waits 30 s for the new bridge, after up to 5 for the old one.
+// restart-bridge.sh waits up to 40 s for the new bridge, after up to 5 for the old one.
 const RESTART_MS = 90_000;
 
 // Where versions live, worked out where they live: in a login shell, because that is
@@ -57,18 +61,35 @@ elif [ -d "\${d%/*}" ]; then d="$(cd "\${d%/*}" && pwd -P)/app"; fi
 printf 'TGX dir %s\\n' "$d"
 printf 'TGX arch %s\\n' "$(uname -m)"
 printf 'TGX current %s\\n' "$(readlink "$d/current" 2>/dev/null)"
+printf 'TGX failed %s\\n' "$(head -n 1 "$d/.failed" 2>/dev/null)"
 if [ -n "$1" ] && [ "$(cat "$d/$1/.complete" 2>/dev/null)" = "$1" ]; then printf 'TGX have yes\\n'; fi
 if [ -f "$d/current/bridge/launch.sh" ]; then printf 'TGX runnable yes\\n'; fi
 `;
 
-// Move `current`. $1 is the app folder, $2 the version. Shared by both scripts below.
+// $1 is the app folder in every script from here on. Held while versions are moved, so that
+// SETTLE cannot delete one that has just been put in place and is not `current` yet.
+const LOCK = `
+exec 9>>"$1/.lock"
+flock -w 30 9 2>/dev/null || :
+`;
+
+// Move `current` to $2. What it named becomes `previous`, unless that never ran either:
+// then the one before it is still the one to go back to.
 const POINT = `
+now="$(readlink "$1/current" 2>/dev/null || :)"
+now="\${now##*/}"
+if [ -n "$now" ] && [ "$now" != "$2" ] && [ "$now" != "$(cat "$1/.trying" 2>/dev/null || :)" ]; then
+    ln -sfn "$now" "$1/.previous.new"
+    mv -T "$1/.previous.new" "$1/previous"
+fi
+printf '%s\\n' "$2" >"$1/.trying"
+rm -f "$1/.failed"
 ln -sfn "$2" "$1/.current.new"
 mv -T "$1/.current.new" "$1/current"
 printf 'TGX deployed %s\\n' "$2"
 `;
 
-const SWITCH = `set -eu${POINT}`;
+const SWITCH = `set -eu${LOCK}${POINT}`;
 
 // The tar arrives on stdin. A folder of that name without a matching .complete was not
 // written by this (or was damaged since), so it makes way.
@@ -83,11 +104,58 @@ tar -xf - -C "$t/new"
 if [ "$(cat "$t/new/.complete" 2>/dev/null)" != "$2" ]; then echo 'the bridge arrived incomplete' >&2; exit 1; fi
 if [ -e "$t/new/node/bin/node" ]; then "$t/new/node/bin/node" --version >/dev/null; fi
 sync -f "$t/new" 2>/dev/null || :
+${LOCK}
 if [ "$(cat "$1/$2/.complete" 2>/dev/null)" != "$2" ]; then
     if [ -e "$1/$2" ]; then mv -T "$1/$2" "$t/old"; fi
     mv -T "$t/new" "$1/$2"
 fi
 ${POINT}`;
+
+// $2 did not start: `current` goes back to `previous`, whose name is printed. Says nothing and
+// changes nothing when $2 is not the one on trial (it has run here before, so the fault is
+// not the version) or there is no whole version to go back to. Nothing is left as `previous`
+// afterwards: the one before that went when this one was put in place.
+const GO_BACK = `set -eu${LOCK}
+now="$(readlink "$1/current" 2>/dev/null || :)"
+to="$(readlink "$1/previous" 2>/dev/null || :)"
+if [ "\${now##*/}" != "$2" ] || [ "$(cat "$1/.trying" 2>/dev/null || :)" != "$2" ]; then exit 0; fi
+if [ -z "$to" ] || [ "$to" = "$2" ] || [ "$(cat "$1/$to/.complete" 2>/dev/null || :)" != "$to" ]; then exit 0; fi
+ln -sfn "$to" "$1/.current.new"
+mv -T "$1/.current.new" "$1/current"
+rm -f "$1/.trying" "$1/previous"
+printf 'TGX back %s\\n' "$to"
+`;
+
+// A bridge is answering from version $2, so that one works. $3 is one that did not, or ''.
+// Then delete the versions nothing needs: not `current`, not `previous`, and not named on
+// any command line in $4 (/proc). A session's `claude` names its version's mcp.js for as
+// long as it lives, and the session host its host.js, whatever `current` says by then.
+//
+// The running bridge has to be among those found. When it is not, this cannot see what is
+// running, and nothing is deleted. Each folder is moved aside first: one half deleted under
+// its own name could still have its .complete.
+const SETTLE = `set -eu${LOCK}
+cd "$1"
+if [ -n "$3" ]; then printf '%s\\n' "$3" >.failed; fi
+if [ "$(cat .trying 2>/dev/null || :)" = "$2" ]; then rm -f .trying; fi
+cur="$(readlink current 2>/dev/null || :)"
+prev="$(readlink previous 2>/dev/null || :)"
+if [ -z "$cur" ]; then exit 0; fi
+used="$(cat "$4"/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n' | grep -F -e "$1/" || :)
+"
+case "$used" in *"$1/$2/"*) ;; *) exit 0 ;; esac
+for d in [0-9]*.[0-9]*.[0-9]*/; do
+    v="\${d%/}"
+    if [ -L "$v" ] || [ "$v" = "\${cur##*/}" ] || [ "$v" = "\${prev##*/}" ]; then continue; fi
+    if [ "$(cat "$v/.complete" 2>/dev/null || :)" != "$v" ]; then continue; fi
+    case "$used" in *"$1/$v"[!0-9A-Za-z.-]*) continue ;; esac
+    mkdir -p .incoming
+    t="$(mktemp -d .incoming/XXXXXX)"
+    mv -T "$v" "$t/old"
+    rm -rf "$t"
+    printf 'TGX removed.%s\\n' "$v"
+done
+`;
 
 // Is $1 a checkout this app could run from? Prints where it is, links resolved because the
 // bridge reports itself that way, or exits with a code CHECK_ERRORS explains. launch.sh
@@ -112,10 +180,16 @@ const CHECK_ERRORS = {
 
 // Replace whatever is on the port with the bridge in $1. The script owns the rules: turns
 // in the session host carry on under the new bridge, and it refuses while one is running
-// outside it. --yes, because starting from a checkout loads what is on disk anyway.
+// outside it. --yes, because starting from a checkout loads what is on disk anyway. $3 is how
+// many seconds a bundled one gets to answer, or '' for the script's own answer.
+//
+// It is not to be stopped halfway by the window closing: between ending the old bridge and
+// starting the new, that would leave the phone and the schedules with none.
 const RESTART = `
+trap '' HUP PIPE
 case "$1" in "~") d="$HOME" ;; "~/"*) d="$HOME/\${1#"~/"}" ;; *) d="$1" ;; esac
 export TGXCODE_PORT="$2" CLAUDE_SESSIONS_PORT="$2"
+if [ -n "$3" ]; then export TGXCODE_START_WAIT="$3"; fi
 exec bash "$d/scripts/restart-bridge.sh" --yes </dev/null
 `;
 
@@ -162,13 +236,16 @@ class BridgeDeployer {
     /**
      * `bundleDir` holds the manifest and tarball; it may hold neither. `viaWsl` is whether
      * the bridge's side is across wsl.exe, and `distro` which one, '' for the default.
+     * `proc` is where that side lists its processes.
      */
-    constructor({ bundleDir = null, viaWsl = false, distro = '', env = process.env, spawn = childProcess.spawn } = {}) {
+    constructor({ bundleDir = null, viaWsl = false, distro = '', env = process.env, spawn = childProcess.spawn,
+        proc = '/proc' } = {}) {
         this.manifest = readManifest(bundleDir);
         this.viaWsl = viaWsl;
         this.distro = distro;
         this.env = env;
         this.spawn = spawn;
+        this.proc = proc;
     }
 
     /** `argv` on the bridge's side: { cmd, args }. */
@@ -211,25 +288,37 @@ class BridgeDeployer {
         }
     }
 
-    /** What is there now: { appDir, arch, current, have, runnable }; `have` is our version, whole. */
+    /**
+     * What is there now: { appDir, arch, current, failed, have, runnable }. `have` is our
+     * version, whole, and `failed` one that did not start here.
+     */
     async probe() {
         const r = await this.run(['bash', '-lc', PROBE, 'tgx-probe', this.manifest ? this.manifest.version : ''], { timeout: PROBE_MS });
         const m = marked(r.out);
         if (!m.dir || !m.dir.startsWith('/')) throw new Error(failure('could not ask WSL where its files are', r, this.viaWsl));
-        return { appDir: m.dir, arch: m.arch, current: m.current || null, have: m.have === 'yes', runnable: m.runnable === 'yes' };
+        return { appDir: m.dir, arch: m.arch, current: path.posix.basename(m.current || '') || null, failed: m.failed || null,
+            have: m.have === 'yes', runnable: m.runnable === 'yes' };
     }
 
     /**
      * Make `current` the version this build carries. A build that carries none uses whatever
-     * an earlier one left. Returns { appDir, version, previous, changed }.
+     * an earlier one left. Returns { appDir, version, previous, changed }, `version` being
+     * what `current` names now.
+     *
+     * One that did not start here is left where it is, and `failed` in the answer says so: a
+     * version is the same files every time, and trying it at each start would cost
+     * the wait each time. `retry` is the user asking for it.
      */
-    async deploy({ onProgress = () => {} } = {}) {
+    async deploy({ onProgress = () => {}, retry = false } = {}) {
         const m = this.manifest;
         const at = await this.probe();
         if (!m) {
             if (at.runnable) return { appDir: at.appDir, version: at.current, previous: at.current, changed: false };
             throw new Error('This build of TGXCode carries no bridge of its own, and no earlier one left one in '
                 + `${at.appDir}. Install a build that does, or point it at a checkout`);
+        }
+        if (at.failed === m.version && at.current !== m.version && at.runnable && !retry) {
+            return { appDir: at.appDir, version: at.current, previous: at.current, changed: false, failed: m.version };
         }
         const done = { appDir: at.appDir, version: m.version, previous: at.current };
         if (at.have && at.current === m.version) return { ...done, changed: false };
@@ -276,12 +365,30 @@ class BridgeDeployer {
         return { ok: false, error: why ? `${why}.` : failure('could not look at that folder', r, this.viaWsl) };
     }
 
+    /** `version` never answered: point `current` at the one before it. Its version, or null when it stays. */
+    async goBack(appDir, version) {
+        const r = await this.run(['sh', '-c', GO_BACK, 'tgx-back', appDir, version], { timeout: PROBE_MS });
+        if (r.code !== 0) throw new Error(failure('could not go back to the bridge before', r, this.viaWsl));
+        return marked(r.out).back || null;
+    }
+
+    /**
+     * `running` is answering, so it is known to work; `failed` did not. Remember both, and
+     * delete the versions nothing needs any more. Returns the ones deleted.
+     */
+    async settle(appDir, running, { failed = '' } = {}) {
+        const r = await this.run(['sh', '-c', SETTLE, 'tgx-settle', appDir, running, failed, this.proc], { timeout: PROBE_MS });
+        if (r.code !== 0) throw new Error(failure('could not tidy up the old versions', r, this.viaWsl));
+        return Object.keys(marked(r.out)).filter(k => k.startsWith('removed.')).map(k => k.slice('removed.'.length));
+    }
+
     /**
      * Hand `port` to the bridge in `dir`. { ok }, or { ok: false, waiting, error }, where
-     * `waiting` means nothing was touched because a restart would have ended a turn.
+     * `waiting` means nothing was touched because a restart would have ended a turn. `wait`
+     * is how many seconds a bundled one gets to answer.
      */
-    async restart(dir, port) {
-        const r = await this.run(['bash', '-lc', RESTART, 'tgx-restart', dir, String(port)], { timeout: RESTART_MS });
+    async restart(dir, port, { wait = '' } = {}) {
+        const r = await this.run(['bash', '-lc', RESTART, 'tgx-restart', dir, String(port), String(wait)], { timeout: RESTART_MS });
         if (r.code === 0) return { ok: true };
         return { ok: false, waiting: r.code === 3, error: failure('the bridge did not restart', r, this.viaWsl) };
     }

@@ -431,7 +431,7 @@ The only unauthenticated route. Counts, a pid, and:
 
 ```json
 { "ok": true, "app": "tgxcode", "version": "1.0.0", "port": 45888, "dev": false,
-  "bundled": false, "bundleVersion": null, "remote": false, "authRequired": true,
+  "bundled": false, "bundleVersion": null, "bundleNext": null, "remote": false, "authRequired": true,
   "permissionModes": ["auto","acceptEdits","plan","manual","dontAsk","bypassPermissions"],
   "permissionModeKeep": true,
   "sessions": 120, "clients": 1, "pollingViewers": 0, "live": 4, "busy": 3, "atRisk": 0,
@@ -447,7 +447,14 @@ rename.
 `bridge/`, written by `scripts/bundle.js`) and not from a git checkout. `bundleVersion` is
 **a string or null**: the app version it came with, such as `"1.0.519"`, and `null` from a
 checkout or when that file cannot be read. Both are absent from a bridge that predates
-them, which is a checkout. `version` is the same string as `bundleVersion` on a bundle
+them, which is a checkout. `bundleNext` is **a string or null**: the version a restart
+would bring, such as `"1.0.523"`, when an app update has put one in place that is not
+running yet. It is `null` when there is none, always `null` from a checkout, and absent
+from a bridge older than the field. The desktop app restarts the bridge onto it by itself
+once `atRisk` is 0, while its window is open, so **`bundleVersion` can change under a
+connected client**: read it again when `/api/events` reconnects, and reload anything that
+was served by the bridge. It can also go back to null with `bundleVersion` unchanged or
+older, when the new version did not start and the app put the old one back. `version` is the same string as `bundleVersion` on a bundle
 and the constant `"1.0.0"` on a checkout, so **do not compare `version` to tell two
 bridges apart**. What a bundle answers differently is under `POST /api/restart`,
 `GET /api/shell-build` and `POST /api/shell-build/release`; everything else is the same.
@@ -8268,7 +8275,11 @@ bridge is serving and hands over to `scripts/restart-bridge.sh`.
 Leaving `pull` out, or `false`, restarts without one: `pulled` comes back `{ok: true,
 skipped: true, …}`, no git question is asked, and the only thing that can be in the way
 is `busy`. The bridge that comes back is whichever version `stableRoot` names by then,
-which may be newer than the one asked. `pull: true` is refused with the `409` below and
+which is `bundleNext` in `/api/health` when that is not null. A bundled one gets 40
+seconds to answer, a checkout's 30. When the update that brought `bundleNext` changed the
+session host's protocol, the script counts every turn in flight, hosted or not, and skips
+the restart after the `200`: the new bridge could not pick those up. The journal then ends in
+`skipped-busy`. `pull: true` is refused with the `409` below and
 one problem of kind `bundled`.
 
 **A `200` does not mean it restarted.** It means the script was launched and this
