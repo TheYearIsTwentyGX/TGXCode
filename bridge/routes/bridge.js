@@ -1,11 +1,11 @@
 'use strict';
 
-// The bridge process itself: `/api/health`, `/api/shutdown`, `/api/restart`,
+// The bridge process itself: `/api/health`, `/api/restart`,
 // the installed Claude Code (`/api/claude-version`, and `/update`), the
 // installed Codex (`/api/codex-version`), the runtimes this bridge knows
 // (`/api/runtimes`), and `/api/pairing`, which says how this bridge can be reached.
 //
-// **The most refused module there is.** Shutdown, restart (both methods) and the
+// **The most refused module there is.** Restart (both methods) and the
 // update are refused to a remote caller by remoteRefusal() in server.js before
 // they get here; `/api/pairing` refuses one itself, beside the route. Health is
 // the one route with no token, and it tells a remote caller less — see the
@@ -40,13 +40,12 @@ let pool = null;
 let registry = null;
 let runs = null;
 let runtimeVersions = null;
-let shutdown = null;
 let terminals = null;
 
 function init(deps) {
     ({
         claudeVersion, codexVersion, index, keepAwake, markClaudeVersionSent, pool, registry, runs, runtimeVersions,
-        shutdown, terminals,
+        terminals,
     } = deps);
 }
 
@@ -123,22 +122,6 @@ async function handle(req, res, url, pathname, seg, who) {
         });
     }
 
-    if (pathname === '/api/shutdown' && req.method === 'POST') {
-        // Only honour a shutdown aimed at this exact process. Without it, an app
-        // window closing could take down a bridge somebody else started — say one
-        // running in a terminal for frontend work.
-        const want = url.searchParams.get('pid');
-        if (want && Number(want) !== process.pid) {
-            return send(res, 409, { error: 'not the bridge you started', pid: process.pid });
-        }
-        if (pool.busyCount > 0) {
-            return send(res, 409, { error: 'a turn is still running', busy: pool.busyCount });
-        }
-        send(res, 200, { ok: true });
-        setTimeout(() => shutdown(0), 100);
-        return;
-    }
-
     // What a restart decided, for a client that watched one fail to happen.
     //
     // The journal is the point. A restart that refuses leaves this process alive,
@@ -155,9 +138,8 @@ async function handle(req, res, url, pathname, seg, who) {
 
     if (pathname === '/api/restart' && req.method === 'POST') {
         // Fast-forward this bridge's own checkout and hand over to
-        // scripts/restart-bridge.sh. Sibling of /api/shutdown above, and the
-        // ?pid= guard is there for the same reason: a window can adopt a bridge
-        // it did not start, and this one's blast radius is larger.
+        // scripts/restart-bridge.sh. The ?pid= guard is there because a window
+        // can adopt a bridge it did not start, and the blast radius is large.
         const want = url.searchParams.get('pid');
         if (want && Number(want) !== process.pid) {
             return send(res, 409, { error: 'not the bridge you started', pid: process.pid });
@@ -233,8 +215,7 @@ async function handle(req, res, url, pathname, seg, who) {
             }
         };
         // The script's first act is to SIGTERM this process, so it is not started
-        // until the reply is on the socket. /api/shutdown above guesses at this
-        // with a 100ms timer; here the event itself is available, and the reply is
+        // until the reply is on the socket: the reply is
         // the only thing that will ever tell the caller the restart began. The
         // timer is the fallback for a client that hung up mid-reply, where
         // 'finish' may never fire.

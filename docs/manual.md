@@ -4342,11 +4342,20 @@ native app, and the web UI has no mobile variant.
   runaway one would have no other way to end. Force stop ends them all, with the
   process. A Stop the bridge makes itself (an orchestrator stopping a worker,
   archiving) still ends everything.
-- **The bridge outlives the window.** It is started detached so a long turn
-  survives closing the app, and shuts down on exit only when nothing is running.
-  A second launch reuses what is already listening on 45888 — but only after
+- **The bridge outlives the window.** Closing or quitting the app never stops it,
+  so running turns carry on, schedules still fire and a phone can still connect.
+  The next launch reuses what is already listening on 45888 — but only after
   checking it is serving the configured checkout; see *Which checkout is on the
-  port*.
+  port*. To stop the bridge yourself, kill it by port, inside WSL on Windows:
+
+  ```bash
+  kill "$(ss -ltnp 2>/dev/null | grep :45888 | grep -oP 'pid=\K\d+' | head -1)"
+  ```
+
+  Schedules and the phone stop with it until something starts it again: opening
+  the app, or `scripts/restart-bridge.sh` (the nightly cron entry runs it, if you
+  have one). The script only restarts; it has no option that stops. Turns in the
+  session host keep running through the kill (see *Two instances*).
 - **One writer at a time.** Sending from here while the same session is mid-turn
   in a terminal would have two processes appending to one transcript. The rail
   flags active sessions; it does not stop you.

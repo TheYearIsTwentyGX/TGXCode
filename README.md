@@ -370,6 +370,10 @@ points a window at it, and adds only what a page cannot do for itself: raise the
 window when you click a notification, draw the titlebar, update itself, and let
 an agent drive the browser preview.
 
+**Closing the window does not stop the bridge.** Running turns carry on, schedules
+still fire and a phone can still connect; the next launch picks it up again. To stop
+it, see [`docs/manual.md`](docs/manual.md) §Notes and limits.
+
 Three things follow:
 
 - **Editing `bridge/` or `web/` needs no rebuild.** Restart the app, or press
@@ -644,7 +648,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/server.js` | HTTP, the gate every request passes (origin, host, client header, token, `remoteRefusal`), the order the route modules are asked in, static files, and the wiring that hands the modules below their instances |
 | `bridge/http.js` | The plumbing every route shares: a JSON reply, a JSON or binary body, and the `NEXT` a route module returns for a request that is not its own |
 | `bridge/routes/events.js` | `/api/events` and `/api/subscribe`, and the polled `/api/peers`, `/api/overview`, `/api/taskboard` |
-| `bridge/routes/bridge.js` | The process itself: health, shutdown, restart, the installed Claude Code and updating it, the installed Codex (`/api/codex-version`), `/api/pairing` |
+| `bridge/routes/bridge.js` | The process itself: health, restart, the installed Claude Code and updating it, the installed Codex (`/api/codex-version`), `/api/pairing` |
 | `bridge/routes/settings.js` | `/api/prefs`, `/api/keymap`, `/api/models`, `/api/spinner/groups`, Claude Code's own settings, both CLIs' memory files, and Codex's settings and hooks |
 | `bridge/routes/notifications.js` | The notification history, marking it read, clearing it; `GET /api/attention` and Mark unread |
 | `bridge/routes/push.js` | `/api/push*`: the push endpoints (list, register, remove, test); narrower for a remote caller |

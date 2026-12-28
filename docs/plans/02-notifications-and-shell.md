@@ -17,6 +17,10 @@
 > XML from the main process and protocol activation to report which was
 > pressed, which is most of §5 and Windows-only.
 >
+> Since decided: the bridge outlives the window. `stopBridgeIfIdle()` and
+> `/api/shutdown`, which §3, §4 and Acceptance rely on, are gone; a tray must
+> not stop the bridge.
+>
 > §5 is not built, but its URL shape is: `#/session/<id>` is read on load, so
 > a worker that has to open a window lands on the right session — and a
 > `tgxcode://` handler, when it exists, has a vocabulary to route into

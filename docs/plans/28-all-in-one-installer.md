@@ -130,7 +130,7 @@ loses on every point that matters:
 app exits. That rules it out for anything that outlives the window:
 - `bridge/host.js` is meant to outlive every bridge;
 - each live `claude` has `mcp.js` on its command line by absolute path;
-- the bridge itself stays up while turns run (`stopBridgeIfIdle`).
+- the bridge itself stays up after the window closes.
 
 So Linux takes the same versioned folder, extracted with `tar` directly.
 
@@ -655,9 +655,9 @@ for someone using it. This section lists what differs from the design above, and
 **The switch, and a bug it found.** Settings runs the target's own `restart-bridge.sh`, so
 hosted turns carry on. The shell's older way to take the everyday port back asked
 `/api/shutdown` with no token, and has been answered 401 since there has been one. It now
-runs the same script. `stopBridgeIfIdle` has the same fault, so closing the window never
-stops the bridge. That was left alone: stopping it now would take the phone and any
-schedules down with the window, which is a decision and not a fix.
+runs the same script. `stopBridgeIfIdle` had the same fault, so closing the window never
+stopped the bridge. That has since been decided to be the behaviour: the bridge outlives
+the window, and both `stopBridgeIfIdle` and `/api/shutdown` are gone.
 
 **Checked.** The suite; `npm test -- --bundle`; the deploy and restart from a Windows Node
 through the real `wsl.exe`; the shell under Electron on Linux for a first start, an update,
