@@ -619,7 +619,7 @@ function createWindow() {
         if (input.key === 'F12') {
             wc.toggleDevTools();
         } else if (mod && key === 'r') {
-            wc.reloadIgnoringCache();
+            reloadWindow();
         } else if (mod && (key === '=' || key === '+')) {
             wc.setZoomLevel(Math.min(4, wc.getZoomLevel() + 0.5));
         } else if (mod && key === '-') {
@@ -800,6 +800,29 @@ const previewGuests = () => agentGuests(webContents.getAllWebContents(),
 
 function sendToShell(channel, payload) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+}
+
+/**
+ * Reload the window: Ctrl+R. That destroys every preview page, and with it whatever has
+ * been typed there, so while an agent is on any it asks first. The page opens them again
+ * afterwards (web/preview.js, restore), empty.
+ */
+async function reloadWindow() {
+    const win = mainWindow;
+    const n = previewCdp ? previewCdp.state().pages.length : 0;
+    if (n) {
+        const { response } = await dialog.showMessageBox(win, {
+            type: 'warning',
+            buttons: ['Reload', 'Cancel'],
+            defaultId: 1,
+            cancelId: 1,
+            noLink: true,
+            message: `Reloading closes ${n === 1 ? 'a page' : `${n} pages`} an agent is using in the preview.`,
+            detail: 'They open again afterwards, but anything typed in them is lost.',
+        });
+        if (response !== 0) return;
+    }
+    if (!win.isDestroyed()) win.webContents.reloadIgnoringCache();
 }
 
 function agentState() {

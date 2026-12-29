@@ -3123,6 +3123,8 @@ wireCardResize();
 // (Notifications had a third; its controls carry their own handlers now.)
 wireToolbar();
 wireServers();
+// The preview's pages from before the window reloaded, if it did.
+previewPane.restore();
 wireShortcuts();
 // The command palette: its own entries, then the Escape and click-outside it answers.
 registerBuiltins();

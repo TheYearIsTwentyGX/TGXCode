@@ -26,15 +26,18 @@ function stubShell(grants) {
 function harness(grants, waitMs = 200) {
     const answers = [];
     const shown = [];
+    const wanted = [];
     let reveals = 0;
     const deps = {
         shell: stubShell(grants),
         answer: async (body) => { answers.push(body); },
-        show: async (url) => { shown.push(url); return true; },
+        // Like the pane: a page it already has is shown again, not opened again.
+        show: async (url) => { if (!shown.includes(url)) shown.push(url); return { ok: true, url }; },
+        want: (url) => { wanted.push(url); },
         reveal: () => { reveals++; },
         waitMs,
     };
-    return { deps, answers, shown, reveals: () => reveals };
+    return { deps, answers, shown, wanted, reveals: () => reveals };
 }
 
 const later = (ms) => new Promise(r => setTimeout(r, ms));
@@ -114,6 +117,36 @@ const keepAlive = setInterval(() => {}, 1000);
         const r = await h.deps.shell.answer('https://amazon.com', 'always');
         assert.strictEqual(r.open, 'https://amazon.com/dp/1', 'the yes, however late, opens the page asked for');
         ok('no answer in a minute is `waiting`; the prompt stays and a later yes opens the page');
+    }
+
+    // Two pages on one site, one ask: the shell keeps the first URL, the window keeps both.
+    {
+        const g = new PreviewGrants();
+        const h = harness(g, 2000);
+        const one = openForAgent({ url: 'https://jobs.test/1', sessionId: 'A' }, h.deps);
+        const two = openForAgent({ url: 'https://jobs.test/2', sessionId: 'B' }, h.deps);
+        await later(20);
+        assert.strictEqual(g.list().length, 1);
+        assert.deepStrictEqual(h.wanted, ['https://jobs.test/1', 'https://jobs.test/2']);
+        const r = await h.deps.shell.answer('https://jobs.test', 'once');
+        assert.strictEqual(r.open, 'https://jobs.test/1');
+        await Promise.all([one, two]);
+        assert.deepStrictEqual(h.shown.sort(), ['https://jobs.test/1', 'https://jobs.test/2']);
+        assert.deepStrictEqual(h.answers.filter(a => a.ok).map(a => a.url).sort(), ['https://jobs.test/1', 'https://jobs.test/2']);
+        ok('two pages asked for on one site both open on the one yes');
+    }
+
+    // Where the page ended up, and why it did not open.
+    {
+        const g = new PreviewGrants();
+        const h = harness(g);
+        h.deps.show = async () => ({ ok: true, url: 'http://localhost:5173/login' });
+        await openForAgent({ url: 'http://localhost:5173/', sessionId: 'A' }, h.deps);
+        h.deps.show = async () => ({ ok: false, error: 'too many' });
+        await openForAgent({ url: 'http://localhost:5173/', sessionId: 'A' }, h.deps);
+        assert.deepStrictEqual(h.answers, [{ ok: true, outcome: 'opened', url: 'http://localhost:5173/login' },
+            { ok: false, outcome: 'failed', error: 'too many' }]);
+        ok('the agent is told where the page went, or why there is none');
     }
 
     clearInterval(keepAlive);

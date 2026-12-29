@@ -3283,6 +3283,18 @@ your keys go there, as ever. A few keys cannot be sent to the page this way
 told so. This part is the shell's: an app built before it still takes the keyboard
 on every click and keystroke until you update the desktop app.
 
+**Several pages at once.** Each address an agent opens on a site gets a tab of its own, so
+it can have several forms on the go, and move between them without changing the one you
+are looking at. A link you click never takes over a tab an agent opened; hover over a tab
+to see which session opened it. A local port keeps one tab. An agent sees the tabs you
+opened too. It cannot close any, so close the ones you are done with: at twelve it has to
+stop and ask.
+
+**Reloading the window (`Ctrl+R`) closes every page in the preview.** They open again at
+the same addresses, but anything typed in them is lost, and the agent is told so. While an
+agent is on any of them the app asks before it reloads. That question is the shell's: an
+app built before it reloads at once.
+
 Leaving the preview does not lose the page. While an agent is on a page you are
 not looking at, the conversation that opened it — or every conversation, when
 nobody is known to have — leads its dev-server chips with a blue *Agent is
@@ -3312,8 +3324,8 @@ agent connected, the preview behaves exactly as before.
 *Sites agents may open*, under the checkbox, lists every *Always allow*, each with
 **Remove**.
 
-What an agent cannot do: open or close preview pages of its own (it asks with
-`open_in_preview`), reach anything in the window but the preview's pages, or
+What an agent cannot do: open a page without asking for it (`open_in_preview`, or a new
+tab, which asks you the same way), close one, reach anything in the window but the preview's pages, or
 connect without the token the window minted — the endpoint is on `127.0.0.1` on
 the machine the window runs on, refuses web pages, and changes every time the
 setting is switched on or the app starts. One agent at a time: a second one

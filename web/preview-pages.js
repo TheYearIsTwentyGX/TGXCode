@@ -30,6 +30,15 @@
 //    which for a site had none: a dev server is in its session's port strip, and
 //    a site an agent opened was nowhere once you looked away.
 //
+//  - **Which page an address belongs to.** A local port is one page. A site is one page
+//    for the links you click, and one for each address an agent opens: an agent filling
+//    in two forms on one site needs both, and neither its next page nor your next link
+//    may take one away. The same address again is the page already open, left as it is,
+//    because loading it again would clear what was typed there.
+//
+//  - **A reload of the window.** It destroys every page, so the list is kept
+//    (`savedPages`) and the pages are opened again. What was typed in them is not.
+//
 //  - **Keep-alive.** A page an agent is attached to, or one whose site is waiting
 //    on your answer, is not dropped by the keep-alive clock. Dropping it would
 //    leave the agent holding a page that no longer exists.
@@ -132,6 +141,73 @@ export function parseAddress(text, current = null, localHost = 'localhost') {
     return current ? http(new URL(`/${t}`, current).href) : null;
 }
 
+/** How many pages agents may have open on sites at once. The user closes them; an agent cannot. */
+export const AGENT_PAGES_MAX = 12;
+
+/** Whether two addresses are the same page; the loopback names are one host. */
+export function samePage(a, b) {
+    const norm = (url) => {
+        try {
+            const u = new URL(url);
+            if (isLoopback(u.hostname)) u.hostname = 'localhost';
+            return u.href;
+        } catch { return null; }
+    };
+    const x = norm(a);
+    return x !== null && x === norm(b);
+}
+
+/**
+ * The page a site's address should be shown in, of those the pane holds. See the header.
+ *
+ * @returns {{entry: object|null, load: boolean, full?: boolean}}  `entry` null for a new
+ *   page, `load` whether to navigate the one found, `full` when an agent has too many.
+ */
+export function pageFor(entries, url, { agent = false } = {}) {
+    const list = [...entries];
+    const here = list.find(e => (agent || e.agent) && samePage(e.url, url))
+        || list.find(e => e.agent && samePage(e.asked, url));
+    if (here) return { entry: here, load: false };
+    if (agent) return { entry: null, load: false, full: list.filter(e => e.agent).length >= AGENT_PAGES_MAX };
+    const mine = list.find(e => e.base === originOf(url) && !e.agent);
+    return { entry: mine || null, load: Boolean(mine) };
+}
+
+/** A key for a new page on a site: its origin, or that and a number. */
+export function siteKey(entries, origin) {
+    const taken = new Set([...entries].map(e => e.key));
+    if (!taken.has(origin)) return origin;
+    for (let n = 2; ; n++) if (!taken.has(`${origin}#${n}`)) return `${origin}#${n}`;
+}
+
+const SAVED = ['key', 'port', 'base', 'url', 'asked', 'title', 'pageTitle', 'sessionId', 'runId', 'agent'];
+
+/** The pane's pages as text, to open them again after the window reloads. */
+export function savedPages(entries, activeKey = null) {
+    return JSON.stringify([...entries].map(e => ({
+        ...Object.fromEntries(SAVED.map(k => [k, e[k] ?? null])), active: e.key === activeKey,
+    })));
+}
+
+/**
+ * What savedPages wrote, with each page's `url` the one to open. A site's page that had
+ * wandered to another site goes back to its own: the shell let this pane show that one,
+ * and restoring asks it for nothing new.
+ */
+export function readSavedPages(text) {
+    let list;
+    try { list = JSON.parse(text); } catch { return []; }
+    if (!Array.isArray(list)) return [];
+    return list.filter(p => p && (p.port ? Number.isInteger(p.port) && p.key === p.port
+        : typeof p.key === 'string' && p.base && originOf(p.base) === p.base))
+        .map((p) => {
+            const u = originOf(p.url) && new URL(p.url);
+            const home = u && (p.port ? isLoopback(u.hostname) && Number(u.port) === p.port : u.origin === p.base);
+            if (home) return p;
+            return { ...p, url: p.port ? `http://localhost:${p.port}/` : (originOf(p.asked) === p.base ? p.asked : p.base) };
+        });
+}
+
 /**
  * Whether the keep-alive clock must leave a page alone. `page` is
  * `{wcId, url, base}`; `agent` is the shell's state for the preview
@@ -171,6 +247,7 @@ export function pageRows(entries, { agent = null, activeKey = null, sessionName 
             sessionId: e.sessionId || null,
             session: e.sessionId ? (sessionName(e.sessionId) || null) : null,
             agent: controlled,
+            opened: Boolean(e.agent),
             asking: Boolean(agent && (agent.asks || []).some(a => mine.has(a.origin))),
             active: e.key === activeKey,
         });
