@@ -900,7 +900,7 @@ Two rules worth knowing before you send a patch:
 | `web/boards/taskboard.js` | The task board — the held order (`tbRememberOrder`/`tbHold`), the four columns, the focused view and acting on a card |
 | `web/search.js` | Search transcripts — the full-text panel (Ctrl+Shift+F, or Enter in the bar's filter), results grouped by session, and the jump that opens a session at a hit's turn |
 | `web/drafts.js` | The drafts panel — sessions set up but not started — in Preact: opening it, the badge, a column per project once there are two, and Start, Edit, Send to orchestrator and Delete on a card |
-| `web/shell-update.js` | The desktop shell's updates as the page sees them: the updater's state, the build's hash against the checkout's, the badge on the Settings button and its toasts |
+| `web/shell-update.js` | The desktop shell's updates as the page sees them: the updater's state, the build's hash against the checkout's, the badge on the Settings button, the pill in the Settings contents and its toasts |
 | `web/phone-installs.js` | The phone-installs pill in the bar and its popover (state, progress, Retry/Cancel/Copy), and one toast per APK rewritten in place from the `phone_install` events |
 | `web/schedules.js` | The schedules panel — sessions that start on a clock — in Preact: opening it, the badge, Active/Paused/Done bands in a column per project, and Run now, Pause, Edit, Delete and an event trigger's Deliveries on a card |
 | `web/snippets/` | Canned messages and the buttons that send them, one module per surface, in Preact on web/rail.js's pattern. Same top-level rule as `composer/`; load-time listeners are in `wireSnippets()` |

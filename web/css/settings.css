@@ -149,6 +149,18 @@
 /* A narrower right side than left: the contents column is 152px, and with an
    even 12px both sides "Session status line" wrapped onto a second line. */
 .settings-toc-link { padding-top: var(--sp-2); padding-bottom: var(--sp-2); padding-right: var(--sp-4); }
+/* An update is waiting (web/shell-update.js): on the Updates entry, or on its
+   category while that is collapsed. */
+.settings-toc-pill {
+    display: inline-block;
+    margin-left: var(--sp-4);
+    padding: 0 var(--sp-4);
+    border-radius: var(--pill);
+    font: 500 var(--fs-xs)/1.5 var(--sans);
+    color: var(--on-blue-cont);
+    background: var(--blue-cont);
+}
+.settings-toc-cat.on .settings-toc-pill { display: none; }
 
 .settings-picks { display: flex; flex-wrap: wrap; gap: var(--sp-5); margin-top: var(--sp-6); }
 .settings-pick { display: flex; flex-direction: column; gap: var(--sp-2); }

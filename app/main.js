@@ -33,6 +33,7 @@ const { sendKey, holdFocus, takeBackKey } = require('./preview-input');
 const { PreviewGrants, originOf, popupBounds, previewUserAgent, embeddedSignInRefusal } = require('./preview-grants');
 const { agentGuests, isLoginPartition, mayGo } = require('./login-view');
 const { Updater } = require('./updater');
+const { psQuote, relaunchArgs, takeLock } = require('./update-feed');
 const { Readable } = require('stream');
 const { guardWillFrameNavigate, installBackstop } = require('./frame-guard');
 const {
@@ -694,7 +695,13 @@ app.setAppUserModelId('com.tgxcode.desktop');
 // activator Windows has no way to tell us *which* notification was clicked, so
 // the most this can do is raise what is already open. A click on a toast still on
 // screen goes to the renderer instead and does land on the right conversation.
-const isOnlyInstance = app.requestSingleInstanceLock();
+//
+// A copy the installer started waits for the one it replaces — see takeLock.
+const isOnlyInstance = takeLock({
+    tryLock: () => app.requestSingleInstanceLock(),
+    sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+    updated: process.argv.includes('--updated'),
+});
 if (!isOnlyInstance) app.quit();
 else app.on('second-instance', () => raise(mainWindow));
 
@@ -1215,11 +1222,28 @@ function launchInstaller(file, args) {
 
         function elevate(err) {
             if (!err || !['EACCES', 'EPERM', 'UNKNOWN'].includes(err.code)) return reject(err);
-            const q = (t) => `'${String(t).replace(/'/g, "''")}'`;
-            const ps = `Start-Process -FilePath ${q(file)} -ArgumentList ${args.map(q).join(',')} -Verb RunAs`;
+            const ps = `Start-Process -FilePath ${psQuote(file)} -ArgumentList ${args.map(psQuote).join(',')} -Verb RunAs`;
             execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true },
                 (e2) => (e2 ? reject(new Error('elevation was declined or failed')) : resolve()));
         }
+    });
+}
+
+/**
+ * Start the watcher that reopens the app if the installer does not (relaunchArgs),
+ * and resolve once it is running on its own. Its working directory is the cache,
+ * because one inside the install would hold it open under the installer.
+ */
+function launchRelaunchHelper(installer, cacheDir) {
+    const args = relaunchArgs({
+        oldPid: process.pid, installer, exe: process.execPath, log: path.join(cacheDir, 'relaunch.log'),
+    });
+    return new Promise((resolve, reject) => {
+        execFile('powershell.exe', args, { windowsHide: true, cwd: cacheDir, timeout: 10 * 1000 }, (err) => {
+            if (!err) return resolve();
+            shellLog(`could not start the relaunch helper: ${err.killed ? 'it took too long' : `exit ${err.code}`}`);
+            reject(err);
+        });
     });
 }
 
@@ -1233,6 +1257,7 @@ function updaterDisabledReason() {
 function createUpdater() {
     const userData = app.getPath('userData');
     const local = process.env.LOCALAPPDATA || app.getPath('temp');
+    const cacheDir = path.join(local, 'tgxcode-updater');
     const reason = updaterDisabledReason();
     const u = new Updater({
         installedVersion: app.getVersion(),
@@ -1240,13 +1265,18 @@ function createUpdater() {
         enabled: !reason,
         disabledReason: reason,
         defaultFolder: VIA_WSL ? path.join(local, 'TGXCode-updates') : '',
-        cacheDir: path.join(local, 'tgxcode-updater'),
+        cacheDir,
         getSettings: () => titlebar.readPrefs(userData).updates,
         saveSettings: (s) => titlebar.writePrefs(userData, { updates: s }),
         fetchText,
         download: downloadTo,
         launchInstaller,
-        quit: () => app.quit(),
+        launchHelper: (file) => launchRelaunchHelper(file, cacheDir),
+        // The installer is waiting for this process, and so is the copy it starts.
+        quit: () => {
+            setTimeout(() => app.exit(0), 5000);
+            app.quit();
+        },
     });
     u.on('state', (st) => sendToShell('updates-state', st));
     return u;

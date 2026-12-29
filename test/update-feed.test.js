@@ -126,6 +126,36 @@ releaseDate: '2026-11-01T12:00:00.000Z'
     assert.deepStrictEqual(feed.installerArgs({ restart: true }), ['--updated', '/S', '--force-run']);
     ok('only a restart asks the installer to start the app again');
 
+    // ── coming back after a restart ──
+    assert.strictEqual(feed.psQuote("C:\\O'Brien\u2019s"), "'C:\\O''Brien\u2019\u2019s'");
+    const script = feed.relaunchScript({
+        oldPid: 4242, installer: "C:\\it's here\\TGXCode-Setup-1.0.6.exe",
+        exe: "C:\\it's here\\TGXCode.exe", log: "C:\\it's here\\relaunch.log",
+    });
+    assert.ok(script.includes("$exe = 'C:\\it''s here\\TGXCode.exe'"));
+    assert.ok(script.includes("$log = 'C:\\it''s here\\relaunch.log'"));
+    assert.ok(script.includes("$setup = 'TGXCode-Setup-1.0.6'"));
+    assert.ok(script.includes('$old = 4242;'));
+    assert.ok(!/["\r\n]/.test(script), 'one line, no double quotes: it is one command-line argument');
+    assert.ok(feed.relaunchScript({ oldPid: '1; calc', installer: 'a.exe', exe: 'b.exe', log: 'l' }).includes('$old = 0;'));
+    const args = feed.relaunchArgs({ oldPid: 1, installer: "C:\\it's\\a.exe", exe: 'C:\\x.exe', log: 'C:\\l' });
+    assert.strictEqual(args.length, 4);
+    assert.ok(args[3].includes("$setup = ''a''") && args[3].endsWith(`"'`), 'the script, quoted once more');
+    ok('the relaunch helper quotes its paths and takes nothing else in');
+
+    {
+        const lock = (freeAfter, updated) => {
+            let slept = 0;
+            const got = feed.takeLock({ tryLock: () => slept >= freeAfter, sleep: (ms) => { slept += ms; }, updated });
+            return { got, slept };
+        };
+        assert.deepStrictEqual(lock(0, true), { got: true, slept: 0 });
+        assert.deepStrictEqual(lock(3000, true), { got: true, slept: 3000 });
+        assert.deepStrictEqual(lock(Infinity, true), { got: false, slept: 20000 });
+        assert.deepStrictEqual(lock(3000, false), { got: false, slept: 0 });
+        ok('an updated copy waits for the old one to let go; a second launch does not');
+    }
+
     // ── the hash ──
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tgx-feed-'));
     const f = path.join(dir, 'a.bin');
