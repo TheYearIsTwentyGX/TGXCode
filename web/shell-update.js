@@ -2,8 +2,8 @@
 // state (app/updater.js, over the preload), what this shell was built from, and
 // what a shell built from the bridge's checkout would be (GET /api/shell-build).
 //
-// One store, because two things draw it — Settings → Updates and the badge on
-// the Settings button — and the shell pushes its state on one IPC channel, which
+// One store, because several things draw it — Settings → Updates, the badge on
+// the Settings button and the pill in the Settings contents — and the shell pushes its state on one IPC channel, which
 // should be listened to once, not once per time the card is opened.
 //
 // **Why the page compares at all.** `web/` is live and `app/` is packaged, so a
@@ -18,7 +18,7 @@
 
 import { get, post } from './api.js';
 import { dom, toast } from './dom.js';
-import { openSettingsAt } from './settings/index.js';
+import { openSettingsAt, repaintSettingsToc } from './settings/index.js';
 
 const shell = () => window.claudeShell && window.claudeShell.updates;
 
@@ -49,6 +49,7 @@ export function subscribe(fn) {
 
 function changed() {
     paintBadge();
+    repaintSettingsToc();
     maybeToast();
     for (const fn of subs) fn(store);
 }
@@ -135,11 +136,15 @@ export async function buildUpdate() {
 
 // ── the badge and the one toast ──
 
-/** What the badge has to say, or '' — the same words as its tooltip. */
-function badgeWhy() {
+/**
+ * What the badge has to say, or '' — the same words as its tooltip. The pill in
+ * the Settings contents asks here too, so the two cannot disagree.
+ */
+export function badgeWhy() {
     const st = store.state;
     if (st && st.enabled && st.ready) return `TGXCode ${st.available.version} is ready — restart to update`;
-    if (st && st.enabled && st.phase === 'available') return `TGXCode ${st.available.version} is available`;
+    if (st && st.enabled && (st.phase === 'available'
+        || (st.phase === 'downloading' && st.relation === 'newer'))) return `TGXCode ${st.available.version} is available`;
     if (shellStale()) return 'The desktop shell is older than this checkout';
     return '';
 }

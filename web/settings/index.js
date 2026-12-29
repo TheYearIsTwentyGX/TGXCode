@@ -27,6 +27,7 @@ import { dom, toast } from '../dom.js';
 import { noteHome, shortPath } from '../format.js';
 import * as keys from '../keys.js';
 import { state } from '../state.js';
+import { badgeWhy } from '../shell-update.js';
 import { termPane } from '../term-pane.js';
 import { syncPreviewAgent } from '../preview-agent.js';
 import { applyLayout } from '../layout.js';
@@ -522,8 +523,21 @@ function renderSettingsToc() {
     paintSettingsToc();
 }
 
+/**
+ * The contents again, because an update turned up while Settings was open.
+ * Nothing when there is no list on screen to redraw.
+ */
+export function repaintSettingsToc() {
+    const s = state.settings;
+    if (s.open && s.data && !s.error) paintSettingsToc();
+}
+
 function paintSettingsToc() {
     const active = state.settings.toc;
+    // On the Updates entry, and on its category for when that is collapsed —
+    // settings.css hides the category's while the entry is there to carry it.
+    const why = badgeWhy();
+    const pill = (on) => (on && why ? html`<span class="settings-toc-pill" title=${why}>Update</span>` : null);
     const here = settingsCategory();
     const jump = (id) => {
         const node = document.getElementById(id);
@@ -537,13 +551,15 @@ function paintSettingsToc() {
         items.push(html`<button key=${`cat:${cat.key}`} type="button"
             class=${open ? 'settings-toc-cat on' : 'settings-toc-cat'}
             aria-expanded=${String(open)} data-cat=${cat.key}
-            onClick=${() => selectSettingsCategory(cat.key)}>${cat.title}</button>`);
+            onClick=${() => selectSettingsCategory(cat.key)}>${cat.title}${
+                pill(mine.some(g => g.section === 'updates'))}</button>`);
         if (!open) continue;
         for (const group of mine) {
             const id = group.anchor || group.section;
             items.push(html`<button key=${id} type="button" data-for=${id}
                 class=${id === active ? 'settings-toc-link on' : 'settings-toc-link'}
-                onClick=${() => jump(`set-g-${id}`)}>${group.tocTitle || group.title}</button>`);
+                onClick=${() => jump(`set-g-${id}`)}>${group.tocTitle || group.title}${
+                    pill(group.section === 'updates')}</button>`);
         }
     }
     paint(dom.setToc, items);

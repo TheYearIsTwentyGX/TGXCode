@@ -4067,6 +4067,13 @@ old copy before it writes the new one, so the app may not start. The installer i
 `%LOCALAPPDATA%\tgxcode-updater`, and running it, or `install.ps1`, puts things right. Your
 profile is untouched either way, and so is anything in the bridge.
 
+**When the app does not come back.** After *Restart to update* the installer starts the
+new version itself. In case it does not, a hidden helper waits for the installer to
+finish and starts the app if it is not open, and a new version that finds the old one
+still closing waits for it rather than quitting. What the helper saw is in
+`%LOCALAPPDATA%\tgxcode-updater\relaunch.log`. Installing as you quit leaves the app
+closed, as you asked.
+
 **Your settings survive.** localStorage is in `%APPDATA%\tgxcode`, which an install
 leaves alone. So is `config.json` there, which the first launch of an updatable build
 copies from the one baked into the app, so that no update can move the bridge. To
