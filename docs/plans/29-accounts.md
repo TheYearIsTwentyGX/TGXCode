@@ -9,8 +9,8 @@
 > Design note. The user asked for logins managed inside the app: several per provider, a
 > choice when a chat starts, a choice per orchestrator worker with a switch to force the
 > orchestrator's own, and login links opened in the preview with the code pulled for you.
-> S0, the spike, is done; *S0 findings* says what was measured. Three questions are still
-> with the user, under *Still open*.
+> S0, the spike, S1 and S2 are done; *S0 findings* says what was measured. The three questions
+> it left for the user are answered under *Decided*.
 
 ## The idea
 
@@ -55,8 +55,7 @@ One attempt per provider at a time: `starting → waiting → done | failed | ca
 - **Claude:** the control request `claude_authenticate` gives an `automaticUrl`, which
   returns to the CLI's own localhost listener, so there is no code to copy. The
   `manualUrl` is the fallback: its last page has `code` and `state` in its address, which
-  the preview can read without reading the page. After that, a paste box, then
-  `claude auth login` in a terminal pane.
+  the sign-in view can read without reading the page. After that, a paste box.
 - **Codex:** `account/login/start` with `chatgpt`, which returns to `127.0.0.1:1455`, or
   `chatgptDeviceCode`, which gives a code to type.
 - **The login tab needs its own cookies.** `persist:preview` may already be signed in as
@@ -139,26 +138,52 @@ with OAuth.
 asks for the account's environment at every spawn and lays it over the adapter's; the
 session's terminal pane and the standing line ask the same way. Known limits:
 
-- **Nothing adds an account yet.** That is S2, with the picker. Until then drafts,
-  templates and schedules start on the default, and so do workers until S4.
+- **Templates and workers start on the default** until S4.
 - **A `claude` typed in an account's terminal pane** makes a session with no flag, so the
   app resumes it on the built-in account.
 - **`settings.json` is shared**, so an `env` block or `apiKeyHelper` in it outranks a login
   on every account.
-- **Codex set to keep its login in the system keyring** has not been looked at. S2 should
-  check it before offering a second Codex account.
+- **Codex set to keep its login in the system keyring** has still not been looked at. Two
+  accounts might share one entry there.
 - **An agent's own memory and plans are reached through the links.** Only the login files
-  are denied to it. To be tried by hand with a real second account in S2.
+  are denied to it. Still to be tried by hand with a real second account.
 - **Removing an account closes its idle processes** and refuses while anything else runs in
   its directory, which it reads from `/proc`. Without one it sees only this bridge's own.
 
-## Still open
+## S2 as built
 
-1. **The pill:** follow the open chat's account, with a dot for each other one
-   (*recommended*), or show every account's numbers?
-2. **Workers by default:** may the orchestrator choose (*recommended*), or always its own
-   account?
-3. **Shared or separate:** share chats, settings, skills and MCP servers (*recommended*), or
-   keep each account apart? Apart, a chat could not move between accounts, and
-   `bridge/sessions.js` would have to index several projects directories. S1 keeps the
-   choice in one place, `bridge/account-homes.js`.
+`bridge/account-login.js` runs the sign-in, `web/account-login.js` is its dialog,
+`web/settings/accounts.js` the Settings group, and `app/login-view.js` the view the page is
+shown in. What turned out differently from the plan above:
+
+- **The last page's address is enough by itself.** It holds `code` and `state`, and asking
+  the CLI's own listener for it finishes the sign-in. So the bridge replays it, for Claude
+  and Codex alike, and only when it is this attempt's `redirect_uri` with this attempt's
+  `state`. A `code#state` pasted from Claude's other page goes to `claude_oauth_callback`.
+- **A refused code ends the sign-in.** The CLI gives up on the attempt, so there is nothing
+  to retry; the dialog offers to start again.
+- **An account exists only once somebody has signed in to it.** Until then its directory
+  carries a marker, and a later sign-in clears away any that was abandoned.
+- **`claude auth status --json` exits 1 when signed out**, with the same JSON on stdout. The
+  answer is read, not the exit code.
+- **The page is in the dialog, not in the preview pane.** The preview keeps its cookies and
+  an agent can drive it. The view has a cookie jar in memory, one per attempt. The endpoint
+  an agent drives lists only guests in the preview's own session, and everything it can do
+  to a page, typing a secret included, goes through that list. `test/preview-cdp.test.js`
+  holds that.
+- **There is no terminal fallback.** `claude auth login` in a pane would need the account's
+  directory in its environment before the account exists, and the paste box covers the case
+  it was for.
+
+**Not measured**, because each needs a real second account: a sign-in carried to its end, the
+names `claude auth status` gives to who signed in (`email`, `orgName` and
+`subscriptionType` are assumed), and the view on a real desktop build.
+
+## Decided
+
+By the user:
+
+1. **The pill** follows the open chat's account, with a coloured dot for each other one.
+2. **Workers:** the orchestrator may choose by default. The user can switch to *Always the
+   orchestrator's account*.
+3. **Shared:** accounts share chats, settings, skills and MCP servers.

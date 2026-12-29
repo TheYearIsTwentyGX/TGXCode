@@ -40,7 +40,7 @@ function fresh() {
     return new Drafts();
 }
 
-const FIELDS = ['id', 'cwd', 'prompt', 'title', 'model', 'effort', 'permissionMode',
+const FIELDS = ['account', 'id', 'cwd', 'prompt', 'title', 'model', 'effort', 'permissionMode',
     'runtime', 'test', 'createdAt', 'updatedAt'];
 
 // --- the round trip ------------------------------------------------------

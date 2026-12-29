@@ -1,8 +1,8 @@
 'use strict';
 
-// `/api/accounts`: the Claude and Codex accounts sessions can run on. The list is
-// bridge/accounts.js and each one's directory bridge/account-homes.js. Signing in is
-// stage 2 of docs/plans/29-accounts.md, so nothing here adds one yet.
+// `/api/accounts`: the Claude and Codex accounts sessions can run on, and signing in to
+// one. The list is bridge/accounts.js, each one's directory bridge/account-homes.js, and
+// the sign-in bridge/account-login.js.
 //
 // **The GET is open to a remote caller and says less to it.** Picking the account a
 // chat runs on is as fair from a phone as picking its model. Whose email it is is not
@@ -15,6 +15,7 @@
 const fs = require('fs');
 
 const homes = require('../account-homes');
+const runtimes = require('../runtimes');
 const { COLOR_RE, isBuiltin } = require('../accounts');
 const { broadcast } = require('../events');
 const { NEXT, readJson, send } = require('../http');
@@ -24,9 +25,10 @@ const VACATE_MS = 5000;
 
 let accounts = null;
 let pool = null;
+let logins = null;
 
 function init(deps) {
-    ({ accounts, pool } = deps);
+    ({ accounts, pool, logins } = deps);
 }
 
 /** An account as it goes out. Built field by field, so nothing else can ride along. */
@@ -80,9 +82,52 @@ async function vacate(account) {
     return true;
 }
 
+/** `/api/accounts/login…`: refused to a remote caller, all of it, in remoteRefusal(). */
+async function login(req, res, seg) {
+    if (!seg[3]) {
+        if (req.method === 'GET') return send(res, 200, { logins: logins.list() });
+        if (req.method !== 'POST') return NEXT;
+        const body = await readJson(req);
+        const runtime = body.runtime == null ? runtimes.DEFAULT : body.runtime;
+        const method = body.method == null ? 'browser' : body.method;
+        if (typeof runtime !== 'string' || !runtimes.known(runtime)) return send(res, 400, { error: `unknown runtime: ${runtime}` });
+        if (method !== 'browser' && !(method === 'device' && runtime === 'codex')) {
+            return send(res, 400, { error: 'method must be "browser", or "device" for Codex' });
+        }
+        if (body.label != null && typeof body.label !== 'string') return send(res, 400, { error: 'label must be a string' });
+        try {
+            return send(res, 200, { login: await logins.start({ runtime, method,
+                accountId: body.account || null, label: body.label || null }) });
+        } catch (err) {
+            if (err.attempt) return send(res, 409, { error: err.message, code: err.code, login: err.attempt });
+            throw err;
+        }
+    }
+    if (seg[4] === 'answer' && !seg[5] && req.method === 'POST') {
+        const body = await readJson(req);
+        return send(res, 200, { login: await logins.submit(seg[3], body.answer) });
+    }
+    if (seg[4]) return NEXT;
+    if (req.method === 'GET') {
+        const one = logins.get(seg[3]);
+        return one ? send(res, 200, { login: one }) : send(res, 404, { error: 'no such sign-in', code: 'unknown-login' });
+    }
+    if (req.method === 'DELETE') return send(res, 200, { login: await logins.cancel(seg[3]) });
+    return NEXT;
+}
+
 async function handle(req, res, url, pathname, seg, who) {
-    if (seg[1] !== 'accounts' || seg.length > 3) return NEXT;
+    if (seg[1] !== 'accounts') return NEXT;
     try {
+        if (seg[2] === 'login') return await login(req, res, seg);
+        if (seg[3] === 'check' && !seg[4] && req.method === 'POST') {
+            try { return send(res, 200, { account: accountOut(await logins.check(seg[2]), who) }); } catch (err) {
+                if (err.status) throw err;
+                // The CLI is missing or would not say. Nothing about the account changed.
+                return send(res, 502, { error: err.message, code: 'check-failed' });
+            }
+        }
+        if (seg.length > 3) return NEXT;
         if (!seg[2]) {
             if (req.method !== 'GET') return NEXT;
             return send(res, 200, payload(who));

@@ -115,13 +115,35 @@ let bridge = null;
     for (const [m, b] of [['PATCH', { label: 'x' }], ['DELETE', undefined]]) {
         assert.strictEqual((await call(m, `/api/accounts/${W}`, b, PHONE())).status, 403);
     }
-    ok('a phone can list accounts, without whose they are, and change none');
+    for (const [m, p] of [['GET', 'login'], ['POST', 'login'], ['GET', 'login/x'], ['POST', 'login/x/answer'], ['DELETE', 'login/x'], ['POST', `${W}/check`]]) {
+        assert.strictEqual((await call(m, `/api/accounts/${p}`, m === 'POST' ? {} : undefined, PHONE())).status, 403, `${m} ${p}`);
+    }
+    assert.strictEqual((await call('GET', '/api/accounts/login')).status, 200);
+    assert.strictEqual((await call('POST', '/api/accounts/login', { runtime: 'claude', method: 'device' })).status, 400);
+    ok('a phone can list accounts, without whose they are, and neither change one nor sign in');
 
     assert.strictEqual((await call('PATCH', `/api/accounts/${W}`, { color: 'red' })).status, 400);
     assert.strictEqual((await call('PATCH', '/api/accounts/nope', { label: 'x' })).status, 404);
     r = await call('PATCH', `/api/accounts/${W}`, { label: 'Job', isDefault: true });
     assert.deepStrictEqual([r.body.account.label, r.body.account.isDefault], ['Job', true]);
     ok('an account is renamed and made the default');
+
+    const draft = { cwd: tmp, prompt: 'later', test: true };
+    assert.strictEqual((await call('POST', '/api/drafts', { ...draft, account: X })).status, 400);
+    r = await call('POST', '/api/drafts', { ...draft, account: W });
+    const kept = r.body.draft;
+    assert.strictEqual(kept.account, W);
+    r = await call('PATCH', `/api/drafts/${kept.id}`, { runtime: 'codex' });
+    assert.strictEqual(r.body.draft.account, null, 'the other runtime has no such account');
+    assert.strictEqual((await call('PATCH', `/api/drafts/${kept.id}`, { account: W })).status, 400);
+    r = await call('PATCH', `/api/drafts/${kept.id}`, { runtime: 'claude', account: W });
+    assert.strictEqual(r.body.draft.account, W);
+    const sched = { ...draft, cron: '0 2 * * *', enabled: false };
+    assert.strictEqual((await call('POST', '/api/schedules', { ...sched, account: X })).status, 400);
+    r = await call('POST', '/api/schedules', { ...sched, account: W });
+    assert.strictEqual(r.body.schedule.account, W, r.text);
+    const when = r.body.schedule.id;
+    ok('a draft and a schedule keep an account of their own runtime');
 
     const start = (extra) => call('POST', '/api/sessions', { cwd: tmp, prompt: 'hi', test: true, ...extra });
     r = await start({ account: 'nope' });
@@ -181,6 +203,11 @@ let bridge = null;
     ok('an account with a turn running is not removed; idle processes on it are closed and it goes');
 
     const n = all().length;
+    r = await call('POST', `/api/drafts/${kept.id}/start`, {});
+    assert.deepStrictEqual([r.status, /removed/.test(r.body.error)], [400, true], r.text);
+    r = await call('POST', `/api/schedules/${when}/run`, {});
+    assert.ok(/removed/.test(r.text), r.text);
+    assert.strictEqual(all().length, n, 'neither ran on another login');
     r = await call('POST', `/api/sessions/${s1}/send`, { text: 'hello?' });
     assert.deepStrictEqual([r.status, r.body.code], [409, 'account-missing'], r.text);
     r = await call('POST', `/api/sessions/${s1}/account`, { account: 'claude' });

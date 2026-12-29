@@ -34,6 +34,7 @@ import { html, render } from '../vendor/preact.js';
 import { icon } from '../boards/parts.js';
 import * as keys from '../keys.js';
 import { staleFor } from '../quota.js';
+import { accountById, accountGone, accountsOf, runtimeOf, several, switchAccount } from '../accounts.js';
 import { state } from '../state.js';
 import { notePrRepo } from '../pr-refs.js';
 import { renderHeaderReview, reviewChip, reviewKey, toggleHeaderReview } from '../pr-review.js';
@@ -497,6 +498,25 @@ export function renderHeader() {
             >${s.worktree ? s.worktree.name : branch}</span>`);
     }
     if (s.model) bits.push(sep('model'), html`<span key="model">${shortModel(s.model)}</span>`);
+    // Which login it runs on, once there is a choice, and always when the one it had is
+    // gone: it takes no message until it is given another.
+    if (can('send', s) && s.account && (several(runtimeOf(s)) || accountGone(s))) {
+        const on = accountById(s.account);
+        const move = async (e) => {
+            const to = e.currentTarget.value;
+            e.currentTarget.blur();
+            await switchAccount(s, to);
+            if (state.current === s) renderHeader();
+        };
+        bits.push(sep('account'), html`<span key="account" class="acct-chip" data-gone=${on ? null : '1'}
+            title=${on ? 'The account this chat runs on. Pick another to move it; the conversation carries on.'
+                : 'The account this chat ran on was removed. Pick one for it to carry on.'}>
+            <span class="acct-dot" style=${on && on.color ? `background: ${on.color}` : ''}></span>
+            <select aria-label="Account" value=${on ? on.id : ''} onChange=${move}>
+                ${on ? null : html`<option value="" disabled>Pick an account</option>`}
+                ${accountsOf(runtimeOf(s)).map(a => html`<option key=${a.id} value=${a.id}>${a.label}</option>`)}
+            </select></span>`);
+    }
     // Code Mode (experimental) is the session's for life: shown, never toggled.
     if (s.codeMode) {
         bits.push(sep('code-mode'), html`<span key="code-mode" class="code-mode-chip"

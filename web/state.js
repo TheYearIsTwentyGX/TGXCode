@@ -65,6 +65,8 @@ export const state = {
     // never more than a handful of these, so the walk is over them instead. Ids
     // rather than events: a result landing rebuilds the event in place.
     plans: new Set(),
+    // The Claude and Codex accounts, from GET /api/accounts. See web/accounts.js.
+    accounts: [],
     // Settings for the open session's directory, from the bridge. Null until a
     // session is opened, when BOOT_PREFS is the answer.
     prefs: null,

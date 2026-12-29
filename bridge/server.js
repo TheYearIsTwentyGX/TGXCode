@@ -58,6 +58,7 @@ const attention = require('./attention');
 const { Beacon } = require('./beacon');
 const { Accounts, builtinId } = require('./accounts');
 const accountHomes = require('./account-homes');
+const { AccountLogins } = require('./account-login');
 const { KeepAwake } = require('./keepawake');
 const { PhoneInstalls } = require('./phone-installs');
 const { SudoAsks, sessionKey } = require('./sudo');
@@ -102,6 +103,7 @@ const CLIENT_HEADERS = ['x-tgxcode-client', 'x-claude-sessions-client'];
 
 const flags = new Flags();
 const accounts = new Accounts();
+const logins = new AccountLogins({ accounts });
 // How the person using the app wants it to behave, from their own file and from
 // whatever the project they are looking at overrides — see bridge/prefs.js.
 const prefs = new Prefs();
@@ -1006,7 +1008,7 @@ const runtimeMeters = { codex: codexQuota };
 
 const ROUTE_DEPS = {
     runtimeVersions, runtimeMeters,
-    accounts, index, spend, searchWarmer, pool, registry, flags, prefs, claudeConfig, claudeDocs, codexConfig,
+    accounts, logins, index, spend, searchWarmer, pool, registry, flags, prefs, claudeConfig, claudeDocs, codexConfig,
     hookScripts, hookSources,
     spinner, suggestions,
     beacon, drafts, later, standing, snippetStore, templates, schedules, claudeVersion, terminals,
@@ -1219,6 +1221,10 @@ pool.assignAccount = (id, runtime, asked) => {
     const a = asked ? accounts.require(asked, runtime) : accounts.defaultFor(runtime);
     if (a.id !== builtinId(runtime)) flags.set(id, { account: a.id });
 };
+// A sign-in moving on, without the address it is at: every window hears this.
+logins.on('changed', (a) => broadcast('account-login', { id: a.id, runtime: a.runtime, state: a.state,
+    accountId: a.accountId, error: a.error, code: a.code }));
+logins.on('accounts', () => broadcast('accounts-changed', { at: Date.now() }));
 // A session that was named by its runtime keeps the account it was started on.
 pool.on('minted', ({ from, to }) => {
     const { account } = flags.get(from);
@@ -1970,6 +1976,7 @@ let shuttingDown = false;
 function shutdown(code = 0) {
     if (shuttingDown) return;
     shuttingDown = true;
+    logins.close();
     try {
         const { stillRunning, held } = pool.shutdown();
         if (held) {

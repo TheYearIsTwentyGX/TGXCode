@@ -31,6 +31,7 @@ const titlebar = require('./titlebar');
 const { PreviewCdp } = require('./preview-cdp');
 const { sendKey, holdFocus, takeBackKey } = require('./preview-input');
 const { PreviewGrants, originOf, popupBounds, previewUserAgent, embeddedSignInRefusal } = require('./preview-grants');
+const { agentGuests, isLoginPartition, mayGo } = require('./login-view');
 const { Updater } = require('./updater');
 const { Readable } = require('stream');
 const { guardWillFrameNavigate, installBackstop } = require('./frame-guard');
@@ -574,13 +575,23 @@ function createWindow() {
         webPreferences.nodeIntegrationInSubFrames = false;
         webPreferences.contextIsolation = true;
         webPreferences.webSecurity = true;
-        params.partition = PREVIEW_PARTITION;
+        // A sign-in keeps the partition it asked for, in memory and out of an agent's
+        // reach: app/login-view.js. Both places are set, because the guest is made from
+        // webPreferences and the attribute is only where those came from.
+        const login = isLoginPartition(params.partition);
+        if (login) setUpLoginSession(params.partition);
+        else params.partition = PREVIEW_PARTITION;
+        webPreferences.partition = params.partition;
         // A <webview> without `allowpopups` has `window.open` return null before
         // any handler sees it, so pop-ups and target=_blank links did nothing at
         // all. They are let through here, and decided one by one by the guest's
         // setWindowOpenHandler below. Not as the attribute in web/preview.js: the
         // page is served live, and would switch this on under an older shell.
         webPreferences.disablePopups = false;
+        if (login) {
+            if (!mayGo(params.src)) event.preventDefault();
+            return;
+        }
         if (!isPreviewable(params.src) && params.src !== 'about:blank') event.preventDefault();
     });
 
@@ -777,13 +788,8 @@ function isPreviewable(url) {
 let previewCdp = null;
 let activeGuestId = null;   // the guest on screen, listed first so Playwright picks it
 
-function previewGuests() {
-    const part = session.fromPartition(PREVIEW_PARTITION);
-    const all = webContents.getAllWebContents()
-        .filter(wc => !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === part);
-    all.sort((a, b) => (b.id === activeGuestId) - (a.id === activeGuestId));
-    return all;
-}
+const previewGuests = () => agentGuests(webContents.getAllWebContents(),
+    session.fromPartition(PREVIEW_PARTITION), activeGuestId);
 
 function sendToShell(channel, payload) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -832,7 +838,7 @@ function ensurePreviewCdp() {
 const previewPopups = new WeakSet();
 let PREVIEW_UA = '';   // the preview's user agent; set by setUpPreviewSession
 
-function popupWindowOptions(features) {
+function popupWindowOptions(features, partition = PREVIEW_PARTITION) {
     const { width, height } = popupBounds(features);
     return {
         width,
@@ -842,7 +848,7 @@ function popupWindowOptions(features) {
         backgroundColor: '#ffffff',
         icon: path.join(__dirname, VIA_WSL ? 'icon.ico' : 'icon.png'),
         webPreferences: {
-            partition: PREVIEW_PARTITION,
+            partition,
             preload: undefined,
             contextIsolation: true,
             sandbox: true,
@@ -922,6 +928,53 @@ function setUpPreviewSession() {
     });
 }
 
+// ── a sign-in's guest ──────────────────────────────────────────────────
+
+/** The sessions of the sign-ins on screen, by partition name. Held, so none is collected in use. */
+const loginSessions = new Map();
+
+function setUpLoginSession(partition) {
+    if (loginSessions.has(partition)) return;
+    const s = session.fromPartition(partition);
+    // Chrome's user agent, for the reason the preview has it.
+    s.setUserAgent(PREVIEW_UA);
+    // Nothing a sign-in page needs is behind a permission, but its Copy button is.
+    s.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'clipboard-sanitized-write'));
+    loginSessions.set(partition, s);
+}
+
+const loginPartitionOf = (contents) => {
+    for (const [name, s] of loginSessions) if (s === contents.session) return name;
+    return null;
+};
+
+/** What a sign-in's guest may do. It is not a preview guest, and the agent endpoint never hears of it. */
+function wireLoginGuest(contents, partition) {
+    // "Continue with Google" is a pop-up that has to talk back to its opener.
+    contents.setWindowOpenHandler(({ url, features }) => (url === 'about:blank' || mayGo(url)
+        ? { action: 'allow', overrideBrowserWindowOptions: popupWindowOptions(features, partition) }
+        : { action: 'deny' }));
+    contents.on('did-create-window', (win) => openPreviewPopup(contents, win));
+    contents.on('will-navigate', (event, urlArg) => {
+        if (!mayGo(navDetails(event, urlArg).url)) event.preventDefault();
+    });
+    contents.on('will-redirect', (event, urlArg, _inPlace, isMainFrameArg) => {
+        const { url, isMainFrame } = navDetails(event, urlArg, isMainFrameArg);
+        if (isMainFrame && !mayGo(url)) event.preventDefault();
+    });
+    // Google's refusal reached without a pop-up. The dialog says what to do instead.
+    const refused = (url) => {
+        if (embeddedSignInRefusal(url)) sendToShell('preview-signin-refused', { webContentsId: contents.id });
+    };
+    contents.on('did-navigate', (_event, url) => refused(url));
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => { if (isMainFrame) refused(url); });
+    contents.once('destroyed', () => {
+        const s = loginSessions.get(partition);
+        loginSessions.delete(partition);
+        if (s) s.clearStorageData().catch(() => { /* in memory anyway */ });
+    });
+}
+
 /** Whether an agent is attached to this guest — which changes what its links do. */
 const agentDriven = (contents) => Boolean(previewCdp && previewCdp.isControlled(contents));
 
@@ -934,6 +987,9 @@ app.on('web-contents-created', (_event, contents) => {
     // committed. A no-op on the Electron this ships with; app/frame-guard.js has
     // the whole story.
     process.nextTick(() => guardWillFrameNavigate(contents, process.versions.electron));
+
+    const signingIn = loginPartitionOf(contents);
+    if (signingIn) { wireLoginGuest(contents, signingIn); return; }
 
     // A link that leaves loopback, or the site a chat link opened, is somewhere
     // else on the internet, and that belongs in the real browser, exactly as it

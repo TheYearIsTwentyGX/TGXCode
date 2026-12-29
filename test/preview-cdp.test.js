@@ -15,6 +15,7 @@ const assert = require('assert');
 const http = require('http');
 const { EventEmitter } = require('events');
 
+const { agentGuests } = require('../app/login-view');
 const { PreviewCdp, refusal, FrameReader, encodeFrame } = require('../app/preview-cdp');
 
 let pass = 0;
@@ -129,6 +130,26 @@ const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
         [['REAL-7', 'page', 'TGXCODEPREVIEWCONTEXT'], ['REAL-9', 'page', 'TGXCODEPREVIEWCONTEXT']],
         'a webview is reported as a page, with its real targetId and a context');
     ok('the target lists hold the preview guests, as pages, and nothing else');
+
+    // ── a sign-in's view beside them (app/login-view.js) ─────────────────
+    {
+        const [preview, signIn] = [{}, {}];
+        const as = (wc, s, type = 'webview') => Object.assign(wc, { session: s, getType: () => type });
+        const login = as(fakeGuest(11, 'https://claude.ai/oauth/authorize?state=x', 'Sign in'), signIn);
+        const all = [as(a, preview), as(b, preview), login, as(fakeGuest(12, 'https://accounts.google.com/', 'Pop-up'), signIn, 'window')];
+        const plain = guests;
+        guests = agentGuests(all, preview, 11);
+        assert.deepStrictEqual(guests.map(g => g.id), [7, 9], 'not even while it is the one on screen');
+        assert.deepStrictEqual(agentGuests(all, preview, 9).map(g => g.id), [9, 7]);
+        const seen = JSON.stringify([(await get(port, `/${token}/json/list`)).body, (await c.send('Target.getTargets')).result]);
+        assert.ok(!/REAL-1[12]|oauth|google/.test(seen), 'it is in neither list');
+        for (const targetId of ['REAL-11', 'REAL-12']) {
+            assert.match((await c.send('Target.attachToTarget', { targetId, flatten: true })).error.message, /No target with given id/);
+        }
+        assert.ok(!login.debugger.attached && !login.debugger.sent.length, 'and nothing was sent to it');
+        guests = plain;
+        ok('a sign-in\'s view cannot be listed, attached to or typed into');
+    }
 
     // ── attaching ─────────────────────────────────────────────────────────
     const shellPage = await c.send('Target.attachToTarget', { targetId: 'SHELL-WINDOW', flatten: true });

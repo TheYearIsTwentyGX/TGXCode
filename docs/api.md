@@ -3444,6 +3444,7 @@ label.
 | **`effort`** | **string or null** — `low`, `medium`, `high`, `xhigh` or `max`, what `claude --effort` takes. `null` is `inherit`: no flag, so Claude's own `effortLevel` decides. Stored as written; an unknown level is dropped to `null` when it is started, not when it is saved. Absent on a row written before the field existed, which reads as `null` |
 | `permissionMode` | string, one of the six in `POST /api/sessions/:id/send` |
 | **`runtime`** | **string**, `"claude"` or `"codex"` — the CLI the draft starts on (§*`runtime` and `capabilities`*). Never null: a row written before the field existed reads `"claude"`. With `"codex"`, `model` and `effort` are Codex's (`GET /api/models?runtime=codex`). Absent from an older bridge, which saved every draft as Claude's whatever was picked |
+| **`account`** | **string or null** — the account it starts on (§*Accounts*). `null` is the runtime's default on the day it starts, not the one when it was saved. An id that is not on the list, or is the other runtime's, is `400` when saved. Changing `runtime` without sending `account` clears it. If the account is removed later the id stays, and starting the draft answers `400 {error}` rather than run on another, and keeps the draft |
 | `test` | boolean — the flag the started session will get, not a property of the draft |
 | `createdAt`, `updatedAt` | numbers, epoch ms. `createdAt` never moves; every write bumps `updatedAt` |
 
@@ -3936,6 +3937,7 @@ right thing to show and edit; it is just not byte-for-byte what the session is s
 | **`effort`** | **string or null** — `low`, `medium`, `high`, `xhigh` or `max`, what `claude --effort` takes. `null` is `inherit`: no flag, so Claude's own `effortLevel` decides. Stored as written; an unknown level is dropped to `null` when it is delivered, not when it is saved. Absent on a row written before the field existed, which reads as `null` |
 | `permissionMode` | string, one of the six in `POST /api/sessions/:id/send` |
 | **`runtime`** | **string**, `"claude"` or `"codex"` — the CLI every run starts on. Never null; a row from before the field existed reads `"claude"`. A Codex run's verdict is read from its last `agentMessage`, as a Claude run's is from its last reply (see `lastOutcome`). Absent from an older bridge |
+| **`account`** | **string or null** — the account every run starts on, as on a draft: `null` is the default at the time of each run. If the account is removed, each run fails and says so |
 | `test` | boolean — the flag the started session will get |
 | `cron` | string, **five space-separated fields in the bridge's local timezone**: minute hour day-of-month month day-of-week. `*`, `N`, `a-b`, `*/n` and comma lists. Day-of-week 0 and 7 are both Sunday. **No** names (`MON`), `@daily`, `L`, `#` or `?` — those are refused, not ignored. When day-of-month and day-of-week are both restricted, a day matching **either** fires, which is crontab(5)'s rule |
 | **`once`** | **boolean.** `true` is a one-time schedule: cron has no year field, so the expression names a date (`0 17 29 8 *`) and this is what stops it coming round again next August. **It switches itself off the moment its slot passes** — `enabled` goes `false` whether the run happened or was missed. Pressing `POST /:id/run` does *not* spend it, because Run now does not touch `lastSlotAt`. A `once` on a repeating expression is accepted and coherent: it runs at the next slot and then stops. With an `open-prs` gate a spent one-time keeps a `sweepUntil` in the future for as long as its batch is still draining, so **`enabled: false` and an open window is a real, transient state** and not a contradiction — the row is finishing the slot that disabled it |
@@ -4801,10 +4803,10 @@ on it and sends a further query ending in `/`).
 A session runs on one **account**: a Claude or Codex login on the machine the bridge is
 on. Each runtime has a **built-in** one, whose `id` is the runtime's name (`"claude"`,
 `"codex"`): the login there always was. With nothing else added those two are the whole
-list, and a client can leave accounts out of its interface. **Signing in to another is
-not in the API yet**, and drafts, templates, schedules and an orchestrator's workers do
-not carry an account: what they start runs on the default. `GET /api/quota` describes the
-built-in accounts only.
+list, and a client can leave accounts out of its interface. Others are added by signing in
+(below). Drafts, schedules and attempts carry an `account`. **Templates and an
+orchestrator's workers do not yet**: what they start runs on the default. `GET /api/quota`
+describes the built-in accounts only.
 
 Accounts share their chats, settings, skills and MCP servers. A chat can move from one to
 another and keep its history.
@@ -4815,11 +4817,11 @@ another and keep its history.
 |---|---|
 | `id` | string. What `account` takes and holds everywhere |
 | `runtime` | `"claude"` \| `"codex"` |
-| `label` | string, never empty. `"Default"` for a built-in one until renamed |
+| `label` | string, never empty. `"Main"` for a built-in one until renamed |
 | `color` | `"#rrggbb"` or null |
 | `builtin` | bool. Cannot be removed |
 | `isDefault` | bool. New sessions of its runtime start on it. Exactly one per runtime |
-| `signedIn` | bool, or **null: not known**, which is not the same as signed out. Always null on a built-in one today |
+| `signedIn` | bool, or **null: not known**, which is not the same as signed out. A built-in one is null until it is checked or signed in to from here |
 | `checkedAt` | epoch ms of the last look at the login, or null |
 | `plan` | string or null |
 | `email`, `org` | string or null. **Absent for a remote caller**: whose login it is stays on the machine, and an organisation is by default named after the email |
@@ -4835,7 +4837,57 @@ are idle on it are closed first, which can take a few seconds. `409 {error, code
 while a turn, background work or a terminal is running on it; `400 {error, code: "builtin"}`
 for a built-in one; `404` as above.
 
-`PATCH` and `DELETE` are **refused to a remote caller** (`403 {error, remote: true}`).
+`POST /api/accounts/:id/check`, no body → `{account: Account}`: asks the CLI who is signed
+in and stores the answer (`signedIn`, `checkedAt`, `plan`, `email`, `org`). It starts a
+process, so it takes a second or more. `502 {error, code: "check-failed"}` when the CLI is
+missing or would not say, and nothing is changed; `404` as above.
+
+Everything under `/api/accounts/`, reads included, is **refused to a remote caller**
+(`403 {error, remote: true}`). Only `GET /api/accounts` itself is open.
+
+#### Signing in
+
+The bridge runs the CLI's own sign-in and passes its address on. The provider then sends
+the browser back to the CLI, which listens on the bridge's machine, so usually nothing has
+to be copied. A new account is on the list only once its sign-in is done.
+
+| Route | Body → answer |
+|---|---|
+| `POST /api/accounts/login` | `{runtime?: "claude" \| "codex", account?: string, label?: string, method?: "browser" \| "device"}` → `{login: Login}`, answered once there is an address to open, or with a `failed` one. `account` signs in again to one there is; without it a new one is added, named `label` or after who signed in. `runtime` is `"claude"` when absent. `"device"` is Codex only |
+| `GET /api/accounts/login` | → `{logins: Login[]}` |
+| `GET /api/accounts/login/:id` | → `{login: Login}` |
+| `POST /api/accounts/login/:id/answer` | `{answer: string}` → `{login: Login}`. For when the last page did not open: its whole address, or for Claude the `code#state` it shows |
+| `DELETE /api/accounts/login/:id` | → `{login: Login}`, cancelled. One that had already ended is returned as it is |
+
+| `Login` field | Type |
+|---|---|
+| `id` | string |
+| `runtime`, `method` | as sent |
+| `state` | `"starting"` \| `"waiting"` \| `"finishing"` \| `"done"` \| `"failed"` \| `"cancelled"`. The last three are final |
+| `accountId` | string: the account it signs in to. With `isNew`, not on the list until `done` |
+| `isNew` | bool |
+| `url` | string or null: the page to open. **Only while `waiting`**, as are the next two |
+| `manualUrl` | string or null: Claude's other page, which ends by showing a code to paste |
+| `userCode` | string or null: what to type on `url`, with `"device"` |
+| `error`, `code` | string or null: why it `failed`, in words and as a code |
+| `startedAt`, `expiresAt` | epoch ms. It fails with `timeout` at `expiresAt`, 15 minutes on |
+
+| Status | `code` | When |
+|---|---|---|
+| 409 | `login-running` | One is open for that runtime already; it is in the answer as `login` |
+| 409 | `too-many` | No room for another account |
+| 404 | `unknown-account`, `unknown-login` | |
+| 400 | `account-runtime` | `account` is the other runtime's |
+| 400 | `bad-answer` | Not an address or code this sign-in ends on. Still `waiting` |
+| 400 | `wrong-state` | From another sign-in. Still `waiting` |
+| 409 | `not-waiting` | Answered, ended or not started yet |
+| 409 | `finishing` | Too late to cancel |
+| 502 | `unreachable` | The CLI is no longer listening |
+
+A `failed` login's `code` can also be `timeout`, or `duplicate`: a new account turned out to
+be one already on the list. A code the provider refuses ends the sign-in; start another.
+**The addresses and codes are secrets while they last.** They are in these answers and
+nowhere else: no event carries them, and the bridge does not log them.
 
 `POST /api/sessions/:id/account` — `{account: string}` → `{sessionId, account, applied: "now" | "after-turn"}`.
 Moves the session. `"after-turn"`: a turn or background work is running on the old
@@ -5647,7 +5699,8 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `open-session` | `{sessionId}` — **only to desktop windows** (`/api/events?shell=1`): raise the window and show this session. Sent by `POST /api/sessions/:id/open`, which `tgx open` calls. A client that is not a desktop window never receives it |
 | `session-budget` | `{sessionId, budget: BudgetStatus \| null}` — a session's budget was set, changed or cleared (§*Budgets*). Replace the header's budget with it |
 | `session-spend` | `{sessionId, totals, basis, budget: BudgetStatus \| null}` — `budget` is the session's cap, if any (§*Budgets*). The rest: `totals` is the `Totals` object of `GET /api/analytics/sessions/:id` and `basis` its `basis`, `"api-equivalent"` or `"tokens"` (a Codex session: show no dollar figure): that session's all-time spend. Sent to every client shortly after a `turn-complete`, once the transcript has been re-read. Replace the header figure with it. Only for turns this bridge ran: a session in a terminal sends nothing, so re-fetch on open |
-| `accounts-changed` | `{at: number}` — an account was renamed, made the default or removed. Refetch `GET /api/accounts`; what changed is not in the event. One made by another bridge on the machine sends nothing here |
+| `account-login` | `{id: string, runtime: string, state: string, accountId: string, error: string \| null, code: string \| null}` — a sign-in moved (§*Signing in*; the fields are `Login`'s). No address and no code to type: fetch `GET /api/accounts/login/:id` for those. A remote caller gets the event and is refused the route |
+| `accounts-changed` | `{at: number}` — an account was added, renamed, made the default or removed, or was found signed in or out. Refetch `GET /api/accounts`; what changed is not in the event. One made by another bridge on the machine sends nothing here |
 | `send-failed` | `{sessionId, kind, message, unsent: [text], notify}` — a send that never became a turn; hand the text back to the user. `unsent` is an array of **strings**, in send order, and may be empty. **Only text somebody typed**: a message the bridge wrote (`queue[].origin`) is never in it — it is dropped, and a `notice` with `kind: "internal_dropped"` says so — the event still means the send failed, and `message` is then the whole of it. `kind` is one of `busy-elsewhere` (the session is running somewhere else; offer to branch. On a Codex session it means another Codex process holds the thread — a `codex` in a terminal, most likely — and still did after the bridge waited up to ten seconds for it to let go; a `fork: true` send still works), `branch-refused` (Claude Code would not make the cut a `fromUuid` send asked for — see `POST /api/sessions/:id/send`), `no-claude`, `missing`, `code-mode` (Claude Code refused to resume a session started in Code Mode without it; the bridge has marked the session a Code Mode session, so sending again resumes it), `account-missing` (its account was removed; pick another, §*Accounts*), `unknown`, `exited` (the process ended without answering) or `retired` (the bridge shut the process down with messages still queued); and for a Codex session `codex-signed-out` (Codex has no account signed in — say to run `codex login` in a terminal; nothing was sent) and `no-codex` (the `codex` command was not found). Treat an unrecognised kind as `unknown`. Attachments are **not** carried: a message that had files comes back as its text alone |
 | `session-forked` | `{from, to}` — follow the new id |
 | `slash-commands` | `{cwd, at}` — that directory's slash commands changed; drop what you cached |
@@ -6511,7 +6564,7 @@ already in the queue, use `POST /api/sessions/:id/queue/:qid/steer`.
 
 ### `POST /api/drafts`
 
-`{cwd, prompt, model?, effort?, permissionMode?, runtime?, test?, title?}` → `{draft}`, the
+`{cwd, prompt, model?, effort?, permissionMode?, runtime?, account?, test?, title?}` → `{draft}`, the
 row as `GET /api/drafts` describes it. `runtime` is `POST /api/sessions`'s: absent or
 `""` is `"claude"`, and one the bridge cannot start is `400 {error: "unknown runtime: …"}`
 at save time, for the reason below.
@@ -6539,7 +6592,7 @@ mean "decide later", it means the draft is saved as `auto`.
 
 ### `PATCH /api/drafts/:id`
 
-Any subset of `{cwd, prompt, model, effort, permissionMode, runtime, test, title}` →
+Any subset of `{cwd, prompt, model, effort, permissionMode, runtime, account, test, title}` →
 `{draft}`. **Send `runtime` to change it** — absence leaves it alone, so switching a Codex
 draft back to Claude means sending `"claude"`.
 
@@ -6913,7 +6966,7 @@ notice.
 ### `POST /api/schedules`
 
 `{cwd, prompt, cron | at, once?, gate?, trigger?, title?, model?, effort?, permissionMode?, runtime?,
-test?, enabled?, seed?, fromDraft?, from?, budget?}` → `{schedule}`, the row as `GET /api/schedules`
+account?, test?, enabled?, seed?, fromDraft?, from?, budget?}` → `{schedule}`, the row as `GET /api/schedules`
 returns it.
 
 **`budget`** (`{usd?, tokens?}` or null) caps what each run may spend: `usd` for a
