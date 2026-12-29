@@ -100,21 +100,25 @@ function base64Fields(o) {
 
 /** Values that may be on the page, and their removal from strings and messages. */
 class PageRedactor {
-    constructor() {
+    /** @param {(name: string) => string} [labelOf]  what stands in for a value */
+    constructor(labelOf = label) {
+        this.labelOf = labelOf;
         this.values = new Map();    // name -> Set of values: an old one may still be on a page
         this.re = null;
     }
 
     get armed() { return this.values.size > 0; }
 
-    add(name, value) {
-        if (typeof value !== 'string' || !value) return;
-        if (!this.values.has(name)) this.values.set(name, new Set());
-        const set = this.values.get(name);
-        if (set.has(value)) return;
-        set.add(value);
+    add(name, value) { this.addAll(name, [value]); }
+
+    addAll(name, values) {
+        const set = this.values.get(name) || new Set();
+        const fresh = values.filter(v => typeof v === 'string' && v && !set.has(v));
+        if (!fresh.length) return;
+        for (const v of fresh) set.add(v);
+        this.values.set(name, set);
         // Longest first: a value that contains another is replaced whole.
-        const every = [...this.values].flatMap(([n, vs]) => [...vs].map(v => [v, label(n)]))
+        const every = [...this.values].flatMap(([n, vs]) => [...vs].map(v => [v, this.labelOf(n)]))
             .sort((a, b) => b[0].length - a[0].length);
         this.exact = new Map(every);
         this.labels = every.map(([, l]) => l);
@@ -317,6 +321,8 @@ const NO_CAPTURE = new Set(['Page.startScreencast', 'Page.captureSnapshot']);
  *
  * @param {object} o
  * @param {PageRedactor} o.redactor     shared by every connection of this process
+ * @param {Passwords} o.passwords       the same, for what the user types (preview-passwords.js)
+ * @param {typeof PasswordWatch} o.Watch
  * @param {Map<string, object>} o.pending  placeholder -> the fill waiting on it
  * @param {(fill: object, target: {origin: string, field: string}) =>
  *   Promise<{value: string} | {code: string, error: string}>} o.resolve
@@ -328,6 +334,11 @@ class Connection {
         this.o = o;
         this.nextId = OWN_ID;
         this.own = new Map();       // our command's id -> {resolve, reject, timer}
+        this.watch = new o.Watch({
+            passwords: o.passwords,
+            send: (...a) => this._send(...a),
+            release: (raw) => this.fromPage(raw),
+        });
     }
 
     /** A message from Playwright, as it arrived and parsed. */
@@ -335,6 +346,7 @@ class Connection {
         let msg = null;
         try { msg = JSON.parse(raw.toString('utf8')); } catch { /* passed on as it is */ }
         const method = msg && msg.method;
+        if (msg) this.watch.fromClient(msg);
         if (method === 'Input.insertText' && msg.params && PLACEHOLDER.test(msg.params.text)) {
             this._type(msg).catch(() => {}).then(() => this._answer(msg, { result: {} }));
             return;
@@ -343,7 +355,7 @@ class Connection {
             this._answer(msg, { error: { code: -32000, message: `TGXCode: ${method} is not available while a secret is in use in the preview` } });
             return;
         }
-        if (this.o.redactor.armed && CAPTURES.has(method)) {
+        if ((this.o.redactor.armed || this.o.passwords.any) && CAPTURES.has(method)) {
             // One at a time: two at once would uncover each other's fields.
             this.capturing = Promise.resolve(this.capturing).then(() => this._capture(msg));
             return;
@@ -366,14 +378,18 @@ class Connection {
         // Our world is no business of Playwright's.
         if (msg.method === 'Runtime.executionContextCreated' && msg.params && msg.params.context
             && msg.params.context.name === WORLD) return;
-        if (!this.o.redactor.armed) { this.o.toClient(raw); return; }
-        if (msg.method === 'Page.screencastFrame') return;
+        if (this.watch.fromPage(msg, raw)) return;
+        const { redactor, passwords } = this.o;
+        if (!redactor.armed && !passwords.any) { this.o.toClient(raw); return; }
+        if (redactor.armed && msg.method === 'Page.screencastFrame') return;
         const { id, ...rest } = msg;
-        const out = this.o.redactor.deep(rest);
+        // Secrets first: one typed into a password field keeps its name.
+        const out = passwords.deep(redactor.deep(rest));
         this.o.toClient(out === rest ? raw : { ...(id === undefined ? {} : { id }), ...out });
     }
 
     close() {
+        this.watch.close();
         for (const w of this.own.values()) { clearTimeout(w.timer); w.reject(new Error('the preview went away')); }
         this.own.clear();
     }
@@ -444,10 +460,11 @@ class Connection {
     }
 
     /**
-     * A screenshot or a PDF, with a secret possibly on the page. A password input
-     * draws dots by itself. Any other field holding one is made to do the same for
-     * as long as the capture takes. One that is written out in the page's own text
-     * cannot be covered reliably, so that capture is refused.
+     * A screenshot or a PDF, with a secret or a password possibly on the page. A
+     * password input draws dots by itself. Any other field holding one is made to do
+     * the same for as long as the capture takes. A secret that is written out in the
+     * page's own text cannot be covered reliably, so that capture is refused; not so
+     * for a password the user typed, which can be a word that is on every page.
      */
     async _capture(msg) {
         let answer = null;
@@ -457,17 +474,17 @@ class Connection {
         try {
             page = await this._page(msg.sessionId);
             const { text, fields } = await page.evaluate('__tgx.scan()');
-            const { redactor } = this.o;
+            const { redactor, passwords } = this.o;
             const seen = redactor.seenIn(text);
             if (seen.length) {
                 refuse(`The page shows the value of ${seen.join(', ')} as text. Use browser_snapshot, which redacts it, or leave this page first.`);
                 return;
             }
-            const which = fields.flatMap((v, i) => (redactor.seenIn(v).length ? [i] : []));
+            const which = fields.flatMap((v, i) => (redactor.seenIn(v).length || passwords.has(v) ? [i] : []));
             if (which.length) {
                 hidden = true;
                 if (!await page.evaluate(`__tgx.mask(${JSON.stringify(which)})`)) {
-                    refuse('A field shows a secret and could not be covered. Clear the field, or use browser_snapshot, which redacts it.');
+                    refuse('A field shows a secret or a password and could not be covered. Clear the field, or use browser_snapshot, which redacts it.');
                     return;
                 }
             }
@@ -475,7 +492,7 @@ class Connection {
             delete own.id;
             answer = await this._captured(own);
         } catch {
-            refuse('A secret is in use in the preview and the page could not be checked for it. Use browser_snapshot, which redacts it.');
+            refuse('A secret or a password is in use in the preview and the page could not be checked for it. Use browser_snapshot, which redacts it.');
         } finally {
             // Uncovered before the answer goes: the next thing asked of the page finds it as it was.
             if (hidden) await page.evaluate('__tgx.unmask()').catch(() => { /* gone with its page */ });

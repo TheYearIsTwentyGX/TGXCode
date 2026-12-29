@@ -827,6 +827,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/preview-agent.js` | An agent driving the preview, the bridge's half: the endpoint a window registered (a 0600 file per port) and the `preview-open` handshake |
 | `bridge/preview-mcp.js` | The `preview` MCP server: Playwright MCP, run against a relay that finds the window's current endpoint on every connection, with one tool added, `browser_fill_secret` |
 | `bridge/preview-secrets.js` | Typing a secret into a page in the preview: a placeholder on the way in, the field check, redaction of everything the page sends back, and covering a visible value for a screenshot |
+| `bridge/preview-passwords.js` | Masking password fields in what an agent reads from the preview: `[password]` in Playwright's snapshots, and the value replaced in the rest |
 | `bridge/secret-uses.js` | Which sites a secret may be typed into: exact origins and wildcards, this session or always, and the open asks |
 | `bridge/preview-proxy.js` | Dev servers on the phone: `https://<port>.<domain>` routed by Host to a local dev server, behind a one-use ticket, a per-port cookie and a port allowlist |
 | `bridge/phone-installs.js` | APKs filed for the phone: the copy and its sha256, the state the phone reports, the first-`downloading` claim, progress heartbeats, `stalled` and the 3-minute release of a claim gone quiet, retry, and the 24h retention |

@@ -79,7 +79,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
   const m = JSON.parse(line); log('MCP ' + line);
   if (m.method === 'tools/list') return reply(m.id, { tools: [{ name: 'browser_type', description: 'x', inputSchema: { type: 'object',
     properties: { element: { type: 'string' }, target: { type: 'string' }, text: { type: 'string' }, submit: { type: 'boolean' }, slowly: { type: 'boolean' } },
-    required: ['target', 'text'], additionalProperties: false } }] });
+    required: ['target', 'text'], additionalProperties: false } }, { name: 'browser_snapshot', description: 'A snapshot', inputSchema: { type: 'object' } }] });
   if (m.method !== 'tools/call') return m.id && reply(m.id, {});
   const a = m.params.arguments;
   try {
@@ -249,6 +249,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
         attach() { attached = true; }, detach() { attached = false; }, isAttached: () => attached,
         sendCommand: async (method, params) => {
             page.calls.push(method);
+            if (method === 'Runtime.addBinding') page.binding = params.name;
             if (method === 'Target.getTargetInfo') return { targetInfo: { targetId: 'T1' } };
             if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'T1', securityOrigin: page.origin } } };
             if (method === 'Page.createIsolatedWorld') {
@@ -315,9 +316,10 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
     const m = start(['--session', 'sess-1']);
     {
         const { tools } = await m.rpc('tools/list', {});
-        assert.deepStrictEqual(tools.map(t => t.name), ['browser_type', 'browser_fill_secret']);
-        assert.deepStrictEqual(Object.keys(tools[1].inputSchema.properties), ['element', 'target', 'name']);
-        assert.deepStrictEqual(tools[1].inputSchema.required, ['target', 'name']);
+        assert.deepStrictEqual(tools.map(t => t.name), ['browser_type', 'browser_snapshot', 'browser_fill_secret']);
+        assert.match(tools[1].description, /^A snapshot\. A password field that is filled reads \[password\]$/);
+        assert.deepStrictEqual(Object.keys(tools[2].inputSchema.properties), ['element', 'target', 'name']);
+        assert.deepStrictEqual(tools[2].inputSchema.required, ['target', 'name']);
         const big = { list: Array(50).fill({ s: 'ordinary “text”', n: 1.5 }) };
         assert.deepStrictEqual(JSON.parse((await m.call('cdp', { method: 'Plain', params: big })).text), { echo: big });
         await m.call('browser_type', { target: '#p', text: 'an ordinary word' });
@@ -401,6 +403,20 @@ require('readline').createInterface({ input: process.stdin }).on('line', async (
         page.reformat = null;
         page.held = VALUE;
         ok('what the page sends back is redacted before Playwright sees it');
+    }
+
+    // A password the user typed: bridge/preview-passwords.js, whose own test has the rest.
+    {
+        await m.call('cdp', { method: 'Page.addScriptToEvaluateOnNewDocument', params: { source: '', worldName: 'pw-world' } });
+        dbg.emit('message', {}, 'Runtime.bindingCalled', { name: page.binding, payload: JSON.stringify(['f1', 'Users-own-1', true]) });
+        page.held = 'Users-own-1';
+        assert.strictEqual(JSON.parse((await m.call('cdp', { method: 'Echo' })).text).echo, '[password]');
+        assert.match((await m.call('browser_type', { target: '#p', text: 'Users-own-1' })).text, /fill\('Users-own-1'\)/,
+            'an agent\'s own typing reaches the page and its own answer unchanged');
+        assert.deepStrictEqual(page.typed.splice(0), ['Users-own-1']);
+        page.held = VALUE;
+        assert.ok(!fs.readFileSync(path.join(TMP, 'seen.log'), 'utf8').includes('tgxcodePassword_'));
+        ok('a password the user typed is masked for Playwright, and what the agent types itself is not');
     }
 
     // Pictures.

@@ -10135,7 +10135,8 @@ secret, the kind of field and the site, never the value. The design is in
   space.
 - **What comes back** from the page to that session is redacted to `[secret:NAME]`. A
   screenshot or PDF is taken with any field that shows the value covered, and refused when
-  the page shows it as text; screencasts and page archives are refused.
+  the page shows it as text; screencasts and page archives are refused. In a password
+  field it reads `[password]`, as any value there does (§*An agent driving the preview*).
 
 The first use on a site raises a **secret-use ask** and holds the tool call until it is
 answered:
@@ -10837,6 +10838,10 @@ the last two are the bridge's:
   named `mcp__preview__*`, and one of ours, `browser_fill_secret` (§*Typing a secret into
   the preview*). The relay asks the bridge what to redact on every connection, and refuses
   the connection when it cannot.
+- **Password fields are masked for the agent**, whoever filled them: a filled one reads
+  `[password]` in a snapshot, and its value is replaced with that in the console, network
+  and script results when it is at least 8 characters and not only letters. The design is
+  in `bridge/preview-passwords.js`. No route carries any of this.
 
 Every route below is **local-only** (403 to a remote caller). A phone has nothing to
 do here: it neither hosts the preview nor answers `preview-open`.
