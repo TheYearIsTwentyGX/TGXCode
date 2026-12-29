@@ -18,6 +18,7 @@ import { del, get, patch, post } from '../api.js';
 import { dom, el, toast } from '../dom.js';
 import { state } from '../state.js';
 import { homeKnown } from '../format.js';
+import { newDialogAccount, paintNewAccount } from '../accounts.js';
 import {
     closeNew, newCwd, newDialogStartOptions, openNew, setNewCwd, setNewStartOptions,
 } from './dialog.js';
@@ -162,6 +163,8 @@ function onPick() {
     dom.newModel.value = t.model || '';
     dom.newEffort.value = t.effort || '';
     dom.newPerm.value = t.permissionMode;
+    // A Claude account, as everything a template stores is Claude's.
+    if (dom.newRuntime.value === 'claude') paintNewAccount(t.account);
     if (state.dev) dom.newTest.checked = !!t.test;
     setNewStartOptions({ worktree: t.worktree, orchestrator: t.orchestrator });
     dom.newPrompt.value = t.prompt || '';
@@ -252,6 +255,7 @@ function templateBody() {
         cwd: cwd || null,
         prompt: dom.newPrompt.value.trim(),
         model: dom.newModel.value || null,
+        account: dom.newRuntime.value === 'claude' ? newDialogAccount() : null,
         effort: dom.newEffort.value || null,
         permissionMode: dom.newPerm.value,
         worktree, orchestrator,

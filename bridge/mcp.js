@@ -944,7 +944,7 @@ const SPAWN_WORKER = {
         '',
         'To start a task the user handed you (an inbox item of kind task), pass its itemId',
         'as `task`. Its directory, model, effort, permission mode and test flag are used',
-        'as the user chose them; `prompt` is then optional — pass it only to add context,',
+        'as the user chose them, and its account if they picked one; `prompt` is then optional — pass it only to add context,',
         'keeping the user\'s words.',
     ].join('\n'),
     inputSchema: {
@@ -972,6 +972,12 @@ const SPAWN_WORKER = {
                 description: `Which agent the worker runs on: ${runtimes.orList(RUNNABLE
                     .map(n => `${n} (${runtimes.agentOf(n).product})`))}. `
                     + 'Defaults to the one you run on. A task keeps the user\'s pick.',
+            },
+            account: {
+                type: 'string',
+                description: 'Which account the worker runs on, by name or id from get_usage. Left out, '
+                    + 'your own (on the other provider, its default). It has to be an account of the '
+                    + 'worker\'s runtime. The user may have fixed this to your account, which the result says.',
             },
             codeMode: {
                 type: 'boolean',
@@ -1111,8 +1117,9 @@ const CLOSE_WORKER = {
 const GET_USAGE = {
     name: 'get_usage',
     title: 'Check quota usage',
-    description: 'The account\'s usage windows (five-hour, weekly) as percentages, and the cutoff '
-        + 'at which TGXCode stops this orchestrator and its workers.',
+    description: 'What each account has used of its windows (five-hour, weekly), as percentages, and '
+        + 'the cutoff at which TGXCode stops this orchestrator and its workers. With more than one '
+        + 'account it lists them all, by the names spawn_worker takes.',
     inputSchema: { type: 'object', properties: {} },
 };
 
@@ -2008,12 +2015,12 @@ async function callSpawnWorker(id, args) {
         task: args.task,
         prompt: args.prompt, title: args.title, cwd: args.cwd, worktree: args.worktree,
         permissionMode: args.permissionMode, model: args.model, effort: args.effort,
-        runtime: args.runtime, budget: args.budget,
+        runtime: args.runtime, account: args.account, budget: args.budget,
         ...(typeof args.codeMode === 'boolean' ? { codeMode: args.codeMode } : {}),
     });
     if (failed) return failed;
     const runsAt = `${body.runtime && body.runtime !== runtimes.DEFAULT
-        ? `on ${runtimes.readable(body.runtime) ? runtimes.agentOf(body.runtime).name : body.runtime}, ` : ''}${modelLine(body)}`;
+        ? `on ${runtimes.readable(body.runtime) ? runtimes.agentOf(body.runtime).name : body.runtime}, ` : ''}${modelLine(body)}${accountPart(body.account)}`;
     const cm = body.codeMode && body.codeMode.text ? [`    ${body.codeMode.text}`] : [];
     if (body.queued) {
         return say(id, [`Queued: ${body.running} of ${body.maxRunning} workers are already running, so `
@@ -2047,18 +2054,28 @@ function modelLine(b) {
 function overrideLines(b) {
     const o = b.overridden || {};
     return ['model', 'effort'].filter(k => o[k]).map(k => `    NOTE: you asked for ${k} ${o[k]}, but the `
-        + `user has fixed every worker's ${k} to ${b[k]}, so it runs at ${b[k]}.`);
+        + `user has fixed every worker's ${k} to ${b[k]}, so it runs at ${b[k]}.`)
+        .concat(b.account && b.account.overridden ? [`    NOTE: you asked for account ${b.account.overridden}, but the user `
+            + `has fixed every worker to your own account, so it runs on ${b.account.label}.`] : []);
+}
+
+/** ", account: Work (yours)", or nothing where there is one account to be on. */
+function accountPart(a) {
+    if (!a || a.only) return '';
+    const why = { user: 'the user\'s pick', fixed: 'fixed by the user', orchestrator: 'your choice' }[a.source];
+    return `, account: ${a.label}${why ? ` (${why})` : ''}`;
 }
 
 async function callListWorkers(id) {
     const { failed, body } = await orchCall(id, 'GET', 'workers');
     if (failed) return failed;
+    const on = (w) => (body.accounts || []).find(a => a.id === w.account && !a.only);
     const rows = (body.workers || []).filter(w => !w.closedAt);
     const lines = rows.map(w => [
         `${w.title || '(untitled)'}  [${w.state}${w.pending ? `, waiting on a ${w.pending}` : ''}]`,
         `    worker: ${w.id}`,
         `    in: ${w.cwd}${w.worktree ? ` (branch ${w.worktree.branch})` : ''}`,
-        `    ${modelLine(w)}`,
+        `    ${modelLine(w)}${on(w) ? `, account: ${on(w).label}` : ''}`,
     ].join('\n'));
     const head = [`${rows.length} open worker${rows.length === 1 ? '' : 's'}, `
         + `at most ${body.maxRunning} running at once.`];
@@ -2094,6 +2111,7 @@ function renderTaskItem(i) {
     const settings = [
         `cwd ${t.cwd}`, `model ${t.model || 'inherit'}`, t.effort ? `effort ${t.effort}` : null,
         `mode ${t.permissionMode}`,
+        t.account ? `account ${t.account}` : null,
         t.worktree ? `worktree ${t.worktree.name}${t.worktree.base ? ` from ${t.worktree.base}` : ''}` : null,
         t.test ? 'test session' : null,
     ].filter(Boolean).join(', ');
@@ -2164,13 +2182,23 @@ async function callCloseWorker(id, args) {
 async function callGetUsage(id) {
     const { failed, body } = await orchCall(id, 'GET', 'usage');
     if (failed) return failed;
-    const lines = (body.windows || []).map((w) => {
+    const line = (w) => {
         const pct = typeof w.usedPercent === 'number' ? `${Math.round(w.usedPercent)}% used` : 'unknown';
         const at = w.usedPercentAt ? ` (as of ${ago(w.usedPercentAt)})` : '';
         const reset = w.resetsAt
             ? `, resets ${new Date(w.resetsAt < 1e12 ? w.resetsAt * 1000 : w.resetsAt).toLocaleString()}` : '';
         return `${w.label || w.type}: ${pct}${at}${reset}`;
-    });
+    };
+    // Grouped by account once a provider has two; a bridge from before has no list.
+    const all = body.accounts || [];
+    const lines = all.some(a => all.some(b => b !== a && b.runtime === a.runtime))
+        ? all.flatMap(a => [`${a.label} (${runtimes.agentOf(a.runtime).name}${a.plan ? ` ${a.plan}` : ''}${[a.own && 'yours',
+            a.isDefault && 'the default', a.inUse && !a.own && 'in use by a worker'].filter(Boolean).map(t => `, ${t}`).join('')}), id ${a.id}:`,
+        ...(a.signedIn === false ? ['  signed out, so nothing can run on it']
+            : a.windows.length ? a.windows.map(w => `  ${line(w)}`) : ['  no usage reading yet'])])
+            .concat(body.workerAccounts === 'own' ? 'The user has fixed every worker to your own account.' : [],
+                'The cutoff counts the accounts you and your open workers run on.')
+        : (body.windows || []).map(line);
     if (!lines.length) lines.push('No usage reading yet.');
     const c = body.cutoff;
     // A bridge from before `runtimes` existed watched Claude's windows alone.

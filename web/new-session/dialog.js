@@ -222,7 +222,7 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     dom.newRuntime.value = (src && src.runtime) || 'claude';
     dom.newRuntime.closest('.opt').hidden = !!template;
     paintNewRuntime({ model: src ? (src.model || '') : '', effort: src ? (src.effort || '') : '' });
-    paintNewAccount(src && !template ? src.account : null);
+    paintNewAccount(src ? src.account : null);
     // **Only what somebody said.** A draft or schedule being edited carries its
     // own directory, and every caller that means a particular project passes
     // one — the suggested-task dialog, the rail's split button, the conversion

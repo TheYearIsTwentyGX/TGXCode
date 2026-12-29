@@ -547,7 +547,7 @@ ok('a layout saves into the page, refuses a non-id, and is user-only');
 // because the call sites passed no cwd. A page that prints which file wins for
 // each key cannot rely on that.
 assert.deepStrictEqual([...USER_ONLY].sort(),
-    ['agentBrowser', 'appearance', 'autoSettle', 'codeMode', 'devbrowser', 'digest', 'handoff', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
+    ['accounts', 'agentBrowser', 'appearance', 'autoSettle', 'codeMode', 'devbrowser', 'digest', 'handoff', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
         'push', 'quota', 'secrets', 'standing', 'startup', 'sudo', 'toolbar', 'wispr']);
 
 clear();

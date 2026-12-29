@@ -29,9 +29,10 @@ const {
 const { draftFields } = require('./drafts');
 
 let templates = null;
+let accounts = null;
 
 function init(deps) {
-    ({ templates } = deps);
+    ({ templates, accounts } = deps);
 }
 
 /**
@@ -67,6 +68,11 @@ function templateFields(body, who, { partial }) {
     // Drafts have a title and templates do not. Dropping it here is what keeps a
     // request body from storing one.
     delete fields.title;
+    // A template stores no runtime: what it starts runs on Claude.
+    if (fields.account) {
+        const unfit = accounts.fitPick({ account: fields.account, runtime: 'claude' });
+        if (unfit) return { error: unfit, status: 400 };
+    }
 
     if (!partial || body.name !== undefined) {
         const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -150,7 +156,7 @@ async function resolve(tpl, body) {
     return {
         fields: {
             cwd, prompt,
-            model: tpl.model, effort: tpl.effort, permissionMode: tpl.permissionMode,
+            model: tpl.model, account: tpl.account, effort: tpl.effort, permissionMode: tpl.permissionMode,
             worktree, orchestrator: tpl.orchestrator, test: tpl.test,
         },
         missing: [...left.builtins, ...left.asks],

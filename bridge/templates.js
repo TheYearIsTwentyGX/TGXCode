@@ -89,6 +89,8 @@ function clean(row) {
         cwd: row.cwd,
         prompt: row.prompt,
         model: row.model,
+        // A Claude account's id (bridge/accounts.js), or null for the default on the day.
+        account: row.account,
         effort: row.effort,
         permissionMode: row.permissionMode,
         worktree: row.worktree ? { name: row.worktree.name, base: row.worktree.base } : null,
@@ -127,6 +129,7 @@ function read() {
             cwd: orNull(row.cwd),
             prompt: typeof row.prompt === 'string' ? row.prompt : '',
             model: orNull(row.model),
+            account: orNull(row.account),
             effort: orNull(row.effort),
             // Not checked against the list of modes here. Every route runs it
             // through normalizeMode, which is drafts.js's argument.
@@ -304,6 +307,7 @@ class Templates {
             cwd: orNull(fields.cwd),
             prompt: typeof fields.prompt === 'string' ? fields.prompt : '',
             model: orNull(fields.model),
+            account: orNull(fields.account),
             effort: orNull(fields.effort),
             permissionMode: String(fields.permissionMode || 'auto'),
             worktree: cleanWorktree(fields.worktree),
@@ -327,6 +331,7 @@ class Templates {
         if (fields.cwd !== undefined) row.cwd = orNull(fields.cwd);
         if (fields.prompt !== undefined) row.prompt = typeof fields.prompt === 'string' ? fields.prompt : '';
         if (fields.model !== undefined) row.model = orNull(fields.model);
+        if (fields.account !== undefined) row.account = orNull(fields.account);
         if (fields.effort !== undefined) row.effort = orNull(fields.effort);
         if (fields.permissionMode !== undefined) row.permissionMode = String(fields.permissionMode);
         if (fields.worktree !== undefined) row.worktree = cleanWorktree(fields.worktree);

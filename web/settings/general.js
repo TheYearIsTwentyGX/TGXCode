@@ -43,6 +43,7 @@ import { mutedProjectsList, notifyCard } from './notifications.js';
 import { pushCard } from './push.js';
 import { renderCmdConfig } from './project-commands.js';
 import { accountsCard } from './accounts.js';
+import { several } from '../accounts.js';
 import { secretsCard } from './secrets.js';
 import { sudoPanel } from './sudo.js';
 import { briefCard } from './brief.js';
@@ -286,6 +287,22 @@ export const SETTINGS = [
     // The logins, by a component of their own: the list is the bridge's and not a
     // settings file's.
     { title: 'Accounts', section: 'accounts', category: 'accounts', card: () => accountsCard() },
+    {
+        title: 'Orchestrators', section: 'accounts', anchor: 'worker-accounts', category: 'accounts', userOnly: true,
+        when: () => several('claude') || several('codex'),
+        rows: [
+            { key: 'workers', type: 'choice',
+                label: 'Worker accounts',
+                options: [
+                    ['choose', 'The orchestrator chooses'],
+                    ['own', 'Always the orchestrator\u2019s account'],
+                ],
+                note: 'Choosing, an orchestrator sees what each account has left and picks one for each '
+                    + 'worker; it uses its own when it does not say. A worker on the other provider, where '
+                    + 'it has no account, uses that provider\u2019s default. A task you hand over with an '
+                    + 'account picked keeps it. Applies to workers started from now on.' },
+        ],
+    },
     {
         title: 'Live board', section: 'live', category: 'live',
         rows: [

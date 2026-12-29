@@ -113,7 +113,7 @@ windows and Codex's meter, with the pace you are on and when you would hit the
 limit. Analytics gives tokens and API-equivalent cost by day, project, model and
 session. Daily totals outlive Claude Code deleting old transcripts, so a 90-day
 range is still whole. With more than one Claude or Codex account signed in, you pick
-one per chat and see what each has left.
+one per chat and see what each has left, and an orchestrator can pick one per worker.
 
 ### Reviewing their work
 

@@ -230,12 +230,12 @@ const codexQuota = new CodexQuota({ installed: async () => !!(await codexVersion
 // about the built-in ones.
 const quotas = new AccountQuotas({ accounts, usage, codexQuota, quotaPrefs: () => quotaPrefs(),
     codexInstalled: async () => !!(await codexVersion.installed()) });
-/** The account whose quota a session spends: its process's, else the one it is set to. */
-function accountInUse(sessionId) {
+/** The account whose quota a session spends: its process's, else the one it is set to. Null when that is gone. */
+function accountInUse(sessionId, runtime = null) {
     const r = pool.get(sessionId);
     if (r && r.account) return r.account;
     const s = index.summary(sessionId);
-    try { return pool.accountIdOf(sessionId, (s && s.runtime) || 'claude'); } catch { return null; }
+    try { return pool.accountIdOf(sessionId, runtime || (s && s.runtime) || 'claude'); } catch { return null; }
 }
 const terminals = new TerminalPool();
 const slashCommands = new SlashCommandCache();
@@ -1526,7 +1526,7 @@ projectAsks.on('resolved', (p) => {
 
 orchestration.init({
     store: orchestrators, pool, index, flags, prefs, usage, codexQuota, normalizeMode, sessionCwd, tooManyCreates,
-    budgets,
+    budgets, quotas, accountInUse,
     // A task taken back, or left behind by an orchestrator that went away,
     // becomes a draft again — and every window's board has to hear about it.
     drafts,

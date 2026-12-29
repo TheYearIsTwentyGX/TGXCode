@@ -37,9 +37,10 @@ let index = null;
 let drafts = null;
 let modeRefusal = null;
 let normalizeMode = null;
+let accounts = null;
 
 function init(deps) {
-    ({ orchestrators: store, index, drafts, modeRefusal, normalizeMode } = deps);
+    ({ orchestrators: store, index, drafts, modeRefusal, normalizeMode, accounts } = deps);
 }
 
 /** A prompt's first line, as a title for something that was never given one. */
@@ -109,6 +110,8 @@ function taskSource(body, who) {
     const v = draftFields(f || draft, who, { partial: false });
     if (v.error) return v;
     const fields = v.fields;
+    const unfit = accounts.fitPick(fields);
+    if (unfit) return { error: unfit, status: 400 };
     // The everyday window leaves `test` out of the dialog's body (the box is
     // dev-only), so an edited test draft must not come back unflagged.
     if (f && draft && f.test === undefined) fields.test = !!draft.test;
@@ -278,7 +281,7 @@ async function handle(req, res, url, pathname, seg, who) {
     if (sub === 'workers' && req.method === 'GET') {
         const p = orchestration.payload(id);
         if (!p.enabled) return send(res, 404, { error: 'that session is not an orchestrator' });
-        return send(res, 200, { workers: p.workers, pendingSpawns: p.pendingSpawns,
+        return send(res, 200, { workers: p.workers, accounts: orchestration.accountNames(), pendingSpawns: p.pendingSpawns,
             maxRunning: p.settings.maxRunning, paused: p.paused });
     }
 
@@ -304,6 +307,9 @@ async function handle(req, res, url, pathname, seg, who) {
             effort: strOr(body.effort),
             // claude or codex; left out, the orchestrator's own. Checked there.
             runtime: strOr(body.runtime),
+            // An account's id or name; left out, the orchestrator's own. Checked there,
+            // against the user's setting (prefs accounts.workers).
+            account: strOr(body.account),
             // Code Mode (experimental) for a Claude worker: true, false, or null
             // for "did not say". What it means is the user's setting
             // (prefs codeMode.workers), resolved in orchestration.spawn; a worker

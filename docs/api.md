@@ -2417,10 +2417,10 @@ rather than taken at face value; the default stands. Without `?cwd=` you get the
 user-level answer, which is also what every page is served in a `tgx-prefs`
 `<meta>` tag (minus `sources` and `problems`).
 
-**Twenty-one sections may only be set in the user's own file**: `appearance`, `quota`, `keyboard`,
+**Twenty-two sections may only be set in the user's own file**: `appearance`, `quota`, `keyboard`,
 `projects`, `toolbar`, `wispr`, `preview`, `devbrowser`, `standing`, `startup`, `agentBrowser`,
 `orchestrator`, `digest`, `power`, `sudo`, `secrets`, `push`, `autoSettle`, `notifications`,
-`codeMode` and `handoff`. A project file that carries one is ignored and says so in
+`codeMode`, `accounts` and `handoff`. A project file that carries one is ignored and says so in
 `problems`. What directory this app starts `claude` in, and which keys your
 hands use, are not a repository's business — and a repository that could rebind
 your keys could make the window unusable with hand-editing the file as the only
@@ -2794,6 +2794,13 @@ a create call said `codeMode: true`. `workers` is applied by the bridge, at each
 |---|---|---|
 | `newSessions` | **boolean**, default `false` | The first state of the dialog's *Code Mode (experimental)* box. A session's mode is fixed when it starts; changing this changes no session. |
 | `workers` | **`"default-off"` \| `"default-on"` \| `"agent"` \| `"always-on"` \| `"always-off"`**, default `"default-off"` | Whether the Claude workers an orchestrator starts are in Code Mode (§*Code Mode*), against the `codeMode` its `spawn` passed. `default-off`: only when it passed `true`. `default-on`: unless it passed `false`. `agent`: it must pass `true` or `false` on every Claude worker; one that does not is refused (`400`, below). `always-on` / `always-off`: what it passed is ignored. Any other string is refused on save (`400`) and read as `"default-off"` from a hand-edited file. Read at each spawn, so it reaches workers started after the change and none already running; a queued spawn keeps what it was queued with. A Codex worker is never in Code Mode, whatever this says. |
+
+`accounts` is which account an orchestrator's workers may run on. **User file only**:
+neither a project's file, nor an orchestrator's settings, nor any of its tools reaches it.
+
+| Key | Type | |
+|---|---|---|
+| `workers` | **`"choose"` \| `"own"`**, default `"choose"` | `choose`: the one `spawn` names, else the orchestrator's own. `own`: always the orchestrator's own. An account the user picked on a task holds under both. Applied by the bridge at each `spawn` (§*Orchestrators*, *Accounts for workers*). |
 
 `autoSettle` is when the bridge archives a session on its own (§*Settling and
 snoozing*). **User file only**, and **applied by the bridge**, by the everyday
@@ -3478,7 +3485,7 @@ using one starts nothing by itself. See `POST /api/templates/:id/resolve` below.
       "projectName": "claude-sessions",
       "cwd": null,
       "prompt": "Implement {{task}} on {{branch}}",
-      "model": null, "effort": null, "permissionMode": "auto",
+      "model": null, "account": null, "effort": null, "permissionMode": "auto",
       "worktree": { "name": "{{task}}", "base": null },
       "orchestrator": true, "test": false,
       "builtins": ["branch"], "asks": ["task"],
@@ -3497,6 +3504,7 @@ using one starts nothing by itself. See `POST /api/templates/:id/resolve` below.
 | **`cwd`** | **string or null.** Where a session from this template starts. `null` means it uses whatever the client's directory box holds, or `project`. Expanded and checked against the allowed roots when it was saved, like a draft's |
 | `prompt` | string, possibly `""`. A *skeleton* holding `{{name}}` placeholders, not something to send as it is |
 | `model`, `effort` | string or null, exactly as on a draft |
+| **`account`** | **string or null.** The id of a **Claude** account (§*Accounts*), as a template has no `runtime` and what it starts is Claude. `null` is the default on the day. It may name an account removed since, which `POST /api/sessions` then refuses |
 | `permissionMode` | string, one of the six |
 | **`worktree`** | **`{name: string, base: string \| null}` or null.** `name` is a *pattern* that may hold placeholders, so it is not yet a valid worktree name. `resolve` fills it and turns it into one |
 | `orchestrator` | boolean. The `orchestrator` field of `POST /api/sessions` |
@@ -4804,8 +4812,9 @@ A session runs on one **account**: a Claude or Codex login on the machine the br
 on. Each runtime has a **built-in** one, whose `id` is the runtime's name (`"claude"`,
 `"codex"`): the login there always was. With nothing else added those two are the whole
 list, and a client can leave accounts out of its interface. Others are added by signing in
-(below). Drafts, schedules and attempts carry an `account`. **Templates and an
-orchestrator's workers do not yet**: what they start runs on the default. What each has left is in
+(below). Drafts, schedules, attempts and templates carry an `account`. An orchestrator's
+workers run on the orchestrator's, or on one it picks (*Accounts for workers*, under
+§*Orchestrators*). What each has left is in
 `accounts` on `GET /api/quota`.
 
 Accounts share their chats, settings, skills and MCP servers. A chat can move from one to
@@ -6701,7 +6710,7 @@ under §*Orchestrators*.
 
 ### `POST /api/templates`
 
-Body: `{name, project?, cwd?, prompt?, model?, effort?, permissionMode?, worktree?,
+Body: `{name, project?, cwd?, prompt?, model?, account?, effort?, permissionMode?, worktree?,
 orchestrator?, test?}` → `{template}`, in the shape `GET /api/templates` lists.
 
 Checked the way `POST /api/drafts` checks a draft (the same `draftFields`), except
@@ -6711,6 +6720,7 @@ that `cwd` and `prompt` may be left out:
 - **`cwd`**, if given, must resolve inside the allowed roots → `400`. `~` is expanded.
 - **`project`** must be a string or null → `400`. It is *not* checked for existence:
   it is a filter, not where a process starts.
+- **`account`** must be the id of a Claude account there is, or null → `400`.
 - **`worktree`** must be null or `{name: non-empty string, base?: string}` → `400`.
   From a **remote** caller a non-null `worktree` is `403 {error, remote: true}`,
   because `POST /api/sessions` refuses a worktree remotely and a template that can
@@ -6743,7 +6753,7 @@ Body: `{cwd?: string, values?: {[name]: string}}` →
   "fields": {
     "cwd": "/home/dylan_hays/Other/claude-sessions",
     "prompt": "Implement login redirect on main",
-    "model": null, "effort": null, "permissionMode": "auto",
+    "model": null, "account": null, "effort": null, "permissionMode": "auto",
     "worktree": { "name": "login-redirect", "base": null },
     "orchestrator": true, "test": false
   },
@@ -9041,12 +9051,13 @@ event:
               pr: null | { number: number, url: string|null, repo: string|null,
                            title: string|null, status: string, label: string|null },
               origin: null | origin,
-              runtime: "claude" | "codex" }],
+              runtime: "claude" | "codex",
+              account: string|null, accountSource: string|null }],
   pendingSpawns: [{ id, title: string|null, at: number, origin: null | origin,
                    starting?: true }],
   openTasks: [{ id, at: number, status: "new"|"read", text: string,
                 cwd: string, title: string|null, model: string|null, effort: string|null,
-                permissionMode: string, test: boolean,
+                permissionMode: string, runtime: "claude"|"codex", account: string|null, test: boolean,
                 worktree: null | {name: string, base: string|null}, origin: null | origin }],
   unread: number,
   inbox: [item, …],  // newest first, at most 100
@@ -9213,10 +9224,11 @@ An orchestrator's message to a worker reaches the worker wrapped in
 both come back as their own event kinds, `orchestrator-inbox` and
 `orchestrator-message` (see the event table), never as `user`.
 
-**Whose usage counts.** Claude and Codex are different accounts with different
-windows, so the cutoff watches each only while it is being spent: **Claude's windows
-while the orchestrator or any open worker runs on Claude, Codex's while any of them runs
-on Codex** (`runtimes` in the payload). A Codex window past its line never pauses an
+**Whose usage counts.** Each account has windows of its own, so the cutoff watches one
+only while it is being spent: **the accounts the orchestrator and its open workers run on**
+(`accounts: string[]` in the payload, account ids; `runtimes` is their runtimes). With more
+than one account of a runtime about, the reason names it: `five-hour usage on Work at 93%,
+past the 90% cutoff`. Whichever account trips, the whole orchestration pauses. A Codex window past its line never pauses an
 all-Claude orchestration, and a Claude window never pauses an all-Codex one. Codex's
 windows are `runtimes.codex.windows` on `GET /api/quota`; here they are typed
 **`codex:primary`** and **`codex:secondary`**, and since their lengths are the plan's
@@ -9305,7 +9317,7 @@ that fails after claiming it gives it back as `read`.
 #### `POST /api/sessions/:id/orchestrator/tasks`
 
 `{draftId?: string, fields?: {cwd, prompt, title?, model?, effort?, permissionMode?,
-runtime?, test?, worktree?: {name: string, base?: string}}}` → `{ok: true, item, paused: boolean,
+runtime?, account?, test?, worktree?: {name: string, base?: string}}}` → `{ok: true, item, paused: boolean,
 draftRemoved: boolean}`.
 
 - **`draftId` alone** uses the stored draft. **`fields` alone** is a create call from a
@@ -9316,6 +9328,9 @@ draftRemoved: boolean}`.
   inside the roots, a prompt is required, and a remote caller is refused
   `bypassPermissions` and `dontAsk` (`403 {error, remote: true}`). A stored draft is
   re-checked the same way.
+- **`account`** (an account id) is the user's pick and holds whatever the orchestrator
+  asks for or the *Worker accounts* setting says. Left out or null, there is no pick, and
+  it is decided as for any worker. One that does not exist or is not the `runtime`'s is `400`.
 - **`worktree`** is a hint the eventual spawn honours, name and base both; without it
   the orchestrator's own `worktree` setting decides. Refused to a remote caller (`403`),
   as `POST /api/sessions` refuses it. `orchestrator: true` is a `400` — a worker cannot be
@@ -9532,17 +9547,29 @@ asks for it with its `move_session` MCP tool, which posts here with its own id.
 
 #### `GET /api/sessions/:id/orchestrator/workers` · `GET …/orchestrator/usage`
 
-The first is `{workers, pendingSpawns, maxRunning, paused}` from the payload. The
-second is `{windows: [{type, usedPercent, usedPercentAt, resetsAt, status, label?}],
-cutoff: settings.usageStop|null, paused, runtimes: ["claude"|"codex"]}`: the windows the
-cutoff is judged against (*Whose usage counts*), Codex's typed `codex:*` with a `label`
-such as `"Codex 30-day"`, and `runtimes`, which says whose they are — as in the payload.
+The first is `{workers, pendingSpawns, maxRunning, paused}` from the payload, and
+`accounts: [{id: string, runtime, label: string, only: boolean}]`, every account there is,
+`only` true for one that is alone in its runtime and so not worth naming. The
+second is `{windows: [Window], cutoff: settings.usageStop|null, paused, runtimes:
+["claude"|"codex"], accounts: [AccountUsage], workerAccounts: "choose"|"own"}`:
+
+- `Window` is `{type, usedPercent, usedPercentAt, resetsAt, status, label?, account?: string}`.
+  `windows` are the ones the cutoff is judged against (*Whose usage counts*), Codex's typed
+  `codex:*` with a `label` such as `"Codex 30-day"`. **`account`** is there only when its
+  runtime has more than one account. **`windows` can then hold two of the same `type`**, one
+  for each account in use.
+- `AccountUsage` is `{id: string, runtime: "claude"|"codex", label: string, plan: string|null,
+  signedIn: boolean|null, isDefault: boolean, own: boolean, inUse: boolean, windows: [Window]}`,
+  one for every account there is, in use or not. `own` is the orchestrator's, `inUse` one
+  it or an open worker runs on. No email or organisation.
+- `workerAccounts` is the user's setting (*Accounts for workers*).
 
 #### The tool routes
 
 All `POST`, all refused remotely, all with the orchestrator's id in the path:
 `spawn` `{prompt, title?, cwd?, worktree?: boolean|string, permissionMode?, model?,
-effort?, task?, runtime?: "claude"|"codex", budget?: {usd?, tokens?}, codeMode?: boolean}` (`budget` is
+effort?, task?, runtime?: "claude"|"codex", account?: string, budget?: {usd?, tokens?},
+codeMode?: boolean}` (`account` is under *Accounts for workers* below; `budget` is
 capped by `settings.workerBudget`, the lower applying; one with no key for the worker's
 runtime is `400`; §*Budgets*. `codeMode: true` starts a Claude worker in Code Mode,
 §*Code Mode*; a worker never inherits its orchestrator's mode. **What `codeMode` does is
@@ -9576,6 +9603,28 @@ reason?: string}`** is `PUT /api/sessions/:id/orchestrator` with
 `{settings: {usageStop: {autoResume: on}}, by: "agent", reason}`, on the calling
 orchestrator's own id. It changes that orchestrator only, never the default for new
 ones, and its `get_usage` says who last set it.
+
+**Accounts for workers.** `spawn`'s `account` is an account's id, or its name in any case.
+The first of these that applies decides, and the reply says which in **`account {id: string,
+label: string, source: "user"|"fixed"|"orchestrator"|"inherit", overridden: string|null,
+only: boolean}`**:
+
+1. `user`: the `account` of the `task` it names;
+2. `fixed`: the orchestrator's own, when the user's `prefs.accounts.workers` is `"own"`.
+   `overridden` is then the different one it asked for;
+3. `orchestrator`: the `account` it passed;
+4. `inherit`: the orchestrator's own. Before accounts could be picked here this was the
+   runtime's default.
+
+Under 2 and 4 a worker on the other runtime, where the orchestrator has no account, runs on
+that runtime's default. Refused, with nothing claimed or started: **`400 {error}`** for an
+account that is unknown, removed, signed out, of the other runtime, or a name two accounts
+share, naming the ones there are; **`409 {error}`** for one already past this orchestrator's
+usage cutoff, since a worker on it would pause everything. The second holds with one account
+too: an orchestrator on Codex could start a Claude worker past Claude's line, and was then
+paused for it. A queued spawn is looked at again as it starts, and one whose account has
+gone or run out becomes a `note` holding its prompt. A worker row's `account` is what it runs on now (null when
+that was removed) and `accountSource` why it started there (null: nobody chose).
 
 **Code Mode for workers.** `spawn`'s `codeMode` is *what the orchestrator asked*, and
 the user's `prefs.codeMode.workers` (§*Settings*) decides what that is worth. Only a

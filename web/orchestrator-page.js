@@ -64,6 +64,7 @@ import { toolSummary } from './transcript/tools.js';
 import { toolDisplayName } from './tool-name.js';
 import { sendMessage } from './composer/send.js';
 import { codexQuotaWindows, onQuotaChange, quotaWindows } from './quota.js';
+import { accountById, several } from './accounts.js';
 import { clockAt, goTo, inboxList, paintOrchestrator, resume, settings } from './orchestrator.js';
 import {
     STAGES, blockedOn, lastReport, mergeOrder, needsYou, openDecisionFor, progress, shortAge,
@@ -357,14 +358,30 @@ function pageTree(p) {
 
 // ── head ───────────────────────────────────────────────────────────────────
 
+/** The name of the account a session here runs on, where there is more than one it could be. */
+const accountName = (runtime, id) => (several(runtime || 'claude') && (accountById(id) || {}).label) || null;
+
+/** The meters of each account something here spends, which is what the cutoff watches. */
+function metersOf(p) {
+    const stop = p.settings.usageStop;
+    const inPlay = state.accountUsage.filter(a => (p.accounts || []).includes(a.id));
+    if (inPlay.length) {
+        return inPlay.flatMap((a) => {
+            const name = accountName(a.runtime, a.id);
+            return usageMeters(stop, a.runtime === 'claude' ? a.windows : null, a.runtime === 'codex' ? a.windows : [])
+                .map(m => ({ ...m, key: `${a.id}:${m.type}`, label: name ? `${name} ${m.label}` : m.label }));
+        });
+    }
+    // Before the first reading, and from a bridge that does not send `accounts`.
+    const rts = p.runtimes || ['claude'];
+    return usageMeters(stop, rts.includes('claude') ? quotaWindows() : null, rts.includes('codex') ? codexQuotaWindows() : [])
+        .map(m => ({ ...m, key: m.type }));
+}
+
 function head(p) {
     const g = progress(p, { prStatusOf: freshPr });
     const goal = p.summary && p.summary.goal;
-    // Each account's meters while something here spends it: Claude's for a Claude
-    // orchestrator or worker, Codex's for a Codex one — what the cutoff watches.
-    const rts = p.runtimes || ['claude'];
-    const meters = usageMeters(p.settings.usageStop, rts.includes('claude') ? quotaWindows() : null,
-        rts.includes('codex') ? codexQuotaWindows() : []);
+    const meters = metersOf(p);
     // The counts are written on one line, separators and all: htm drops
     // whitespace that holds a newline, which is how "finished" and its "·" once
     // ran together.
@@ -403,7 +420,7 @@ function head(p) {
                     ? html`<b>${g.finished}</b> of ${g.total} finished<span> · </span>${g.running} of ${g.max} running${g.queued ? html`<span> · </span>${g.queued} queued` : null}`
                     : `No tasks yet · up to ${g.max} at once`}</span>
             </div>
-            <div class="op-meters">${meters.map(m => html`<span key=${m.type} class="op-meter" data-tone=${m.tone}
+            <div class="op-meters">${meters.map(m => html`<span key=${m.key} class="op-meter" data-tone=${m.tone}
                 title=${m.cutoff == null ? `${m.label}: no cutoff on this window` : `${m.label}: everything stops at ${m.cutoff}%`}>
                 ${m.label}
                 <span class="op-bar"><i style=${`width:${Math.min(100, m.used || 0)}%`}></i>${m.cutoff != null
@@ -581,6 +598,7 @@ function taskCard(p, t, now) {
     const title = t.title || (t.origin && t.origin.title) || clip(t.text, 80);
     const seen = t.status === 'new' ? 'not read yet' : 'read, not started';
     const settings = [modelWord(t.model), t.effort ? `${t.effort} effort` : null, modeWord(t.permissionMode),
+        t.account ? accountName(t.runtime, t.account) : null,
         t.worktree ? `worktree ${t.worktree.name}` : null].filter(Boolean).join(' · ');
     const busy = ui.taking.has(t.id);
     return html`<div key=${t.id} class="op-need op-task" data-tone=${age > TASK_STALE_MS ? null : 'task'}
@@ -662,7 +680,7 @@ function row(p, w, now) {
     const where = `${STAGE_WORD[STAGES[stage.at - 1]]}: ${[line.lead, line.detail].filter(Boolean).join(', ')
         || (chip ? `#${w.pr.number} ${PR_WORD[stage.prStatus] || ''}` : '')}`;
     const branch = !w.closedAt && w.worktree && w.worktree.branch;
-    const mw = workerModelWords(w);
+    const mw = workerModelWords(w, accountName(w.runtime, w.account));
     // Named as a whole: read from its content, the name and the branch ran
     // together with nothing between them.
     const label = `${w.title || 'untitled worker'}${branch ? `, ${branch}` : ''} — ${where}`;
@@ -843,7 +861,7 @@ function peekTree(p, w) {
     const dg = ui.digest.get(w.id);
     const f = dg && dg.fields;
     const reports = p.inbox.filter(i => i.workerId === w.id && ['update', 'done', 'turn', 'question'].includes(i.kind)).slice(0, 3);
-    const mw = workerModelWords(w);
+    const mw = workerModelWords(w, accountName(w.runtime, w.account));
     return html`<div class="op-peek" onKeyDown=${(e) => {
         if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); closePeek(); }
     }}>
