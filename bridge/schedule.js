@@ -970,6 +970,9 @@ function clean(row) {
         // Which CLI a run starts on: `"claude"` or `"codex"`, never null. A row
         // from before this field existed runs Claude, which is what it ran.
         runtime: row.runtime,
+        // The account a run starts on (bridge/accounts.js), or null for the default of
+        // the day. One that has been removed fails the run rather than use another.
+        account: row.account,
         test: row.test,
         cron: row.cron,
         // Beside the cron because it qualifies it: the expression says 5 PM on
@@ -1060,6 +1063,7 @@ function read() {
                     ? row.permissionMode : 'auto',
                 // Checked against the runtimes at fire time, the mode's rule.
                 runtime: runtimeOf(row.runtime),
+                account: orNull(row.account),
                 test: !!row.test,
                 cron: row.cron,
                 // Absent reads as false — a row from before this field existed
@@ -1467,6 +1471,7 @@ class Schedules {
             effort: orNull(fields.effort),
             permissionMode: String(fields.permissionMode || 'auto'),
             runtime: runtimeOf(fields.runtime),
+            account: orNull(fields.account),
             test: !!fields.test,
             cron: String(fields.cron),
             once: !!fields.once,
@@ -1526,6 +1531,7 @@ class Schedules {
             row.permissionMode = String(fields.permissionMode);
         }
         if (fields.runtime !== undefined) row.runtime = runtimeOf(fields.runtime);
+        if (fields.account !== undefined) row.account = orNull(fields.account);
         if (fields.test !== undefined) row.test = !!fields.test;
         if (fields.cron !== undefined) row.cron = String(fields.cron);
         if (fields.once !== undefined) row.once = !!fields.once;

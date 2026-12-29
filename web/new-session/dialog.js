@@ -28,6 +28,7 @@ import { projectColor } from '../app.js';
 import { closeSnips } from '../snippets/popover.js';
 import { clearAttach } from '../composer/attachments.js';
 import { fillSelectFor } from '../models.js';
+import { paintNewAccount } from '../accounts.js';
 import {
     closeMenus, live, makeComposer, menuOpen, repositionFloatingMenus, updateSlashMenu,
 } from '../composer/slash.js';
@@ -221,6 +222,7 @@ export async function openNew({ cwd = '', tab = null, prompt = '', draft = null,
     dom.newRuntime.value = (src && src.runtime) || 'claude';
     dom.newRuntime.closest('.opt').hidden = !!template;
     paintNewRuntime({ model: src ? (src.model || '') : '', effort: src ? (src.effort || '') : '' });
+    paintNewAccount(src && !template ? src.account : null);
     // **Only what somebody said.** A draft or schedule being edited carries its
     // own directory, and every caller that means a particular project passes
     // one — the suggested-task dialog, the rail's split button, the conversion
@@ -909,7 +911,7 @@ export function wireNewDialog() {
         n.addEventListener('click', closeNew);
     }
     closeOnClickOutside(dom.newScrim, closeNew);
-    dom.newRuntime.addEventListener('change', () => { paintNewRuntime(); paintGateFields(); paintBudget(); });
+    dom.newRuntime.addEventListener('change', () => { paintNewRuntime(); paintNewAccount(); paintGateFields(); paintBudget(); });
 
     dom.newTabRecent.addEventListener('click', () => setPickerTab('recent'));
     dom.newTabBrowse.addEventListener('click', () => setPickerTab('browse', { load: true }));

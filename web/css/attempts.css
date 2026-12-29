@@ -144,6 +144,7 @@
 }
 .ways-row select:hover { background: var(--s4); color: var(--text); }
 .modal.ways-on .opt:has(#new-runtime),
+.modal.ways-on .opt:has(#new-account),
 .modal.ways-on .opt:has(#new-model),
 .modal.ways-on .opt:has(#new-effort) { display: none; }
 

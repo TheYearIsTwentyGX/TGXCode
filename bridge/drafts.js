@@ -88,6 +88,9 @@ function clean(row) {
         // Which CLI it starts on: `"claude"` or `"codex"`, never null. A row from
         // before this field existed is a Claude draft, which is what it was.
         runtime: row.runtime,
+        // The account it starts on (bridge/accounts.js), or null for whichever is the
+        // runtime's default on the day.
+        account: row.account,
         test: row.test,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -152,6 +155,7 @@ function read() {
                 // Not checked against the runtimes here, for the mode's reason:
                 // the start route asks `runtimes.known` before it spawns.
                 runtime: runtimeOf(row.runtime),
+                account: orNull(row.account),
                 test: !!row.test,
                 createdAt: Number.isFinite(row.createdAt) ? row.createdAt : 0,
                 updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
@@ -278,7 +282,7 @@ class Drafts {
      * really been waiting. The id is only reused when nothing here holds it; a
      * clash gets a fresh one rather than overwriting whatever has it now.
      */
-    create({ cwd, prompt, title, model, effort, permissionMode, runtime, test } = {}, restore = null) {
+    create({ cwd, prompt, title, model, effort, permissionMode, runtime, account, test } = {}, restore = null) {
         if (this.rows.length >= MAX_DRAFTS) return null;
         const now = this._stamp();
         const oldId = restore && typeof restore.id === 'string' && restore.id
@@ -297,6 +301,7 @@ class Drafts {
             effort: orNull(effort),
             permissionMode: String(permissionMode || 'auto'),
             runtime: runtimeOf(runtime),
+            account: orNull(account),
             test: !!test,
             // The same stamp for both, so a draft nobody has edited reads as
             // untouched rather than as edited the instant it was made. A
@@ -331,6 +336,7 @@ class Drafts {
             row.permissionMode = String(fields.permissionMode);
         }
         if (fields.runtime !== undefined) row.runtime = runtimeOf(fields.runtime);
+        if (fields.account !== undefined) row.account = orNull(fields.account);
         if (fields.test !== undefined) row.test = !!fields.test;
 
         // `createdAt` is deliberately untouched: it is when you first wrote this

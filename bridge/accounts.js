@@ -12,7 +12,7 @@
 //
 // **Every runtime has a built-in account**, whose id is the runtime's name. It is the
 // login you already had: `~/.claude` and `~/.codex`, used with no variable set at all.
-// It is never stored unless it has been renamed, and never removed.
+// It is stored once it has been renamed or asked who it is, and never removed.
 //
 // **Which account a session is on is a flag** (bridge/flags.js), written when the
 // session is made. No flag means the built-in one, so every session from before this
@@ -42,6 +42,9 @@ const MAX_ACCOUNTS = 20;
 const ID_RE = /^[a-z0-9]{4,32}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
+/** What an added account is drawn in until somebody picks: told apart on light and dark. */
+const COLORS = ['#d97757', '#3f8fd2', '#4c9f70', '#a06cd5', '#c98a1b', '#d0568b'];
+
 const RUNTIMES = Object.keys(runtimes.RUNTIMES);
 const isBuiltin = (id) => RUNTIMES.includes(id);
 /** The built-in account of a runtime: its id is the runtime's own name. */
@@ -67,7 +70,7 @@ function clean(row) {
     return {
         id: row.id,
         runtime: row.runtime,
-        label: str(row.label, MAX_LABEL) || 'Default',
+        label: str(row.label, MAX_LABEL) || 'Main',
         color: typeof row.color === 'string' && COLOR_RE.test(row.color) ? row.color.toLowerCase() : null,
         createdAt: Number.isFinite(row.createdAt) ? row.createdAt : 0,
         // Null until the CLI has been asked.
@@ -202,11 +205,27 @@ class Accounts {
     /** `id` checked for a runtime: the account, or a 400 saying what is wrong. */
     require(id, runtime) {
         const row = typeof id === 'string' ? this.get(id) : null;
-        if (!row) throw refuse(400, 'unknown-account', `unknown account: ${id}`);
+        if (!row) throw refuse(400, 'unknown-account', 'No such account. It may have been removed; pick another.');
         if (row.runtime !== runtime) {
             throw refuse(400, 'account-runtime', `${row.label} is a ${row.runtime} account, not a ${runtime} one`);
         }
         return row;
+    }
+
+    /**
+     * The `account` of something stored to be started later, a draft or a schedule,
+     * made to fit its runtime. `fields` is the write and `before` the row it changes.
+     * Moving the row to the other runtime drops an account it was not given again.
+     * @returns {string|null} what is wrong with the pick, for a 400
+     */
+    fitPick(fields, before = {}) {
+        const runtime = fields.runtime || before.runtime || runtimes.DEFAULT;
+        if (fields.account) {
+            try { this.require(fields.account, runtime); } catch (err) { return err.message; }
+        } else if (fields.account === undefined && before.account && runtime !== before.runtime) {
+            fields.account = null;
+        }
+        return null;
     }
 
     /**
@@ -220,12 +239,27 @@ class Accounts {
             'The account this session ran on has been removed. Pick an account for it to carry on.');
     }
 
-    add({ runtime, label, color, identity, signedIn }) {
+    /** An id for an account not on the list yet: its directory comes first. */
+    newId() { return crypto.randomBytes(6).toString('hex'); }
+
+    /** Throws when one more cannot be added, so a sign-in is not begun for nothing. */
+    checkRoom(runtime) {
         if (!RUNTIMES.includes(runtime)) throw refuse(400, 'unknown-runtime', `unknown runtime: ${runtime}`);
         if (this.list().length >= MAX_ACCOUNTS) throw refuse(409, 'too-many', `at most ${MAX_ACCOUNTS} accounts`);
-        const row = clean({ id: crypto.randomBytes(6).toString('hex'), runtime,
-            label: str(label) || `Account ${this.list(runtime).length + 1}`,
-            color, identity, signedIn, createdAt: Date.now() });
+        if (this.broken) throw refuse(500, 'accounts-unreadable', `${this.file} cannot be used: ${this.broken}`);
+    }
+
+    /** The next of COLORS nobody of this runtime has. */
+    freeColor(runtime) {
+        const used = new Set(this.list(runtime).map(r => r.color));
+        return COLORS.find(c => !used.has(c)) || COLORS[this.list(runtime).length % COLORS.length];
+    }
+
+    add({ id, runtime, label, color, identity, signedIn, checkedAt }) {
+        this.checkRoom(runtime);
+        const row = clean({ id: id || this.newId(), runtime,
+            label: str(label, MAX_LABEL) || `Account ${this.list(runtime).length + 1}`,
+            color: color || this.freeColor(runtime), identity, signedIn, checkedAt, createdAt: Date.now() });
         this._commit({ kind: 'put', row });
         return this.get(row.id);
     }

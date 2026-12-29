@@ -53,6 +53,7 @@
 <link rel="stylesheet" href="./css/reviews.css">
 <link rel="stylesheet" href="./css/images.css">
 <link rel="stylesheet" href="./css/palette.css">
+<link rel="stylesheet" href="./css/accounts.css">
 <!-- The cards, in both layouts. Last, because it reshapes what the files above
      draw. -->
 <link rel="stylesheet" href="./css/cards.css">
@@ -2325,6 +2326,12 @@
                 <option value="codex">Codex</option>
               </select>
             </span>
+            <!-- Which login it runs on. Hidden while the agent has only one —
+                 web/accounts.js. -->
+            <span class="opt" hidden>
+              <label for="new-account">Account</label>
+              <select id="new-account"></select>
+            </span>
             <span class="opt">
               <label for="new-model">Model</label>
               <!-- Filled in by web/dom.js, as the composer's is. -->
@@ -2479,6 +2486,17 @@
 
 <!-- Delete a session. Its own dialog rather than a confirm(): the thing worth
      reading before agreeing is *which* conversation, and how much of it. -->
+<!-- Signing in to an account — web/account-login.js. -->
+<div id="login-scrim" class="scrim" hidden>
+  <div class="modal login" role="dialog" aria-modal="true" aria-labelledby="login-title">
+    <div class="modal-head">
+      <span id="login-title">Add an account</span>
+      <button class="modal-close" data-close-login type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body" id="login-body"></div>
+  </div>
+</div>
+
 <div id="del-scrim" class="scrim" hidden>
   <div class="modal danger" role="dialog" aria-modal="true" aria-labelledby="del-title">
     <div class="modal-head">

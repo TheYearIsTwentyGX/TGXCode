@@ -53,6 +53,9 @@ contextBridge.exposeInMainWorld('claudeShell', {
     capturePreview: (webContentsId) => ipcRenderer.invoke('preview-capture', webContentsId),
     copyText: (text) => ipcRenderer.invoke('preview-copy-text', String(text)),
     allowPreviewOrigin: (origin) => ipcRenderer.invoke('preview-allow-origin', String(origin)),
+    // This shell can show a sign-in in a view with its own cookies (app/login-view.js).
+    // An older one would put it in the preview's, so the page asks before it does.
+    loginView: true,
     // A preview pop-up reached Google's "this browser may not be secure" and was
     // closed; the page shows its sign-in hint on the guest that opened it.
     onSignInRefused: (fn) => {

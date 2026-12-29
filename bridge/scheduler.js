@@ -364,6 +364,12 @@ function scheduleFields(body, who, { partial }) {
         fields.runtime = runtime;
     }
 
+    // The account a run starts on, as a draft's is taken (bridge/routes/drafts.js).
+    if (!partial || body.account !== undefined) {
+        if (body.account != null && typeof body.account !== 'string') return { error: 'account must be an id', status: 400 };
+        fields.account = body.account || null;
+    }
+
     // A run's spending cap, checked against the runtime when both are known here;
     // the route checks a budget-only patch against the row's runtime.
     if (!partial || body.budget !== undefined) {
@@ -542,7 +548,7 @@ async function runSchedule(row, { force = false, who = LOCAL_CALLER, target = nu
     let out;
     try {
         out = pool.create({ cwd: row.cwd, prompt, model: row.model,
-            effort: row.effort, permissionMode: mode, runtime, origin: 'schedule', ...(review ? { review } : {}) });
+            effort: row.effort, permissionMode: mode, runtime, account: row.account, origin: 'schedule', ...(review ? { review } : {}) });
     } catch (err) {
         // The marker is untouched, which is the point of doing this in this
         // order: a directory that has moved since you saved the schedule should

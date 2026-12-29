@@ -11,6 +11,7 @@
 // api.js, boot.js and format.js import nothing, and icons.js only dom.js, so
 // reading those at load is fine; nothing else here is.
 
+import { newDialogAccount } from '../accounts.js';
 import { get, patch, post } from '../api.js';
 import { dom, el, toast } from '../dom.js';
 import { pad } from '../format.js';
@@ -440,6 +441,7 @@ function schedDialogValues() {
     body.title = newDialogName();
     // Which CLI each run starts on; always sent, so an edit can switch it back.
     body.runtime = newDialogRuntimeAlways();
+    body.account = newDialogAccount();
     // Always sent, so emptying the box clears it on an edit.
     const raw = dom.newBudget.value.replace(/[$,\s]/g, '');
     if (raw) {
@@ -620,6 +622,7 @@ export function drToSchedule() {
             effort: body.effort,
             test: body.test,
             runtime: newDialogRuntimeAlways(),
+            account: newDialogAccount(),
             permissionMode: 'dontAsk',
             // Null from a plain Start-a-session dialog, where there is nothing to
             // consume. The save is what acts on it; see schedSave.
@@ -677,6 +680,7 @@ export async function drSave() {
     // The Agent picker, kept: before drafts stored it, a draft saved with Codex
     // picked started as Claude. Always sent, so an edit can switch it back.
     body.runtime = newDialogRuntimeAlways();
+    body.account = newDialogAccount();
 
     const editing = state.drafts.editing;
     const label = dom.newSave.textContent;
@@ -755,6 +759,8 @@ export async function startNew() {
     // different.
     const runtime = newDialogRuntime();
     if (runtime) body.runtime = runtime;
+    const account = newDialogAccount();
+    if (account) body.account = account;
     // Run N ways: one attempt per row, each with its own runtime and model, so
     // the single Agent / Model / Effort choices are not sent beside them. The
     // worktree name is the stem each attempt's `<name>-<i>` is made from.
@@ -762,6 +768,7 @@ export async function startNew() {
     if (tries) {
         body.attempts = tries;
         delete body.runtime;
+        delete body.account;
         delete body.model;
         delete body.effort;
         delete body.orchestrator;

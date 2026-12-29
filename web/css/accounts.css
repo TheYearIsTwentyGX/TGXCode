@@ -1,0 +1,47 @@
+/* Accounts: Settings › Accounts, the sign-in dialog, and a chat's account in its
+   header. web/settings/accounts.js, web/account-login.js, web/accounts.js. */
+
+.acct-provider { margin-top: var(--sp-7); }
+.acct-provider-name { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.acct-row { align-items: center; }
+.acct-row .secret-actions { flex-wrap: wrap; justify-content: flex-end; }
+.acct-add { margin-top: var(--sp-3); }
+.acct-color {
+    flex: none; width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer;
+}
+.acct-color::-webkit-color-swatch-wrapper { padding: 3px; }
+.acct-color::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.acct-color:disabled { cursor: default; }
+.acct-default {
+    margin-left: var(--sp-2); padding: 0 var(--sp-2);
+    border: 1px solid var(--outline-soft); border-radius: var(--r);
+    font-size: var(--fs-xs); font-weight: 400; color: var(--text-2);
+}
+
+.acct-chip { display: inline-flex; align-items: center; gap: 5px; }
+.acct-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.acct-chip select {
+    max-width: 16ch; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+    text-overflow: ellipsis; cursor: pointer; appearance: none;
+}
+.acct-chip select:hover { color: var(--text); text-decoration: underline; }
+.acct-chip select option { background: var(--s1); color: var(--text); }
+.acct-chip[data-gone] { color: var(--orange); }
+.acct-chip[data-gone] .acct-dot { background: var(--orange); }
+
+.modal.login { width: min(520px, calc(100vw - 48px)); }
+.modal.login[data-wide] { width: min(980px, calc(100vw - 48px)); }
+.login-state { padding: var(--sp-4) 0; }
+.login-lead { margin: 0 0 var(--sp-4); }
+.login-error { margin: 0 0 var(--sp-3); color: var(--red); }
+.login-actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-3); }
+.login-actions a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.login-paste { margin-top: var(--sp-4); }
+.login-paste summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
+.login-code { display: flex; align-items: center; gap: var(--sp-4); }
+.login-code code { font: 600 24px var(--mono); letter-spacing: .08em; }
+.login-frame { border: 1px solid var(--outline-soft); border-radius: var(--r); overflow: hidden; }
+.login-site { padding: var(--sp-2) var(--sp-3); font: 400 var(--fs-sm) var(--mono); color: var(--text-2); border-bottom: 1px solid var(--outline-soft); }
+.login-hint { margin: 0; padding: var(--sp-3); font-size: var(--fs-sm); background: var(--s2); }
+.login-view-box { height: min(620px, 60vh); background: #fff; }
+.login-view { width: 100%; height: 100%; }

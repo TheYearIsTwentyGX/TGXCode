@@ -42,6 +42,7 @@ import { codexInstalled, renderCodexConfig } from './codex-config.js';
 import { mutedProjectsList, notifyCard } from './notifications.js';
 import { pushCard } from './push.js';
 import { renderCmdConfig } from './project-commands.js';
+import { accountsCard } from './accounts.js';
 import { secretsCard } from './secrets.js';
 import { sudoPanel } from './sudo.js';
 import { briefCard } from './brief.js';
@@ -110,6 +111,7 @@ const HANDOFF_POLICY_OPTIONS = [
 // contents, where its category already says the rest.
 export const SETTINGS_CATEGORIES = [
     { key: 'workspace', title: 'General' },
+    { key: 'accounts', title: 'Accounts' },
     { key: 'live', title: 'Live & sessions' },
     { key: 'toolbar', title: 'Toolbar' },
     { key: 'input', title: 'Input' },
@@ -281,6 +283,9 @@ export const SETTINGS = [
                     + 'change this.' },
         ],
     },
+    // The logins, by a component of their own: the list is the bridge's and not a
+    // settings file's.
+    { title: 'Accounts', section: 'accounts', category: 'accounts', card: () => accountsCard() },
     {
         title: 'Live board', section: 'live', category: 'live',
         rows: [

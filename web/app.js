@@ -32,6 +32,8 @@ import { loadSubagents, renderSubagents, subagentsMayLeave } from './subagents/p
 import { closeHeaderReview, forgetReviews } from './pr-review.js';
 import { closeHeaderAutopilot } from './pr-autopilot.js';
 import { renderNotes } from './boards/history.js';
+import { loadAccounts, onAccounts } from './accounts.js';
+import { loginEvent, wireLogin } from './account-login.js';
 import { applyDrafts, loadDrafts, renderDrafts, showDrafts } from './drafts.js';
 import { jumpToHit, openSearch, showSearch, wireSearch } from './search.js';
 import { applyTemplates, loadTemplates, wireTemplates } from './new-session/templates.js';
@@ -3169,6 +3171,7 @@ function connect() {
         // watching flag to reset here — the push is unconditional, so a
         // reconnected window starts receiving them again with no subscribe.
         loadDrafts();
+        loadAccounts();
         // And the session templates, for the drafts' reason.
         loadTemplates();
         // And the snippets, which matter here a little more than the drafts do:
@@ -3290,6 +3293,8 @@ function connect() {
     // drafts section. It carries the rows, so there is nothing to refetch: this
     // is also how a draft saved or started in another window disappears from
     // this one.
+    es.addEventListener('accounts-changed', () => loadAccounts());
+    es.addEventListener('account-login', (e) => loginEvent(JSON.parse(e.data)));
     es.addEventListener('drafts-changed', (e) => applyDrafts(JSON.parse(e.data)));
     es.addEventListener('templates-changed', (e) => applyTemplates(JSON.parse(e.data)));
     es.addEventListener('snippets-changed', (e) => applySnippets(JSON.parse(e.data)));
@@ -4895,6 +4900,9 @@ for (const n of dom.delScrim.querySelectorAll('[data-close-del]')) {
     n.addEventListener('click', closeDelete);
 }
 closeOnClickOutside(dom.delScrim, closeDelete);
+wireLogin();
+// The open chat's header names its account.
+onAccounts(() => { if (state.current) renderHeader(); });
 initRestore();
 
 // ── the plan/question review ─────────────────────────────────────────────

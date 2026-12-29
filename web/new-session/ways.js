@@ -16,8 +16,9 @@
 
 import { dom, el } from '../dom.js';
 import { fillSelectFor } from '../models.js';
+import { fillAccountSelect, newDialogAccount, several } from '../accounts.js';
 
-/** The count chosen and one `{runtime, model}` per attempt. */
+/** The count chosen and one `{runtime, model, account}` per attempt. */
 const ways = { n: 1, rows: [] };
 
 const RUNTIMES = [['claude', 'Claude'], ['codex', 'Codex']];
@@ -29,7 +30,7 @@ const RUNTIMES = [['claude', 'Claude'], ['codex', 'Codex']];
 function defaultRow(i) {
     if (i === 0) {
         const rt = dom.newRuntime.value || 'claude';
-        return { runtime: rt, model: dom.newModel.value || '' };
+        return { runtime: rt, model: dom.newModel.value || '', account: newDialogAccount() };
     }
     const first = ways.rows[0] ? ways.rows[0].runtime : 'claude';
     const other = first === 'claude' ? 'codex' : 'claude';
@@ -77,9 +78,14 @@ function rowEl(i) {
     const fill = () => fillSelectFor(md, 'model', r.runtime)
         .then(() => { if (md.dataset.runtime === r.runtime) md.value = r.model || ''; });
     fill();
-    rt.addEventListener('change', () => { r.runtime = rt.value; r.model = ''; fill(); });
+    // Only where that agent has more than one, as in the dialog's own row.
+    const ac = el('select', { 'aria-label': `Attempt ${i + 1}: account` });
+    const fillAc = () => { fillAccountSelect(ac, r.runtime, r.account); ac.hidden = !several(r.runtime); };
+    fillAc();
+    ac.addEventListener('change', () => { r.account = ac.value || null; });
+    rt.addEventListener('change', () => { r.runtime = rt.value; r.model = ''; r.account = null; fill(); fillAc(); });
     md.addEventListener('change', () => { r.model = md.value; });
-    return el('div', { class: 'ways-row' }, el('span', { class: 'ways-num' }, `#${i + 1}`), rt, md);
+    return el('div', { class: 'ways-row' }, el('span', { class: 'ways-num' }, `#${i + 1}`), rt, ac, md);
 }
 
 function drawRows() {
@@ -90,11 +96,12 @@ function drawRows() {
 
 /**
  * The `attempts` field of `POST /api/sessions`, or null for one way.
- * @returns {null | Array<{runtime: string, model?: string}>}
+ * @returns {null | Array<{runtime: string, model?: string, account?: string}>}
  */
 export function newDialogAttempts() {
     if (waysCount() < 2) return null;
-    return ways.rows.slice(0, ways.n).map(r => ({ runtime: r.runtime, ...(r.model ? { model: r.model } : {}) }));
+    return ways.rows.slice(0, ways.n).map(r => ({ runtime: r.runtime, ...(r.model ? { model: r.model } : {}),
+        ...(r.account ? { account: r.account } : {}) }));
 }
 
 /** Bind the count picker. `repaint` is paintNewWorktree, passed in to keep this file's imports one-way. */

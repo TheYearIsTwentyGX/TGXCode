@@ -31,6 +31,7 @@ const {
 const { draftsPayload } = require('./drafts');
 
 // Handed over by server.js — see the note above ROUTES there.
+let accounts = null;
 let drafts = null;
 let flags = null;
 let index = null;
@@ -39,7 +40,7 @@ let normalizeMode = null;
 let schedules = null;
 
 function init(deps) {
-    ({ drafts, flags, index, modeRefusal, normalizeMode, schedules } = deps);
+    ({ accounts, drafts, flags, index, modeRefusal, normalizeMode, schedules } = deps);
 }
 
 async function handle(req, res, url, pathname, seg, who) {
@@ -105,6 +106,8 @@ async function handle(req, res, url, pathname, seg, who) {
                 return send(res, v.status,
                     v.remote ? { error: v.error, remote: true } : { error: v.error });
             }
+            const wrongPick = accounts.fitPick(v.fields);
+            if (wrongPick) return send(res, 400, { error: wrongPick });
 
             // **Seed the marker before storing, not on the first run.** A gated
             // schedule whose marker starts empty would review the entire history
@@ -225,6 +228,8 @@ async function handle(req, res, url, pathname, seg, who) {
 
             const before = schedules.get(seg[2]);
             if (!before) return send(res, 404, { error: 'schedule not found' });
+            const wrongPick = accounts.fitPick(v.fields, before);
+            if (wrongPick) return send(res, 400, { error: wrongPick });
             // A budget must fit the runtime the row will have after this edit.
             {
                 const nextBudget = v.fields.budget !== undefined ? v.fields.budget : before.budget;

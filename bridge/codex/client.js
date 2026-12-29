@@ -88,8 +88,8 @@ async function initialize(rpc, {
  * `fn(rpc)`, and let it go. The process is killed after the timeout whatever
  * `fn` is doing, so a Codex that stops answering cannot be left behind.
  */
-async function withAppServer(fn, { timeoutMs = 20_000, cwd } = {}) {
-    const { child, rpc } = spawnAppServer({ timeoutMs, cwd });
+async function withAppServer(fn, { timeoutMs = 20_000, cwd, env } = {}) {
+    const { child, rpc } = spawnAppServer({ timeoutMs, cwd, env });
     const killer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, timeoutMs + 2000);
     killer.unref();
     try {

@@ -672,7 +672,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/routes/attempts.js` | `/api/attempts*`: comparing the attempts of a prompt run several ways, and keeping one, which archives the others and can remove their worktrees through the janitor |
 | `bridge/routes/autopilot.js` | `/api/autopilot` (PR autopilot's toggle and state) and `/api/autopilot/merge` (Merge when ready) |
 | `bridge/routes/pr-reviews.js` | `/api/pr-review` (the nightly review's findings) and `/api/pr-review/fix` (a session on the PR's branch to fix them) |
-| `bridge/routes/accounts.js` | `/api/accounts`: listing, renaming and removing Claude and Codex accounts |
+| `bridge/routes/accounts.js` | `/api/accounts`: listing, signing in to, renaming and removing Claude and Codex accounts |
 | `bridge/routes/quota.js` | `/api/quota` and refreshing it |
 | `bridge/routes/session.js` | One session's conversation: read, delete, send, later, wake, handoff, stop, queue, permission, flags, budget, attachments, suggestions, tasks, subagents, images |
 | `bridge/routes/checkpoints.js` | A session's file checkpoints: the list, a restore's preview, and the restore (local only) |
@@ -768,6 +768,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/digest.js` | "While you were away": what happened since a time the client names, assembled from stores the bridge already keeps (pure) |
 | `bridge/accounts.js` | The Claude and Codex accounts sessions can run on, and which one each does |
 | `bridge/account-homes.js` | An added account's directory: its own login, everything else linked to the default home, and the environment that selects it |
+| `bridge/account-login.js` | Signing in to an account: runs the CLI's own sign-in, passes its address on, and takes the answer when the last page did not open |
 | `bridge/flags.js` | Pinned, archived and test state, snoozes, and why the app archived a session |
 | `bridge/settle.js` | Auto-settle (archive on a merged or closed PR, or after N idle days) and snooze: when each happens, and what wakes a session |
 | `bridge/brief.js` | The agent brief: the short pre-prompt every session is given, the sections `tgxcode_guide` reads, the `{{#if}}` syntax, and gating both on the session's settings, project and role |
@@ -882,6 +883,8 @@ Two rules worth knowing before you send a patch:
 | `web/digest.js` | The while-you-were-away card — deciding when you were away, and drawing what `/api/digest` says happened |
 | `web/notifications.js` | Desktop notifications and the chime for a turn that finished or is waiting on you, and the page side of `sw.js` — registering it, and opening the session a notification's button was about |
 | `web/quota.js` | The quota pill and the Claude Code version pill, and their popovers, each reading's age and pace included. `loadQuota`/`loadCv` are what a reconnect calls |
+| `web/accounts.js` | The accounts as the page knows them: the list, the picker, and moving a chat to another |
+| `web/account-login.js` | The sign-in dialog: the page in a view of its own where the shell can, else in your browser |
 | `web/attention.js` | Next needing you (`Alt+N`): the walk over the bridge's `attention` lists (pure) |
 | `web/restart.js` | Pull and restart — the quota popover's button that fast-forwards the checkout and hands over to `scripts/restart-bridge.sh`, and the dialog for a refusal |
 | `web/bundle.js` | What the page says differently when the bridge came with the app: the full command for a script that a checkout runs with `node scripts/…` |
@@ -926,6 +929,7 @@ Two rules worth knowing before you send a patch:
 | `web/card-resize.js` | The cards' resize handles: one `role="separator"` strip laid over each gap between cards, dragged or stepped with the keys, double-click or Enter to reset; a veil over the terminal and preview while dragging. Sizes kept in localStorage (`tgx.card.*`, `tgx.card.activity.*`) |
 | `web/settings/window.js` | The Window group: *Use system titlebar*, kept by the shell rather than in `settings.json`, and drawn only in the desktop app |
 | `web/settings/bridge-mode.js` | The Bridge group: whether the app runs the bridge it came with or a checkout's, and switching, which the shell does |
+| `web/settings/accounts.js` | The Accounts group: add, rename, colour, make default, sign in again, check, remove |
 | `web/settings/updates.js` | The Updates group — where the shell looks for a build, what it found, Restart to update, and Build update |
 | `web/settings/memory.js` | The Memory group — the CLAUDE.md and AGENTS.md files — and the full-height dialog on the same file |
 | `web/settings/codex-config.js` | The Codex group, shown where Codex is installed: one key saved per change |
@@ -1073,6 +1077,7 @@ Two rules worth knowing before you send a patch:
 | `app/preview-cdp.js` | The CDP endpoint an agent's Playwright drives the preview through — a pretend browser over each preview guest's own debugger, with nothing else in it |
 | `app/preview-input.js` | An agent's keys and clicks into the preview without moving the user's keyboard: keys straight to the guest, and the window's focus held through a click |
 | `app/preview-grants.js` | Which sites a preview guest may show and an agent may open: loopback, Allow once, Always, Deny, and the asks that wait for the user; also the preview's user agent, and the shell's copy of the Google-refusal match for pop-ups |
+| `app/login-view.js` | The view a sign-in page is shown in: its own cookies, where it may go, and which guests an agent may reach |
 | `app/make-icon.js` | Generates the packaged shell's icon |
 
 `launch.sh` exists because the shell starts the bridge with `bash -lc` — a

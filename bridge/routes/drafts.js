@@ -24,6 +24,7 @@ const { settled } = require('../minted');
 
 // Handed over by server.js — see the note above ROUTES there.
 let CREATE_LIMIT = null;
+let accounts = null;
 let drafts = null;
 let flags = null;
 let index = null;
@@ -34,7 +35,7 @@ let tooManyCreates = null;
 
 function init(deps) {
     ({
-        CREATE_LIMIT, drafts, flags, index, modeRefusal, normalizeMode, pool, tooManyCreates,
+        CREATE_LIMIT, accounts, drafts, flags, index, modeRefusal, normalizeMode, pool, tooManyCreates,
     } = deps);
 }
 
@@ -115,6 +116,13 @@ function draftFields(body, who, { partial, requireCwd = true, requirePrompt = tr
         fields.runtime = runtime;
     }
 
+    // The account it starts on. Absent or empty is the runtime's default on the day;
+    // whether it fits the runtime is asked where both are known (Accounts#fitPick).
+    if (!partial || body.account !== undefined) {
+        if (body.account != null && typeof body.account !== 'string') return { error: 'account must be an id', status: 400 };
+        fields.account = body.account || null;
+    }
+
     // The two that mean "no choice made" when empty, rather than being invalid.
     if (!partial || body.model !== undefined) fields.model = body.model || null;
     if (!partial || body.effort !== undefined) fields.effort = body.effort || null;
@@ -145,6 +153,8 @@ async function handle(req, res, url, pathname, seg, who) {
                 return send(res, v.status,
                     v.remote ? { error: v.error, remote: true } : { error: v.error });
             }
+            const unfit = accounts.fitPick(v.fields);
+            if (unfit) return send(res, 400, { error: unfit });
             const draft = drafts.create(v.fields);
             // The store says no by returning null rather than by throwing, so
             // the cap is a 409 and not a 500.
@@ -172,6 +182,8 @@ async function handle(req, res, url, pathname, seg, who) {
                 return send(res, v.status,
                     v.remote ? { error: v.error, remote: true } : { error: v.error });
             }
+            const unfit = accounts.fitPick(v.fields, drafts.get(seg[2]) || {});
+            if (unfit) return send(res, 400, { error: unfit });
             const draft = drafts.update(seg[2], v.fields);
             if (!draft) return send(res, 404, { error: 'draft not found' });
             broadcast('drafts-changed', draftsPayload());
@@ -228,6 +240,7 @@ async function handle(req, res, url, pathname, seg, who) {
                     effort: draft.effort,
                     permissionMode: mode,
                     runtime,
+                    account: draft.account,
                 });
             } catch (err) {
                 // The draft is still there, which is the point of doing this in
