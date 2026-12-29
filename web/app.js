@@ -69,7 +69,7 @@ import {
     announceRequested, showsRequested,
 } from './notifications.js';
 import {
-    renderQuota, showQuota, loadQuota, applyQuotaSnapshot,
+    followAccount, renderQuota, showQuota, loadQuota, applyQuotaSnapshot,
     applyCv, loadCv, showCv,
     applyCodexVersion, loadCodexVersion, showCodexVersion,
 } from './quota.js';
@@ -1048,6 +1048,7 @@ function forgetSession(sessionId) {
 /** Back to the empty state — the conversation on screen is not there any more. */
 function clearCurrent() {
     state.current = null;
+    followAccount();        // the quota pill was this conversation's account's
     cancelBranch();         // it named a turn of the conversation that went away
     state.openSeq++;        // a transcript fetch still in flight must not draw
     state.offset = 0;

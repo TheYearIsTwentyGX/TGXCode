@@ -59,6 +59,7 @@ const { Beacon } = require('./beacon');
 const { Accounts, builtinId } = require('./accounts');
 const accountHomes = require('./account-homes');
 const { AccountLogins } = require('./account-login');
+const { AccountQuotas } = require('./account-quota');
 const { KeepAwake } = require('./keepawake');
 const { PhoneInstalls } = require('./phone-installs');
 const { SudoAsks, sessionKey } = require('./sudo');
@@ -224,6 +225,18 @@ const claudeVersion = new ClaudeVersion({
 // `codex` to ask.
 const codexVersion = new CodexVersion({ runners: () => pool.statuses() });
 const codexQuota = new CodexQuota({ installed: async () => !!(await codexVersion.installed()) });
+// Every account's meter by id: the two above for the built-in ones, and one for each
+// account added since. `usage` and `codexQuota` are asked directly only for what is
+// about the built-in ones.
+const quotas = new AccountQuotas({ accounts, usage, codexQuota, quotaPrefs: () => quotaPrefs(),
+    codexInstalled: async () => !!(await codexVersion.installed()) });
+/** The account whose quota a session spends: its process's, else the one it is set to. */
+function accountInUse(sessionId) {
+    const r = pool.get(sessionId);
+    if (r && r.account) return r.account;
+    const s = index.summary(sessionId);
+    try { return pool.accountIdOf(sessionId, (s && s.runtime) || 'claude'); } catch { return null; }
+}
 const terminals = new TerminalPool();
 const slashCommands = new SlashCommandCache();
 // State only, never bytes: a run's output goes down its own stream. This is what
@@ -854,7 +867,7 @@ const { tickLater, recoverInterruptedLater } = laterDelivery;
 
 // Wake-ups ride on the scheduled-message store; see bridge/wakes.js.
 wakes.init({
-    later, pool, index, orchestrators, prefs, usage, sessionCwd,
+    later, pool, index, orchestrators, prefs, sessionCwd, windowsOf: (id) => quotas.windowsOf(accountInUse(id)),
     changed: () => { broadcast('later-changed', laterPayload()); laterDelivery.armNext(); },
 });
 
@@ -1008,7 +1021,7 @@ const runtimeMeters = { codex: codexQuota };
 
 const ROUTE_DEPS = {
     runtimeVersions, runtimeMeters,
-    accounts, logins, index, spend, searchWarmer, pool, registry, flags, prefs, claudeConfig, claudeDocs, codexConfig,
+    accounts, accountsMoved, quotas, logins, index, spend, searchWarmer, pool, registry, flags, prefs, claudeConfig, claudeDocs, codexConfig,
     hookScripts, hookSources,
     spinner, suggestions,
     beacon, drafts, later, standing, snippetStore, templates, schedules, claudeVersion, terminals,
@@ -1224,7 +1237,12 @@ pool.assignAccount = (id, runtime, asked) => {
 // A sign-in moving on, without the address it is at: every window hears this.
 logins.on('changed', (a) => broadcast('account-login', { id: a.id, runtime: a.runtime, state: a.state,
     accountId: a.accountId, error: a.error, code: a.code }));
-logins.on('accounts', () => broadcast('accounts-changed', { at: Date.now() }));
+logins.on('accounts', accountsMoved);
+/** The list changed: say so, and in the quota payload too, which carries it. */
+function accountsMoved() {
+    broadcast('accounts-changed', { at: Date.now() });
+    observeQuota();
+}
 // A session that was named by its runtime keeps the account it was started on.
 pool.on('minted', ({ from, to }) => {
     const { account } = flags.get(from);
@@ -1569,22 +1587,21 @@ pool.on('status', (s) => orchestration.onStatus(s));
 // A budgeted session is re-measured while it works, not only when it stops.
 pool.on('status', (s) => budgets.onStatus(s));
 pool.on('minted', ({ from, to }) => budgets.rekey(from, to));
-pool.on('quota', () => orchestration.checkUsage());
 // The identical `allowed` event arrives on every turn, so only a reading that
-// moved is worth a broadcast — `noteRateLimitEvent` says which.
-pool.on('quota', (info) => {
-    if (usage.noteRateLimitEvent(info)) broadcast('quota', quotaPayload());
+// moved is worth a broadcast — `noteRateLimit` says which.
+pool.on('quota', (info, account) => {
+    if (quotas.noteRateLimit(account, info)) broadcast('quota', quotaPayload());
+    orchestration.checkUsage();
 });
 
 // Another runtime's windows, pushed by its live processes and, for Codex, read
-// from a short-lived app-server otherwise. Each lands on its own runtime's meter,
-// and all of them on the same `quota` event as Claude's. A runtime with no meter
-// here has its pushes dropped rather than filed under somebody else's.
-pool.on('limits', (limits, runtime) => {
-    const meter = runtimeMeters[runtime];
-    if (meter) meter.notePush(limits);
+// from a short-lived app-server otherwise. Each lands on its own account's meter,
+// and all of them on the same `quota` event as Claude's. One with no meter here has
+// its pushes dropped rather than filed under somebody else's.
+pool.on('limits', (limits, runtime, account) => {
+    if (runtimeMeters[runtime]) quotas.noteLimits(account, limits);
 });
-for (const meter of Object.values(runtimeMeters)) {
+for (const meter of [...Object.values(runtimeMeters), quotas]) {
     meter.on('changed', () => broadcast('quota', quotaPayload()));
     // The cutoff of an orchestration that runs anything on that runtime reads its
     // windows (bridge/orchestration.js, `windowsFor`), so a new reading is a
@@ -1592,7 +1609,12 @@ for (const meter of Object.values(runtimeMeters)) {
     meter.on('changed', () => orchestration.checkUsage());
 }
 // A process that found Codex signed out knows before the timer does.
-pool.on('failed', (f) => { if (f.kind === 'codex-signed-out') codexQuota.refresh(); });
+pool.on('failed', (f) => {
+    if (f.kind !== 'codex-signed-out') return;
+    const id = accountInUse(f.sessionId);
+    if (!id || id === 'codex') codexQuota.refresh();
+    else quotas.refresh(id);
+});
 
 // How often to *consider* running the beacon. Not how often it runs — that is
 // `quota.beaconEveryMinutes`, read fresh each time so an edit to the settings
@@ -1654,6 +1676,11 @@ function quotaPayload() {
     for (const [name, m] of Object.entries(snap.runtimes)) {
         for (const w of m.windows || []) w.pace = paceRing.paceFor(`${name}:${w.type}`, w, nowSecs);
     }
+    // Every account, the built-in ones included with the same windows as above.
+    snap.accounts = quotas.list({ claude: snap.windows, codex: (snap.runtimes.codex && snap.runtimes.codex.windows) || [] });
+    for (const a of snap.accounts) {
+        if (!a.builtin) for (const w of a.windows) w.pace = paceRing.paceFor(`${a.id}:${w.type}`, w, nowSecs);
+    }
     return snap;
 }
 
@@ -1664,7 +1691,7 @@ let quotaSaid = '';
 function observeQuota() {
     const p = quotaPayload();
     const text = JSON.stringify({ w: p.windows,
-        r: Object.entries(p.runtimes).map(([name, m]) => [name, m.windows || null]) });
+        r: Object.entries(p.runtimes).map(([name, m]) => [name, m.windows || null]), a: p.accounts });
     if (quotaSaid && text !== quotaSaid) broadcast('quota', p);
     quotaSaid = text;
 }
@@ -1721,6 +1748,9 @@ async function runBeaconNow(dir) {
 
 async function tickBeacon() {
     if (beaconSuppressed()) return;
+    // The added accounts', on the same clock and the same bridge. Not awaited: they
+    // use a beacon of their own, so neither waits for the other.
+    quotas.tick().catch(err => console.error(`[tgxcode] could not read an account's quota: ${err.message}`));
 
     const q = quotaPrefs();
     if (!q.beacon || !q.beaconDir) return;
@@ -2010,6 +2040,7 @@ function shutdown(code = 0) {
     try { terminals.shutdown(); } catch { /* nothing to clean */ }
     try { runs.shutdown(); } catch { /* nothing to clean */ }
     try { beacon.shutdown(); } catch { /* nothing to clean */ }
+    try { quotas.shutdown(); } catch { /* nothing to clean */ }
     // The lock's child would also go by itself when our end of its stdin closes;
     // this just does not make it wait for that.
     try { keepAwake.shutdown(); } catch { /* nothing to clean */ }

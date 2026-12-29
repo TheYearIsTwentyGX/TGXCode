@@ -9,7 +9,7 @@
 > Design note. The user asked for logins managed inside the app: several per provider, a
 > choice when a chat starts, a choice per orchestrator worker with a switch to force the
 > orchestrator's own, and login links opened in the preview with the code pulled for you.
-> S0, the spike, S1 and S2 are done; *S0 findings* says what was measured. The three questions
+> S0, the spike, and S1 to S3 are done; *S0 findings* says what was measured. The three questions
 > it left for the user are answered under *Decided*.
 
 ## The idea
@@ -178,6 +178,24 @@ shown in. What turned out differently from the plan above:
 **Not measured**, because each needs a real second account: a sign-in carried to its end, the
 names `claude auth status` gives to who signed in (`email`, `orgName` and
 `subscriptionType` are assumed), and the view on a real desktop build.
+
+## S3 as built
+
+`bridge/account-quota.js` keeps a meter per added account and files each reading under the
+account its process was started on. The built-in accounts keep their meters, files and
+beacon, and the fields they always had on `GET /api/quota`.
+
+- **`get_usage` is described after all**, in the types the Agent SDK publishes
+  (`SDKControlGetUsageResponse`): percentages 0-100, ISO reset times, and `skip_behaviors`,
+  without which the CLI reads a week of transcripts to answer. It is marked experimental, so
+  the reader takes only the fields it knows and calls anything else no reading. **Still not
+  seen from a signed-in account.**
+- **The beacon is the second choice**, and can meet a folder-trust prompt: trust is in the
+  account's own `.claude.json`. One failure stops the automatic tries until Refresh.
+- **A terminal's status line** files by `CLAUDE_CONFIG_DIR`, so one open on an added account
+  no longer writes over the built-in one's numbers.
+- **A new account is called "Account 2"**, not after who signed in. A name goes to phones and
+  to orchestrators, and whose login it is does not.
 
 ## Decided
 

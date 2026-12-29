@@ -93,9 +93,9 @@ function windowsOf(limits, at, now) {
     return out;
 }
 
-/** Ask a short-lived app-server who is signed in and what is left. */
-async function askAppServer() {
-    const { child, rpc } = spawnAppServer({ timeoutMs: TIMEOUT_MS });
+/** Ask a short-lived app-server who is signed in and what is left. `env` picks the account. */
+async function askAppServer({ env } = {}) {
+    const { child, rpc } = spawnAppServer({ timeoutMs: TIMEOUT_MS, env });
     const killer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, TIMEOUT_MS + 2000);
     killer.unref();
     try {
@@ -124,7 +124,7 @@ class CodexQuota extends EventEmitter {
      * @param {() => Promise<{account, limits, error}>} [o.ask]
      * @param {() => number} [o.now]  epoch ms
      */
-    constructor({ installed, ask = askAppServer, now = Date.now } = {}) {
+    constructor({ installed, ask = () => askAppServer(), now = Date.now } = {}) {
         super();
         this.installedOf = installed || (async () => true);
         this.ask = ask;

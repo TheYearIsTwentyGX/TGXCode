@@ -113,7 +113,7 @@ const dirs = (rt) => { try { return fs.readdirSync(path.join(homes.ROOT, rt)); }
     a = await over(a.id);
     assert.deepStrictEqual([a.state, a.url, a.manualUrl], ['done', null, null]);
     const one = accounts.get(a.accountId);
-    assert.deepStrictEqual([one.label, one.signedIn, one.identity.plan], ['one@example.com', true, 'max']);
+    assert.deepStrictEqual([one.label, one.signedIn, one.identity.plan], ['Account 2', true, 'max']);
     assert.ok(one.color && !fs.existsSync(path.join(homes.homeOf(one), MARK)));
     assert.ok(!fs.existsSync(path.join(CLAUDE, '.credentials.json')), 'the built-in login is untouched');
     ok('a sign-in that comes back by itself makes an account, named by who it is');
@@ -179,7 +179,7 @@ const dirs = (rt) => { try { return fs.readdirSync(path.join(homes.ROOT, rt)); }
     await logins.submit(a.id, 'one@example.com');
     await over(a.id);
     row = accounts.get(one.id);
-    assert.deepStrictEqual([row.signedIn, row.label], [true, 'one@example.com']);
+    assert.deepStrictEqual([row.signedIn, row.label], [true, 'Account 2']);
     a = await logins.start({ runtime: 'claude', accountId: 'claude' });
     await logins.submit(a.id, 'own@example.com');
     await over(a.id);

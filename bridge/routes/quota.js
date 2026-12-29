@@ -19,9 +19,10 @@ let quotaPayload = null;
 let quotaPrefs = null;
 let runBeaconNow = null;
 let runtimeMeters = null;
+let quotas = null;
 
 function init(deps) {
-    ({ beacon, quotaPayload, quotaPrefs, runBeaconNow, runtimeMeters } = deps);
+    ({ beacon, quotaPayload, quotaPrefs, quotas, runBeaconNow, runtimeMeters } = deps);
 }
 
 async function handle(req, res, url, pathname, seg, who) {
@@ -57,7 +58,15 @@ async function handle(req, res, url, pathname, seg, who) {
         // `?runtime=codex` asks that runtime's own meter instead — for Codex
         // (bridge/codex/quota.js), a few seconds of app-server, no thread and no
         // quota spent. A runtime with no meter here has nothing to refresh.
-        const runtime = url.searchParams.get('runtime');
+        // `?account=<id>` asks one account. A built-in one is its runtime, below.
+        const id = url.searchParams.get('account');
+        const account = id ? quotas.accounts.get(id) : null;
+        if (id && !account) return send(res, 404, { error: 'no such account', code: 'unknown-account' });
+        if (account && account.id !== account.runtime) {
+            const ok = await quotas.refresh(account.id);
+            return send(res, 200, { ok, quota: quotaPayload() });
+        }
+        const runtime = account ? account.runtime : url.searchParams.get('runtime');
         if (runtime && runtime !== runtimes.DEFAULT) {
             const meter = Object.prototype.hasOwnProperty.call(runtimeMeters, runtime) ? runtimeMeters[runtime] : null;
             if (!meter) return send(res, 400, { error: `unknown runtime: ${runtime}` });

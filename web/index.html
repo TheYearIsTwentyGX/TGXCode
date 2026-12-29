@@ -365,10 +365,13 @@
 
         <div id="quota-menu" class="quota-menu" role="dialog"
              aria-label="Quota usage" hidden>
-          <div class="quota-head">
+          <div class="quota-head" id="quota-head">
             <span>Quota used</span>
             <button id="quota-refresh" class="quota-refresh" type="button"></button>
           </div>
+          <!-- One block per account, in place of the head above, the windows and
+               Codex's section below: only with a second account of either. -->
+          <div id="quota-accounts" hidden></div>
           <div id="quota-windows"></div>
           <div id="quota-events" class="quota-events"></div>
           <div id="quota-note" class="quota-note"></div>

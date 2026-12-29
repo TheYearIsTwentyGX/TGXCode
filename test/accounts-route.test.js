@@ -39,16 +39,26 @@ if (!argv.includes('--input-format')) process.exit(0);
 const from = at('--session-id') || at('--resume');
 const sid = argv.includes('--fork-session') ? require('crypto').randomUUID() : from;
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-fs.appendFileSync(${JSON.stringify(LOG)}, JSON.stringify({ sid, dir: process.env.CLAUDE_CONFIG_DIR }) + '\\n');
+// Without an id it is the bridge asking for the quota, and not a session.
+if (from) fs.appendFileSync(${JSON.stringify(LOG)}, JSON.stringify({ sid, dir: process.env.CLAUDE_CONFIG_DIR }) + '\\n');
 const dir = path.join(${JSON.stringify(projects)}, process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
 out({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: 'stub', tools: [], slash_commands: [] });
 require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
     const m = JSON.parse(line);
+    if (m.type === 'control_request') {
+        const used = { utilization: 41, resets_at: new Date(Date.now() + 3600e3).toISOString() };
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id,
+            response: m.request.subtype === 'get_usage' ? { rate_limits_available: true, rate_limits: { seven_day: used } } : {} } });
+        return;
+    }
     if (m.type !== 'user') return;
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, sid + '.jsonl'), JSON.stringify({ type: 'user', uuid: require('crypto').randomUUID(),
         parentUuid: null, sessionId: sid, cwd: process.cwd(), timestamp: new Date().toISOString(), message: m.message }) + '\\n');
-    setTimeout(() => out({ type: 'result', subtype: 'success', is_error: false, result: 'ok', num_turns: 1, session_id: sid }),
+    // Each account's own number: 90% on the built-in one, 30% on any other.
+    const info = { status: 'allowed_warning', rateLimitType: 'five_hour', resetsAt: Math.round(Date.now() / 1000) + 3600,
+        utilization: process.env.CLAUDE_CONFIG_DIR !== ${JSON.stringify(claudeHome)} ? 0.3 : JSON.stringify(m).includes('SLOW') ? 0.95 : 0.9 };
+    setTimeout(() => { out({ type: 'rate_limit_event', rate_limit_info: info }); out({ type: 'result', subtype: 'success', is_error: false, result: 'ok', num_turns: 1, session_id: sid }); },
         JSON.stringify(m).includes('SLOW') ? 1500 : 0);
 });
 `, { mode: 0o755 });
@@ -164,6 +174,19 @@ let bridge = null;
     assert.strictEqual((await until(() => row(s2), 'the second row')).account, 'claude');
     ok('a session runs on the default or the one named, and its row says which');
 
+    const quota = async (who) => (await call('GET', '/api/quota', undefined, who)).body;
+    const used = (p, id) => { const w = p.accounts.find(a => a.id === id).windows.find(x => x.type === 'five_hour'); return w ? w.usedPercent : null; };
+    let p = await until(async () => { const x = await quota(); return used(x, 'claude') && used(x, W) && x; }, 'both accounts\' readings');
+    assert.deepStrictEqual([used(p, 'claude'), used(p, W)], [90, 30]);
+    assert.deepStrictEqual(p.windows, p.accounts[0].windows, 'the fields there always were are the built-in account\'s');
+    assert.strictEqual(p.accounts.find(a => a.id === W).label, 'Job');
+    assert.ok(!JSON.stringify(p).includes('who@'));
+    r = await call('POST', `/api/quota/refresh?account=${W}`);
+    assert.strictEqual(r.body.ok, true, r.text);
+    assert.deepStrictEqual(r.body.quota.accounts.find(a => a.id === W).windows.map(w => [w.type, w.usedPercent]), [['five_hour', 30], ['seven_day', 41]]);
+    assert.strictEqual((await call('POST', '/api/quota/refresh?account=nope')).status, 404);
+    ok('each account has its own usage, and is asked for it by itself');
+
     r = await call('POST', `/api/sessions/${s2}/account`, { account: X });
     assert.strictEqual(r.status, 400);
     r = await call('POST', `/api/sessions/${s2}/send`, { text: 'SLOW' });
@@ -175,6 +198,8 @@ let bridge = null;
     const idle = async (id) => until(async () => { const s = await row(id); return s && (!s.runner || s.runner.state === 'idle' || s.runner.state === 'stopped'); }, 'idle');
     await until(async () => { const q = await call('POST', `/api/sessions/${s2}/account`, { account: W }); return q.body.applied === 'now'; }, 'the turn to end');
     await idle(s2);
+    p = await quota();
+    assert.deepStrictEqual([used(p, 'claude'), used(p, W)], [95, 30], 'the turn is counted where it ran, though its chat had moved');
     await call('POST', `/api/sessions/${s2}/send`, { text: 'next' });
     await until(() => starts(s2).length === 2, 'the restart');
     assert.strictEqual(starts(s2)[1], home);
@@ -200,6 +225,8 @@ let bridge = null;
     assert.strictEqual(r.status, 200, r.text);
     assert.strictEqual(r.body.defaultId, 'claude');
     assert.ok(!fs.existsSync(home) && fs.existsSync(projects));
+    assert.ok(!(await quota()).accounts.some(a => a.id === W));
+    assert.deepStrictEqual(fs.readdirSync(path.join(state, 'quota')).filter(f => f.startsWith(W)), []);
     ok('an account with a turn running is not removed; idle processes on it are closed and it goes');
 
     const n = all().length;

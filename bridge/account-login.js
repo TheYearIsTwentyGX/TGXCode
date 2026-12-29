@@ -26,7 +26,7 @@
 //
 // docs/plans/29-accounts.md, *Login*, has what was measured of each CLI.
 
-const { execFile, spawn } = require('child_process');
+const { execFile } = require('child_process');
 const { EventEmitter } = require('events');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -37,7 +37,7 @@ const cfg = require('./config');
 const homes = require('./account-homes');
 const { isBuiltin } = require('./accounts');
 const { spawnAppServer, initialize, withAppServer } = require('./codex/client');
-const { deleteBoth } = require('./legacy-env');
+const { childEnv, gone, openClaude, workdir } = require('./runtimes/claude/client');
 
 /** How long the person has. Both providers' own pages give up in about this. */
 const TTL_MS = 15 * 60_000;
@@ -51,19 +51,6 @@ const LIVE = new Set(['starting', 'waiting', 'finishing']);
 
 const refuse = (status, code, message) => Object.assign(new Error(message), { status, code });
 const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-
-/** The environment a CLI run by the bridge for itself gets, on `account`. */
-function childEnv(account) {
-    const env = { ...process.env, ...homes.envFor(account) };
-    delete env.CLAUDE_CODE_ENTRYPOINT;
-    delete env.CLAUDE_CODE_SIMPLE;
-    delete env.CLAUDECODE;
-    delete env.TGXCODE_SESSION_ID;
-    deleteBoth(env, 'PORT');
-    return env;
-}
-
-const workdir = () => { fs.mkdirSync(cfg.STATE_DIR, { recursive: true }); return cfg.STATE_DIR; };
 
 // ── who is signed in ──────────────────────────────────────────────────────
 
@@ -98,50 +85,8 @@ const whoIs = (account) => (account.runtime === 'codex' ? codexStatus : claudeSt
 // Each driver returns `{started, finished, code?, stop}`: `started` resolves with what
 // to show, `finished` when the CLI has the login, and `stop` ends the process.
 
-function gone(child) {
-    return new Promise((resolve) => {
-        if (child.exitCode !== null || child.signalCode !== null || !child.pid) { resolve(); return; }
-        child.once('exit', resolve);
-        setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 3000).unref();
-        setTimeout(resolve, 4000).unref();
-    });
-}
-
 function driveClaude(account) {
-    // No settings and no servers: this process is here for one control request, and a
-    // hook or an MCP server starting would be somebody else's work.
-    const child = spawn(cfg.CLAUDE_BIN, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json',
-        '--verbose', '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config',
-        '--mcp-config', '{"mcpServers":{}}'],
-    { cwd: workdir(), env: childEnv(account), stdio: ['pipe', 'pipe', 'ignore'] });
-    const waiting = new Map();
-    const fail = (message) => { for (const w of waiting.values()) w.reject(new Error(message)); waiting.clear(); };
-    let buf = '';
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (d) => {
-        buf += d;
-        for (let i; (i = buf.indexOf('\n')) >= 0;) {
-            const line = buf.slice(0, i);
-            buf = buf.slice(i + 1);
-            let r;
-            try { r = JSON.parse(line); } catch { continue; }
-            if (r.type !== 'control_response' || !r.response) continue;
-            const w = waiting.get(r.response.request_id);
-            if (!w) continue;
-            waiting.delete(r.response.request_id);
-            if (r.response.subtype === 'success') w.resolve(r.response.response || {});
-            else w.reject(new Error(str(r.response.error) || 'Claude Code refused the sign-in'));
-        }
-    });
-    child.stdin.on('error', () => { /* 'exit' says it */ });
-    child.on('error', (err) => fail(err.code === 'ENOENT' ? 'the claude command was not found' : err.message));
-    child.on('exit', () => fail('Claude Code stopped before the sign-in finished'));
-    let n = 0;
-    const ask = (request) => new Promise((resolve, reject) => {
-        const id = `login-${++n}`;
-        waiting.set(id, { resolve, reject });
-        child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: id, request })}\n`);
-    });
+    const { ask, stop } = openClaude(account);
     let finish;
     const finished = new Promise((resolve, reject) => { finish = { resolve, reject }; });
     finished.catch(() => { /* `started` may be what is being awaited */ });
@@ -156,10 +101,7 @@ function driveClaude(account) {
         started, finished,
         // Its answer is the wait's as well, so a refusal is reported once, by that.
         code: (code, state) => { ask({ subtype: 'claude_oauth_callback', authorizationCode: code, state }).catch(() => {}); },
-        stop: () => {
-            try { child.stdin.end(); child.kill('SIGTERM'); } catch { /* gone */ }
-            return gone(child);
-        },
+        stop,
     };
 }
 
@@ -371,7 +313,9 @@ class AccountLogins extends EventEmitter {
                     return;
                 }
                 this.accounts.add({ id: a.account.id, runtime: a.runtime, color: a.color, signedIn: true, checkedAt: Date.now(),
-                    identity: who.identity, label: a.label || who.identity.org || who.identity.email });
+                    // Not after who signed in: a name goes to phones and orchestrators, and
+                    // whose login it is does not.
+                    identity: who.identity, label: a.label });
                 fs.rmSync(path.join(homes.homeOf(a.account), MARK), { force: true });
                 this.emit('accounts');
             } else {

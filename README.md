@@ -112,7 +112,8 @@ back. Any session can be snoozed until a time or until it needs you.
 windows and Codex's meter, with the pace you are on and when you would hit the
 limit. Analytics gives tokens and API-equivalent cost by day, project, model and
 session. Daily totals outlive Claude Code deleting old transcripts, so a 90-day
-range is still whole.
+range is still whole. With more than one Claude or Codex account signed in, you pick
+one per chat and see what each has left.
 
 ### Reviewing their work
 
@@ -769,6 +770,8 @@ Two rules worth knowing before you send a patch:
 | `bridge/accounts.js` | The Claude and Codex accounts sessions can run on, and which one each does |
 | `bridge/account-homes.js` | An added account's directory: its own login, everything else linked to the default home, and the environment that selects it |
 | `bridge/account-login.js` | Signing in to an account: runs the CLI's own sign-in, passes its address on, and takes the answer when the last page did not open |
+| `bridge/account-quota.js` | What is left of each account's quota: a meter per added account, and every reading filed under the account it came from |
+| `bridge/runtimes/claude/client.js` | A `claude` the bridge starts to ask one thing of an account, without a turn |
 | `bridge/flags.js` | Pinned, archived and test state, snoozes, and why the app archived a session |
 | `bridge/settle.js` | Auto-settle (archive on a merged or closed PR, or after N idle days) and snooze: when each happens, and what wakes a session |
 | `bridge/brief.js` | The agent brief: the short pre-prompt every session is given, the sections `tgxcode_guide` reads, the `{{#if}}` syntax, and gating both on the session's settings, project and role |
@@ -882,7 +885,7 @@ Two rules worth knowing before you send a patch:
 | `web/icons.js` | `ICON`, the SVG glyphs every surface draws, `PR_ICON`, and `icon()` to make one |
 | `web/digest.js` | The while-you-were-away card — deciding when you were away, and drawing what `/api/digest` says happened |
 | `web/notifications.js` | Desktop notifications and the chime for a turn that finished or is waiting on you, and the page side of `sw.js` — registering it, and opening the session a notification's button was about |
-| `web/quota.js` | The quota pill and the Claude Code version pill, and their popovers, each reading's age and pace included. `loadQuota`/`loadCv` are what a reconnect calls |
+| `web/quota.js` | The quota pill and the Claude Code version pill, and their popovers, each reading's age and pace included. With several accounts, the open chat's by name and a dot for each other. `loadQuota`/`loadCv` are what a reconnect calls |
 | `web/accounts.js` | The accounts as the page knows them: the list, the picker, and moving a chat to another |
 | `web/account-login.js` | The sign-in dialog: the page in a view of its own where the shell can, else in your browser |
 | `web/attention.js` | Next needing you (`Alt+N`): the walk over the bridge's `attention` lists (pure) |

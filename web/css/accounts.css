@@ -45,3 +45,21 @@
 .login-hint { margin: 0; padding: var(--sp-3); font-size: var(--fs-sm); background: var(--s2); }
 .login-view-box { height: min(620px, 60vh); background: #fff; }
 .login-view { width: 100%; height: 100%; }
+
+/* The quota pill and its popover once there is an account to choose: web/quota.js. */
+.q-account { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--text); }
+.q-account span { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.q-others { display: inline-flex; align-items: center; gap: 5px; padding-left: var(--sp-4); border-left: 1px solid var(--s4); }
+.q-other { width: 7px; height: 7px; border-radius: 50%; background: var(--text-4); }
+.q-other[data-level="ok"] { background: var(--green); }
+.q-other[data-level="warn"] { background: var(--yellow); }
+.q-other[data-level="bad"] { background: var(--red); }
+#quota-accounts[hidden], #quota-head[hidden], #quota-windows[hidden] { display: none; }
+/* Several accounts are taller than a small window, and Restart is under them. */
+#quota-accounts { max-height: min(440px, 50vh); overflow-y: auto; margin-right: calc(-1 * var(--sp-4)); padding-right: var(--sp-4); }
+.q-block + .q-block { margin-top: var(--sp-5); padding-top: var(--sp-5); border-top: 1px solid var(--s4); }
+.q-block .quota-head { margin-bottom: var(--sp-3); }
+.q-block .quota-head + .q-row { border-top: 0; padding-top: 0; }
+.q-block-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-block-sub { flex: none; font-size: var(--fs-sm); font-weight: 400; color: var(--text-4); }
+.q-manage { margin: var(--sp-4) 0 0; padding-left: 0; }

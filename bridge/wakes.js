@@ -65,12 +65,12 @@ let pool = null;
 let index = null;
 let orchestrators = null;
 let prefs = null;
-let usage = null;
+let windowsOf = () => [];
 let sessionCwd = null;
 let changed = () => {};
 
 function init(deps) {
-    ({ later, pool, index, orchestrators, prefs, usage, sessionCwd } = deps);
+    ({ later, pool, index, orchestrators, prefs, windowsOf, sessionCwd } = deps);
     changed = deps.changed || (() => {});
     if (Number.isFinite(deps.limitGraceMs)) limitGraceMs = deps.limitGraceMs;
 }
@@ -251,15 +251,15 @@ function handledByOrchestrator(sessionId) {
 
 /**
  * When the window that stopped it resets, in epoch ms: the turn's own
- * `rate_limit_event`, else the latest reset among the windows bridge/usage.js
- * has seen refused. Null when nobody knows.
+ * `rate_limit_event`, else the latest reset among the refused windows of the account
+ * it ran on (bridge/account-quota.js). Null when nobody knows.
  */
-function limitResetsAt(usageLimit, now = Date.now()) {
+function limitResetsAt(sessionId, usageLimit, now = Date.now()) {
     if (usageLimit && Number.isFinite(usageLimit.resetsAt) && usageLimit.resetsAt > now) {
         return usageLimit.resetsAt;
     }
     let ws = [];
-    try { ws = (usage && usage.snapshot().windows) || []; } catch { /* none */ }
+    try { ws = windowsOf(sessionId) || []; } catch { /* none */ }
     const ms = (w) => (Number.isFinite(w.resetsAt) ? (w.resetsAt < 1e12 ? w.resetsAt * 1000 : w.resetsAt) : null);
     const refused = ws.filter(w => w.status === 'rejected' && ms(w) && ms(w) > now);
     return refused.length ? Math.max(...refused.map(ms)) : null;
@@ -300,7 +300,7 @@ function setLimitWake(sessionId, usageLimit, { manual = false } = {}) {
     if (handledByOrchestrator(sessionId)) {
         return { error: 'its orchestrator resumes it when the window resets', status: 409 };
     }
-    const resetsAt = limitResetsAt(usageLimit);
+    const resetsAt = limitResetsAt(sessionId, usageLimit);
     if (resetsAt === null) return { error: 'nobody knows when the usage limit resets', status: 409 };
     const summary = index.summary(sessionId);
     if (!summary) return { error: 'session not found', status: 404 };

@@ -33,7 +33,7 @@ import { PR_ICON } from '../icons.js';
 import { html, render } from '../vendor/preact.js';
 import { icon } from '../boards/parts.js';
 import * as keys from '../keys.js';
-import { staleFor } from '../quota.js';
+import { followAccount, staleFor } from '../quota.js';
 import { accountById, accountGone, accountsOf, runtimeOf, several, switchAccount } from '../accounts.js';
 import { state } from '../state.js';
 import { notePrRepo } from '../pr-refs.js';
@@ -475,6 +475,7 @@ function copyable(text, what, title) {
 
 export function renderHeader() {
     const s = state.current;
+    followAccount();
     dom.convTitle.textContent = s.title;
 
     // Keyed by what each bit is, so a PR that appears or goes does not shift

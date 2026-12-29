@@ -17,7 +17,6 @@ const fs = require('fs');
 const homes = require('../account-homes');
 const runtimes = require('../runtimes');
 const { COLOR_RE, isBuiltin } = require('../accounts');
-const { broadcast } = require('../events');
 const { NEXT, readJson, send } = require('../http');
 
 /** How long an idle process gets to exit before the account counts as in use. */
@@ -26,9 +25,11 @@ const VACATE_MS = 5000;
 let accounts = null;
 let pool = null;
 let logins = null;
+let quotas = null;
+let accountsMoved = null;
 
 function init(deps) {
-    ({ accounts, pool, logins } = deps);
+    ({ accounts, accountsMoved, pool, logins, quotas } = deps);
 }
 
 /** An account as it goes out. Built field by field, so nothing else can ride along. */
@@ -155,7 +156,7 @@ async function handle(req, res, url, pathname, seg, who) {
             }
             if (Object.keys(patch).length) accounts.update(account.id, patch);
             if (body.isDefault) accounts.setDefault(account.id);
-            broadcast('accounts-changed', { at: Date.now() });
+            accountsMoved();
             return send(res, 200, { account: accountOut(accounts.get(account.id), who) });
         }
 
@@ -172,7 +173,8 @@ async function handle(req, res, url, pathname, seg, who) {
             // where the other order could leave an account with no login in it.
             accounts.remove(account.id);
             homes.removeHome(account);
-            broadcast('accounts-changed', { at: Date.now() });
+            quotas.forget(account.id);
+            accountsMoved();
             return send(res, 200, { removed: account.id, defaultId: accounts.defaultFor(account.runtime).id });
         }
     } catch (err) {
