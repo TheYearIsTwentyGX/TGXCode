@@ -56,7 +56,7 @@ const { createWorktree } = require('./worktree');
 const worktreePrep = require('./worktree-prep');
 const {
     shouldNudge, usageTrips, resumeAtFor, describeCounts, cleanSettings, DEFAULT_SETTINGS,
-    spawnOptsFromTask, isOpenTask, resolveWorkerModel, CHOOSE,
+    spawnOptsFromTask, isOpenTask, resolveWorkerModel, resolveWorkerAccount, CHOOSE,
 } = require('./orchestrators');
 const models = require('./models');
 const codeMode = require('./code-mode');
@@ -88,6 +88,11 @@ let sessionCwd = null;
 let tooManyCreates = null;
 // bridge/budget.js's store; null in tests that do not give one.
 let budgets = null;
+// bridge/account-quota.js, and `(sessionId, runtime) => id` for the account a session
+// spends, null when that one was removed. Left out by most tests: every session is then
+// on its runtime's own.
+let quotas = null;
+let accountInUse = null;
 // The drafts store, and a function that tells the windows it changed — for a
 // task going back to being a draft. Optional so the tests can leave them out.
 let drafts = null;
@@ -114,6 +119,8 @@ function init(deps) {
     draftsChanged = deps.draftsChanged || (() => {});
     onNewDecisions = deps.onNewDecisions || (() => {});
     codexQuota = deps.codexQuota || null;
+    quotas = deps.quotas || null;
+    accountInUse = deps.accountInUse || null;
     if (Number.isFinite(deps.resumeGraceMs)) resumeGraceMs = deps.resumeGraceMs;
     pool.roleOf = roleOf;
     pool.delegateFor = (id) => store.roleOf(id) === 'worker';
@@ -186,6 +193,44 @@ function runtimesInPlay(o) {
     const out = new Set([runtimeOfSession(o.id)]);
     for (const w of o.workers) if (!w.closedAt) out.add(w.runtime || runtimeOfSession(w.id));
     return [...out];
+}
+
+// ── accounts ───────────────────────────────────────────────────────────────
+
+/** Every account a worker could run on: `{id, runtime, label, plan, signedIn, isDefault}` and more. */
+const accountList = () => (quotas ? quotas.list() : Object.keys(runtimes.RUNTIMES)
+    .map(r => ({ id: r, runtime: r, label: 'Main', plan: null, signedIn: null, isDefault: true })));
+
+/** The account a session spends, or null when it has been removed. */
+const accountOf = (id, runtime = runtimeOfSession(id)) => (accountInUse ? accountInUse(id, runtime) : runtime);
+
+/** Runtimes with more than one account, which is when it is worth naming one. */
+function namedRuntimes(list = accountList()) {
+    return new Set(list.filter((a, i) => list.some((b, j) => j !== i && b.runtime === a.runtime)).map(a => a.runtime));
+}
+
+/** The accounts by name, for a list of workers. `only`: the one there is of its provider. */
+function accountNames() {
+    const list = accountList();
+    const many = namedRuntimes(list);
+    return list.map(a => ({ id: a.id, runtime: a.runtime, label: a.label, only: !many.has(a.runtime) }));
+}
+
+/** `{id, runtime}` of every account an orchestration spends: its own and its open workers'. */
+function accountsInPlay(o) {
+    const out = new Map([[accountOf(o.id), runtimeOfSession(o.id)]]);
+    for (const w of o.workers) {
+        if (w.closedAt) continue;
+        const runtime = w.runtime || runtimeOfSession(w.id);
+        out.set(accountOf(w.id, runtime), runtime);
+    }
+    out.delete(null);
+    return [...out].map(([id, runtime]) => ({ id, runtime }));
+}
+
+/** The user's say on which account workers run on; `choose` if it cannot be read. */
+function accountPolicy() {
+    try { return prefs.forCwd().accounts.workers === 'own' ? 'own' : 'choose'; } catch { return 'choose'; }
 }
 
 function userPrefs() {
@@ -270,6 +315,25 @@ function modelBrief(settings, ownRuntime = runtimes.DEFAULT) {
     ];
 }
 
+/** The accounts, once there is more than one of a provider to choose between. */
+function accountBrief(id) {
+    const list = accountList();
+    const many = namedRuntimes(list);
+    if (!many.size) return [];
+    const own = accountOf(id);
+    const rows = list.filter(a => many.has(a.runtime)).map(a => `  - "${a.label}" (${runtimes.agentOf(a.runtime).name}${
+        [a.id === own && 'yours', a.isDefault && 'the default', a.signedIn === false && 'signed out'].filter(Boolean).map(t => `, ${t}`).join('')})`);
+    return [
+        '- There is more than one account, each with a quota of its own:',
+        ...rows,
+        ...(accountPolicy() === 'own'
+            ? ['  The user has fixed every worker to your account: passing another is overridden.']
+            : ['  spawn_worker takes account, one of those names. Left out, a worker runs on yours.',
+                '  get_usage shows what each has left: use another when yours is running low.']),
+        '  A task the user handed you keeps the account they picked.',
+    ];
+}
+
 /** What the brief says about a Codex worker's model: Codex's own list, never ours. */
 function codexModelLines() {
     const list = codexModels.cached();
@@ -325,6 +389,7 @@ function orchestratorBrief(id) {
         '- At most a few workers run at once; extra spawns are queued, not refused.',
         ...modelBrief(o && o.settings, rt),
         ...codeMode.briefLines(codeModePolicy()),
+        ...accountBrief(id),
         '- get_usage shows the account\'s quota. If it passes the configured cutoff,',
         '  TGXCode stops everything: you and your workers mid-turn. Depending on the',
         '  settings it waits for the user, or wakes you once the window resets with a',
@@ -420,6 +485,8 @@ function workerRow(w) {
         pr: workerPr(s),
         origin: w.origin || null,
         runtime: w.runtime || runtimeOfSession(w.id),
+        account: accountOf(w.id, w.runtime || undefined),
+        accountSource: w.accountSource || null,
     };
 }
 
@@ -463,6 +530,8 @@ function payload(id) {
         // decides whose usage windows its cutoff watches (`windowsFor`).
         runtime: runtimeOfSession(id),
         runtimes: runtimesInPlay(o),
+        // The accounts it spends, whose windows the cutoff watches.
+        accounts: accountsInPlay(o).map(a => a.id),
         settings: o.settings,
         paused: o.paused,
         summary: o.summary,
@@ -791,6 +860,7 @@ async function spawn(orchId, opts) {
     // model does; otherwise what spawn_worker said, otherwise the orchestrator's own.
     const taskItem = opts.task ? store.item(orchId, String(opts.task)) : null;
     // What spawn_worker said about Code Mode, read before a task's settings replace `opts`.
+    const askedAccount = opts.account || null;
     const askedCodeMode = typeof opts.codeMode === 'boolean' ? opts.codeMode : null;
     const taskRuntime = taskItem && taskItem.task ? taskItem.task.runtime || runtimes.DEFAULT : null;
     const runtime = taskRuntime || (opts.runtime ? String(opts.runtime) : runtimeOfSession(orchId));
@@ -855,6 +925,15 @@ async function spawn(orchId, opts) {
     opts = { ...opts, codeMode: cm.on };
     said.codeMode = { on: cm.on, setting: cm.setting, asked: cm.asked, overridden: cm.overridden,
         support: cm.support, text: codeMode.describeCodeMode(cm, { model: chosen.model }) };
+    // The account: the user's setting and the user's pick against what was asked. One
+    // already past the cutoff is refused, because a worker on it would stop everything.
+    const acct = resolveWorkerAccount({ policy: accountPolicy(), asked: askedAccount, task: item ? item.task.account : null,
+        runtime, own: { id: accountOf(orchId), runtime: runtimeOfSession(orchId) }, accounts: accountList() });
+    if (acct.refusal) throw refuse(400, acct.refusal);
+    refuseSpent(o, acct.account);
+    opts = { ...opts, account: acct.account.id, accountSource: acct.source === 'inherit' ? null : acct.source };
+    said.account = { id: acct.account.id, label: acct.account.label, source: acct.source, overridden: acct.overridden,
+        only: !namedRuntimes().has(runtime) };
     // The orchestrator may tighten its workers' budget, never loosen the user's.
     const capped = budget.tighter(opts.budget || null, o.settings.workerBudget || null);
     const unfit = budget.fitsRuntime(opts.budget || null, runtime);
@@ -926,6 +1005,12 @@ async function launch(orchId, opts, free) {
     const summary = index.summary(orchId);
     const base = opts.cwd || (summary ? sessionCwd(summary) : null);
     if (!base) throw refuse(400, 'cwd is required — the orchestrator\'s own directory is not known yet');
+    // Again for one that was queued: its account may be gone by now, or used up.
+    if (opts.account) {
+        const account = accountList().find(a => a.id === opts.account);
+        if (!account) throw refuse(409, 'the account it was to run on has been removed');
+        refuseSpent(o, account);
+    }
     if (tooManyCreates()) throw refuse(429, 'too many sessions started in the last minute — try again shortly');
 
     const title = String(opts.title || '').trim() || String(opts.prompt).split('\n')[0].slice(0, 60);
@@ -974,7 +1059,7 @@ async function place(orchId, opts, free, { o, base, title, sessionId, wantTree }
     const runtime = opts.runtime || 'claude';
     store.addWorker(orchId, { id: sessionId, title, cwd: startIn, worktree, origin: opts.origin || null,
         model: opts.model || null, effort: opts.effort || null, modelSource: opts.modelSource || null,
-        runtime });
+        runtime, accountSource: opts.accountSource || null });
     // Code Mode, only when spawn_worker asked for it, and only on Claude.
     // Marked before the start, which is where `claude` pins it.
     if (opts.codeMode === true && runtime === 'claude') flags.set(sessionId, { codeMode: true });
@@ -983,7 +1068,7 @@ async function place(orchId, opts, free, { o, base, title, sessionId, wantTree }
             sessionId, cwd: startIn, prompt: String(opts.prompt),
             model: opts.model || null, effort: opts.effort || null,
             permissionMode: normalizeMode(opts.permissionMode || 'auto'),
-            runtime, origin: 'orchestrator-spawn',
+            runtime, account: opts.account || null, origin: 'orchestrator-spawn',
         });
     } catch (err) {
         store.closeWorker(orchId, sessionId);
@@ -1021,7 +1106,7 @@ function drainSpawns(orchId) {
         const next = store.takeSpawn(orchId);
         startWorker(orchId, { ...next.opts, prompt: next.prompt, title: next.title }).catch((err) => {
             file(orchId, { kind: 'note', text: `A queued worker "${next.title || 'untitled'}" could `
-                + `not be started: ${err.message}` });
+                + `not be started: ${err.message}\n\nIts prompt, to start it again with:\n${next.prompt}` });
         });
     }
 }
@@ -1230,44 +1315,75 @@ async function closeWorker(orchId, workerId, { archive = true } = {}) {
 // Usage
 // ---------------------------------------------------------------------------
 
+/**
+ * One account's windows, as the cutoff reads them. With others of its provider about,
+ * each carries whose it is (`accountLabel`), so a reason can name it.
+ */
+function windowsOfAccount({ id, runtime }) {
+    const own = id === runtime || !quotas;
+    const raw = runtime === 'codex' ? codexTyped(own ? codexWindows() : quotas.windowsOf(id))
+        : runtime === runtimes.DEFAULT ? (own ? claudeWindows() : quotas.windowsOf(id)) : [];
+    const list = accountList();
+    const label = namedRuntimes(list).has(runtime) ? (list.find(a => a.id === id) || {}).label : null;
+    return label ? raw.map(w => ({ ...w, accountId: id, accountLabel: label })) : raw;
+}
+
+/** A 409 when an account is already past this orchestrator's cutoff. */
+function refuseSpent(o, account) {
+    const trips = usageTrips(o.settings, windowsOfAccount(account));
+    if (!trips.length) return;
+    throw refuse(409, `${trips.map(tripReason).join('; ')}. A worker on it would stop everything here, so it was not `
+        + `started. ${!namedRuntimes().has(account.runtime) ? 'Wait'
+            : accountPolicy() === 'own' ? 'The user has fixed which account workers run on, so wait'
+                : 'Name an account with more left, or wait'} for the window to reset.`);
+}
+
 function claudeWindows() {
     try { return usage.snapshot().windows || []; } catch { return []; }
+}
+
+/** The built-in Codex account's. Empty when there is no reading: not installed, or signed out. */
+function codexWindows() {
+    try { return (codexQuota && codexQuota.snapshot().windows) || []; } catch { return []; }
 }
 
 /**
  * Codex's windows, typed `codex:primary` / `codex:secondary` so they are never
  * read as Claude's, each with its label ("30-day"), `resetsAt` in unix seconds as
- * Claude's are. Empty when there is no reading: not installed, or signed out.
+ * Claude's are.
  */
-function codexWindows() {
-    let snap = null;
-    try { snap = codexQuota ? codexQuota.snapshot() : null; } catch { snap = null; }
-    if (!snap || !Array.isArray(snap.windows)) return [];
-    return snap.windows.map(w => ({ ...w, type: `${CODEX_WINDOW_PREFIX}${w.type}`,
+function codexTyped(windows) {
+    return windows.map(w => ({ ...w, type: `${CODEX_WINDOW_PREFIX}${w.type}`,
         label: `Codex ${w.label || 'usage'}`.trim() }));
 }
 
 /**
- * The usage windows this orchestration's cutoff is judged against: Claude's while
- * anything in it runs on Claude, Codex's while anything runs on Codex. Usage is
- * per account and the two are different accounts, so a Codex window past its line
- * says nothing about an orchestration that never touches Codex, and the other way
- * round: neither may pause what does not spend it.
+ * The usage windows this orchestration's cutoff is judged against: those of every
+ * account it spends, Claude's first. An account nothing here runs on is left out,
+ * whatever it is at: it may not pause what does not spend it.
  */
 function windowsFor(o) {
     if (!o) return claudeWindows();
-    const rts = runtimesInPlay(o);
-    return [
-        ...(rts.includes(runtimes.DEFAULT) ? claudeWindows() : []),
-        ...(rts.some(r => r === 'codex') ? codexWindows() : []),
-    ];
+    const inPlay = accountsInPlay(o);
+    return [...inPlay.filter(a => a.runtime === runtimes.DEFAULT), ...inPlay.filter(a => a.runtime !== runtimes.DEFAULT)]
+        .flatMap(windowsOfAccount);
 }
+
+const windowOut = (w) => ({ type: w.type, usedPercent: w.usedPercent, usedPercentAt: w.usedPercentAt,
+    resetsAt: w.resetsAt, status: w.status, ...(w.label ? { label: w.label } : {}),
+    ...(w.accountId ? { account: w.accountId } : {}) });
 
 function usageFor(orchId) {
     const o = store.get(orchId);
+    const own = accountOf(orchId);
+    const inPlay = new Set(o ? accountsInPlay(o).map(a => a.id) : []);
     return {
-        windows: windowsFor(o).map(w => ({ type: w.type, usedPercent: w.usedPercent, usedPercentAt: w.usedPercentAt,
-            resetsAt: w.resetsAt, status: w.status, ...(w.label ? { label: w.label } : {}) })),
+        windows: windowsFor(o).map(windowOut),
+        // Every account a worker could be given, in play or not: what to choose from.
+        accounts: accountList().map(a => ({ id: a.id, runtime: a.runtime, label: a.label,
+            plan: a.plan, signedIn: a.signedIn, isDefault: a.isDefault, own: a.id === own, inUse: inPlay.has(a.id),
+            windows: windowsOfAccount(a).map(windowOut) })),
+        workerAccounts: accountPolicy(),
         cutoff: o ? o.settings.usageStop : null,
         paused: o ? o.paused : null,
         // Whose windows those are: the cutoff's Claude half only counts when
@@ -1298,7 +1414,7 @@ function checkUsage(onlyId = null) {
 }
 
 function tripReason(trip) {
-    return `${trip.label || trip.window.replace(/_/g, '-')} usage at ${Math.round(trip.usedPercent)}%, `
+    return `${trip.label || trip.window.replace(/_/g, '-')} usage${trip.account ? ` on ${trip.account}` : ''} at ${Math.round(trip.usedPercent)}%, `
         + `past the ${trip.percent}% cutoff`;
 }
 
@@ -1747,6 +1863,7 @@ function draftFromTask(t) {
         title: t.title || (t.origin && t.origin.title) || null,
         model: t.model, effort: t.effort, permissionMode: t.permissionMode, test: t.test,
         runtime: t.runtime || 'claude',
+        account: t.account || null,
     };
 }
 
@@ -1903,7 +2020,7 @@ function onPrsChanged() {
 
 module.exports = {
     init, payload, roleOf, resolveId, runtimeOfSession, runtimesInPlay, windowsFor, resumeFinds, ownModel, applyOwnModel, modelBrief, enable, disable, spawn, sendTo, read, answer, stopWorker, closeWorker,
-    fileTask, withdrawTask, list,
+    fileTask, withdrawTask, list, accountNames,
     report, noteAutoResume, resume, drainSpawns, moveTo, moveToCheckout, cancelMove, settleMove, usageFor, setSummary, answerDecision, onPrsChanged, checkUsage, checkWakes, rearmPause, armWake, forget, nudge, scheduleNudge, emit, defaultSettings,
     onPermissionRequest, onPermissionResolved, onTurnComplete, onStatus, stopKeeping, noteBudget,
     noteSteer, noteUndelivered, movePending,

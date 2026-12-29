@@ -76,8 +76,7 @@ export function fillAccountSelect(sel, runtime, want = null) {
 /** Repaint the dialog's picker. `want` is a draft's or a schedule's own choice. */
 export function paintNewAccount(want = null) {
     const show = fillAccountSelect(dom.newAccount, dom.newRuntime.value || 'claude', want);
-    // Hidden with the Agent picker, on a template, which stores neither.
-    dom.newAccount.closest('.opt').hidden = !show || dom.newRuntime.closest('.opt').hidden;
+    dom.newAccount.closest('.opt').hidden = !show;
 }
 
 /** The account picked, or null for the default. */

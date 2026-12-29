@@ -155,6 +155,15 @@ let bridge = null;
     const when = r.body.schedule.id;
     ok('a draft and a schedule keep an account of their own runtime');
 
+    assert.strictEqual((await call('POST', '/api/templates', { name: 'T', account: X })).status, 400, 'a template is Claude\'s');
+    r = await call('POST', '/api/templates', { name: 'T', prompt: 'p', account: W });
+    assert.strictEqual(r.body.template.account, W, r.text);
+    const tpl = r.body.template.id;
+    assert.strictEqual((await call('POST', `/api/templates/${tpl}/resolve`, {})).body.fields.account, W);
+    r = await call('PATCH', `/api/templates/${tpl}`, { account: null });
+    assert.strictEqual(r.body.template.account, null);
+    ok('so does a template');
+
     const start = (extra) => call('POST', '/api/sessions', { cwd: tmp, prompt: 'hi', test: true, ...extra });
     r = await start({ account: 'nope' });
     assert.deepStrictEqual([r.status, r.body.code], [400, 'unknown-account']);
@@ -206,6 +215,25 @@ let bridge = null;
     ok('switching mid-turn waits for the turn, then the next start is on the other account');
 
     await idle(s2);
+    assert.strictEqual((await call('PUT', `/api/sessions/${s2}/orchestrator`, { enabled: true, settings: { worktree: false, usageStop: { enabled: false } } })).status, 200);
+    const spawned = async (o) => {
+        const w = await call('POST', `/api/sessions/${s2}/orchestrator/spawn`, { prompt: 'work', cwd: tmp, ...o });
+        assert.strictEqual(w.status, 200, w.text);
+        return until(() => starts(w.body.sessionId)[0], 'the worker');
+    };
+    assert.strictEqual(await spawned({}), home, 'its orchestrator\'s, which is not the default it would have had');
+    assert.strictEqual(await spawned({ account: 'main' }), claudeHome);
+    r = await call('POST', `/api/sessions/${s2}/orchestrator/tasks`, { fields: { cwd: tmp, prompt: 'theirs', account: X } });
+    assert.strictEqual(r.status, 400, r.text);
+    assert.strictEqual((await call('PUT', '/api/prefs', { scope: 'user', patch: { accounts: { workers: 'own' } } })).status, 200);
+    r = await call('POST', `/api/sessions/${s2}/orchestrator/tasks`, { fields: { cwd: tmp, prompt: 'theirs', account: 'claude' } });
+    assert.strictEqual(await spawned({ task: r.body.item ? r.body.item.id : r.body.id }), claudeHome, 'the user\'s pick on a task holds');
+    assert.strictEqual(await spawned({ account: 'main' }), home, 'and theirs does not, once it is fixed');
+    r = await call('PUT', `/api/sessions/${s2}/orchestrator`, { enabled: false });
+    assert.strictEqual(r.status, 200, r.text);
+    ok('a worker\'s process starts on the account that was decided');
+
+    await idle(s2);
     r = await call('POST', `/api/sessions/${s2}/send`, { text: 'copy', fork: true });
     assert.strictEqual(r.status, 200, r.text);
     const all = () => fs.readFileSync(LOG, 'utf8').trim().split('\n').map(l => JSON.parse(l));
@@ -221,7 +249,8 @@ let bridge = null;
     assert.deepStrictEqual([r.status, r.body.code], [409, 'in-use']);
     await idle(s2);
     assert.strictEqual((await call('DELETE', '/api/accounts/claude')).status, 400);
-    r = await call('DELETE', `/api/accounts/${W}`);
+    // Once the workers above have finished theirs.
+    r = await until(async () => { const x = await call('DELETE', `/api/accounts/${W}`); return x.body.code !== 'in-use' && x; }, 'the last turn on it');
     assert.strictEqual(r.status, 200, r.text);
     assert.strictEqual(r.body.defaultId, 'claude');
     assert.ok(!fs.existsSync(home) && fs.existsSync(projects));

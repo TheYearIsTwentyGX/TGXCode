@@ -433,6 +433,19 @@ peek, and in what `list_workers` and `read_worker` tell the orchestrator. The li
 models is `bridge/models.js` — the composer, the Start dialog and the settings all
 draw from it.
 
+### Which account workers run on
+
+With more than one Claude or Codex account signed in, Settings › Accounts has **Worker
+accounts**. *The orchestrator chooses* is the default: it sees what each account has left
+and can name one for each worker, and a worker it says nothing about runs on its own
+account. *Always the orchestrator's account* takes the choice away; it is told when it asks
+for another. A worker on the other provider then uses that provider's default. A task you
+hand over with an account picked keeps it under either.
+
+The usage cutoff watches every account the orchestrator and its open workers run on. One
+passing its line pauses the whole orchestration, and the reason names it. A worker is not
+started on an account that is already past the line. Only you can change the setting.
+
 ### Starting a session
 
 *Start a session* (`Ctrl+N`) is two panes. On the left is **where**: the working

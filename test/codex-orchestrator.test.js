@@ -370,12 +370,15 @@ function harness(name, { codexWindows = [], claudeWindows = [] } = {}) {
         assert.deepStrictEqual(u.runtimes, ['codex'], 'and whose windows they are, so it does not quote Claude\'s cutoff');
 
         // A Claude worker brings Claude's windows in.
-        h = harness('mixed', { claudeWindows: claudeHigh });
+        h = harness('mixed', {});
         h.know('cx', { runtime: 'codex' });
         orchestration.enable('cx', { worktree: false });
         h.pool._runtimeOf.set('cx', 'codex');
         h.pool.ensure('cx');
         await orchestration.spawn('cx', { prompt: 'claude work', worktree: false, runtime: 'claude' });
+        h.win.claude = claudeHigh;
+        await assert.rejects(orchestration.spawn('cx', { prompt: 'more', worktree: false, runtime: 'claude' }),
+            (e) => e.status === 409 && /five-hour usage at 99%/.test(e.message), 'and none is started on one already past it');
         orchestration.checkUsage();
         assert.ok(h.store.get('cx').paused, 'with a Claude worker, Claude\'s line counts');
         ok('each account\'s cutoff pauses only what spends it, in both directions');

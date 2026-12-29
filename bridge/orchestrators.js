@@ -267,9 +267,11 @@ function resetMs(w) {
 
 /**
  * Every window over its threshold: `[{window, usedPercent, percent, resetsAt,
- * label}]`, `resetsAt` epoch ms or null. Empty when the cutoff is off or nothing
+ * label, account}]`, `account` the name of the one it belongs to when there is
+ * more than one it could be, `resetsAt` epoch ms or null. Empty when the cutoff is off or nothing
  * is over. `windows` is `windowsFor(o)` in bridge/orchestration.js: Claude's
- * (`usage.snapshot().windows`) and Codex's, each only when that runtime is in play.
+ * (`usage.snapshot().windows`) and Codex's, for each account in play. Two accounts
+ * have a window of the same type each, and either can trip.
  *
  * Claude's: one window against `percent`, or with `window: "all"` each window
  * against its own entry in `limits` — so five-hour past 90 *or* weekly past 95.
@@ -283,14 +285,18 @@ function usageTrips(settings, windows, now = Date.now()) {
         : [[u.window, u.percent]];
     const out = [];
     for (const [type, percent] of wanted) {
-        const w = (windows || []).find(x => x && x.type === type);
-        if (!w || typeof w.usedPercent !== 'number') continue;
-        // A reading from before the window reset describes a period that is
-        // over. While paused nothing runs, so nothing brings a fresh one — and a
-        // stale 92% would keep refusing Resume long after the window had emptied.
-        const reset = resetMs(w);
-        if (reset !== null && reset <= now) continue;
-        if (w.usedPercent >= percent) out.push({ window: type, usedPercent: w.usedPercent, percent, resetsAt: reset });
+        for (const w of windows || []) {
+            if (!w || w.type !== type || typeof w.usedPercent !== 'number') continue;
+            // A reading from before the window reset describes a period that is
+            // over. While paused nothing runs, so nothing brings a fresh one — and a
+            // stale 92% would keep refusing Resume long after the window had emptied.
+            const reset = resetMs(w);
+            if (reset !== null && reset <= now) continue;
+            if (w.usedPercent >= percent) {
+                out.push({ window: type, usedPercent: w.usedPercent, percent, resetsAt: reset,
+                    ...(w.accountLabel && { account: w.accountLabel }) });
+            }
+        }
     }
     if (pct(u.codexPercent)) {
         for (const w of windows || []) {
@@ -299,7 +305,8 @@ function usageTrips(settings, windows, now = Date.now()) {
             if (reset !== null && reset <= now) continue;
             if (w.usedPercent >= u.codexPercent) {
                 out.push({ window: w.type, usedPercent: w.usedPercent, percent: u.codexPercent,
-                    resetsAt: reset, label: w.label || null });
+                    resetsAt: reset, label: w.label || null,
+                    ...(w.accountLabel && { account: w.accountLabel }) });
             }
         }
     }
@@ -376,6 +383,8 @@ function cleanTask(t) {
         // The agent the user picked for it — a Codex draft handed over starts a
         // Codex worker. Claude for a task filed before tasks carried one.
         runtime: str(t.runtime, 40) || 'claude',
+        // The account they picked, or null for no pick of theirs.
+        account: str(t.account, 40) || null,
         test: !!t.test,
         worktree: wt,
         origin: cleanOrigin(t.origin),
@@ -412,6 +421,7 @@ function spawnOptsFromTask(task, opts = {}) {
         origin: task.origin || null,
         // The user's, like the model: an orchestrator is not asked which agent.
         runtime: task.runtime || 'claude',
+        account: task.account || null,
         // The orchestrator's, if it gave one; the user's setting caps it anyway.
         budget: opts.budget || null,
     };
@@ -451,6 +461,53 @@ function resolveWorkerModel(settings, asked = {}, task = null) {
         source: { model: m.source, effort: e.source },
         overridden: { model: m.overridden, effort: e.overridden },
     };
+}
+
+/**
+ * The account a worker runs on, and why. Pure, so every step is tested.
+ *
+ *   policy    'own' (always the orchestrator's account) or 'choose', the default
+ *   asked     what spawn_worker named, an id or a name, or null
+ *   task      the account the user picked on a handed-over task, or null
+ *   runtime   what the worker runs on
+ *   own       the orchestrator's `{id, runtime}`
+ *   accounts  `[{id, runtime, label, signedIn, isDefault}]`, every one there is
+ *
+ * First match wins: `user` (the task's), `fixed` (the setting; `overridden` keeps a
+ * different one that was asked for), `orchestrator`, `inherit`. For the setting and
+ * the last step a worker on the other provider, where the orchestrator has no
+ * account, runs on that provider's default.
+ *
+ * Returns `{account, source, overridden, refusal}`. An account that is unknown,
+ * signed out or on the other provider is a `refusal` naming the ones there are, and
+ * never a reason to spend another.
+ */
+function resolveWorkerAccount({ policy, asked = null, task = null, runtime, own, accounts }) {
+    const here = accounts.filter(a => a.runtime === runtime);
+    const names = here.filter(a => a.signedIn !== false).map(a => `"${a.label}"`).join(', ') || 'none is signed in';
+    const no = (why) => ({ account: null, source: null, overridden: null, refusal: `${why} The ${runtime} accounts: ${names}.` });
+    const named = (list, v) => {
+        const byId = list.find(a => a.id === v);
+        return byId ? [byId] : list.filter(a => a.label.toLowerCase() === v.toLowerCase());
+    };
+    const pick = (v, source) => {
+        const hit = named(here, v);
+        if (hit.length > 1) return no(`More than one ${runtime} account is called "${v}": pass its id, from get_usage.`);
+        if (!hit.length) {
+            const other = named(accounts, v)[0];
+            return no(other ? `"${other.label}" is a ${other.runtime} account, and this worker runs on ${runtime}.`
+                : source === 'user' ? 'The account the user picked for this task has been removed: ask them which to use.'
+                    : `There is no ${runtime} account "${v}".`);
+        }
+        if (hit[0].signedIn === false) return no(`"${hit[0].label}" is signed out: the user has to sign in to it in Settings.`);
+        return { account: hit[0], source, overridden: null, refusal: null };
+    };
+    if (task) return pick(task, 'user');
+    if (asked && policy !== 'own') return pick(asked, 'orchestrator');
+    const account = own.runtime === runtime ? here.find(a => a.id === own.id) : here.find(a => a.isDefault);
+    if (!account) return no('The account this orchestrator ran on has been removed.');
+    const over = policy === 'own' && asked && !named([account], asked).length;
+    return { account, source: policy === 'own' ? 'fixed' : 'inherit', overridden: over ? asked : null, refusal: null };
 }
 
 function cleanItem(i) {
@@ -572,6 +629,9 @@ function cleanWorker(w) {
         // worker's row is exactly what it was before workers could be anything else.
         ...(typeof w.runtime === 'string' && w.runtime && w.runtime !== 'claude'
             ? { runtime: str(w.runtime, 40) } : {}),
+        // Why it is on its account ('user', 'fixed', 'orchestrator'; absent: nobody
+        // chose). Which one that is, is the session's own flag: a chat can be moved.
+        ...(typeof w.accountSource === 'string' && w.accountSource ? { accountSource: str(w.accountSource, 20) } : {}),
     };
 }
 
@@ -1208,7 +1268,7 @@ function refusal(message) {
 module.exports = {
     Orchestrators, cleanSettings, sortInbox, shouldNudge, usageTrip, describeCounts,
     usageTrips, resumeAtFor, decisionId, cleanMergeOrder, cleanTask, spawnOptsFromTask, isOpenTask,
-    liveCwdOverride, resolveWorkerModel,
+    liveCwdOverride, resolveWorkerModel, resolveWorkerAccount,
     CHOOSE, DEFAULT_SETTINGS, REPORT_KINDS, KINDS, WINDOWS, STOP_WINDOWS, MAX_SUMMARY, MAX_DECISIONS,
     MAX_OPEN_TASKS, CODEX_WINDOW_PREFIX, isCodexWindow,
 };

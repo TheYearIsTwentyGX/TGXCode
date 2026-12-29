@@ -138,7 +138,6 @@ with OAuth.
 asks for the account's environment at every spawn and lays it over the adapter's; the
 session's terminal pane and the standing line ask the same way. Known limits:
 
-- **Templates and workers start on the default** until S4.
 - **A `claude` typed in an account's terminal pane** makes a session with no flag, so the
   app resumes it on the built-in account.
 - **`settings.json` is shared**, so an `env` block or `apiKeyHelper` in it outranks a login
@@ -196,6 +195,19 @@ beacon, and the fields they always had on `GET /api/quota`.
   no longer writes over the built-in one's numbers.
 - **A new account is called "Account 2"**, not after who signed in. A name goes to phones and
   to orchestrators, and whose login it is does not.
+
+## S4 as built
+
+`resolveWorkerAccount` in `bridge/orchestrators.js` decides, `spawn` in
+`bridge/orchestration.js` applies it, and `prefs.accounts.workers` is the setting.
+
+- **A worker nobody chose for runs on the orchestrator's account**, not on the default.
+- **An account past the cutoff is refused at spawn.** Starting there would have paused
+  everything a moment later, which an orchestrator looking for room elsewhere could not have
+  meant. It holds with one account per provider too.
+- **The brief lists names and not percentages.** It is written once, when the process
+  starts; `get_usage` has the numbers of the moment.
+- **A template stores a Claude account**, as it stores no provider.
 
 ## Decided
 

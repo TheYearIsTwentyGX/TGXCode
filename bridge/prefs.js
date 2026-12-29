@@ -612,6 +612,13 @@ const DEFAULTS = {
         // by bridge/orchestration.js; a worker already running keeps its mode.
         workers: codeMode.DEFAULT_POLICY,
     },
+    accounts: {
+        // Whether an orchestrator may pick the account a worker runs on (`choose`),
+        // or every worker runs on the orchestrator's own (`own`). Read at each spawn
+        // by bridge/orchestration.js. An account you picked on a task you handed over
+        // holds either way.
+        workers: 'choose',
+    },
     digest: {
         // Whether coming back to the window shows what happened while you were
         // gone. See bridge/digest.js and web/digest.js.
@@ -761,6 +768,8 @@ for (const id of brief.SECTION_IDS) {
 // Mode, and whether an orchestrator's workers do, which is a choice about how
 // your agents run, made per session.
 //
+// `accounts` is whose subscription your orchestrators' workers spend.
+//
 // `handoff` is whether one of your agents may change another's permission mode,
 // which is a grant of privilege, and privilege on this machine is yours.
 //
@@ -769,7 +778,7 @@ for (const id of brief.SECTION_IDS) {
 // and the page is served one theme, the user's, before any session is open.
 const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
     'preview', 'devbrowser', 'standing', 'startup', 'agentBrowser', 'orchestrator',
-    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications', 'codeMode',
+    'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications', 'codeMode', 'accounts',
     'handoff', 'appearance']);
 
 // What each key is allowed to be. A file is a thing people edit, so a bad value
@@ -959,6 +968,9 @@ const SHAPE = {
     codeMode: {
         newSessions: (v) => typeof v === 'boolean',
         workers: (v) => codeMode.isPolicy(v),
+    },
+    accounts: {
+        workers: (v) => v === 'choose' || v === 'own',
     },
     digest: {
         enabled: (v) => typeof v === 'boolean',
@@ -1615,6 +1627,7 @@ class Prefs {
             startup: { ...DEFAULTS.startup },
             agentBrowser: { ...DEFAULTS.agentBrowser },
             codeMode: { ...DEFAULTS.codeMode },
+            accounts: { ...DEFAULTS.accounts },
             digest: { ...DEFAULTS.digest },
             power: { ...DEFAULTS.power },
             sudo: { ...DEFAULTS.sudo },

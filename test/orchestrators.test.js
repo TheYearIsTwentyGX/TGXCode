@@ -415,7 +415,7 @@ function harness(name) {
     });
     assert.deepStrictEqual(t, {
         prompt: 'Fix the thing', cwd: '/w', title: null, model: 'haiku', effort: 'low',
-        permissionMode: 'plan', runtime: 'claude', test: true, worktree: { name: 'wt', base: 'main' },
+        permissionMode: 'plan', runtime: 'claude', account: null, test: true, worktree: { name: 'wt', base: 'main' },
         origin: { from: 'draft', draftId: 'D1', draftCreatedAt: null, title: 'Fix' },
     }, 'only the known fields, cleaned');
     assert.strictEqual(cleanTask({ prompt: '', cwd: '/w' }), null, 'no prompt is no task');
@@ -432,7 +432,7 @@ function harness(name) {
     const a = spawnOptsFromTask(task, {});
     assert.deepStrictEqual(a, { prompt: 'user words', title: 'Mine', cwd: '/w', model: 'haiku', effort: null,
         permissionMode: 'plan', worktree: 'named', worktreeBase: 'dev', test: true, origin: task.origin,
-        runtime: 'claude', budget: null });
+        runtime: 'claude', account: null, budget: null });
     const b = spawnOptsFromTask(task, { prompt: 'with context', title: 'Theirs', cwd: '/elsewhere',
         model: 'opus', effort: 'high', permissionMode: 'auto', worktree: false });
     assert.strictEqual(b.prompt, 'with context', 'the orchestrator may add context');
@@ -1403,7 +1403,7 @@ function harness(name) {
             effort: null, permissionMode: 'bypassPermissions', test: false, createdAt: 1700 };
         const fakeDrafts = { get: (id) => (id === 'D9' ? stored : null) };
         const modeRefusal = (m, who) => (who.remote && m === 'bypassPermissions' ? 'no' : null);
-        const deps = { drafts: fakeDrafts, modeRefusal, normalizeMode: (m) => m || 'auto' };
+        const deps = { drafts: fakeDrafts, modeRefusal, normalizeMode: (m) => m || 'auto', accounts: { fitPick: () => null } };
         draftsRoute.init(deps);
         orchRoute.init({ ...deps, orchestrators: null, index: null });
         const local = { remote: false };

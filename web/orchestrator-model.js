@@ -45,19 +45,22 @@ export function workerStateWord(w) {
  * A worker's model and effort as the page says them — "haiku · low effort",
  * "default model" for one started on inherit — or null on a row from a bridge
  * that does not send them. `fixed` when the user's setting chose it rather than
- * the orchestrator, which the title can say.
+ * the orchestrator, which the title can say. `account` is the name of the one it runs
+ * on, given only where there is more than one it could be.
  */
-export function workerModelWords(w) {
+export function workerModelWords(w, account = null) {
     if (!w || !('model' in w)) return null;
     const src = w.modelSource || {};
     // A worker on another agent says which, first: "Codex · gpt-6-luna". A Claude
     // worker's words are what they always were.
     const agent = w.runtime && w.runtime !== 'claude' ? (w.runtime === 'codex' ? 'Codex' : w.runtime) : null;
-    const text = [agent, w.model || 'default model', w.effort ? `${w.effort} effort` : null]
+    const text = [agent, w.model || 'default model', w.effort ? `${w.effort} effort` : null, account]
         .filter(Boolean).join(' · ');
+    const who = account && { user: 'your pick', fixed: 'the orchestrator\'s, fixed in Settings',
+        orchestrator: 'the orchestrator\'s choice' }[w.accountSource];
     const why = { user: 'your pick', fixed: 'fixed in settings', orchestrator: 'the orchestrator\'s choice',
         default: 'the default in settings' }[src.model] || null;
-    return { text, title: why ? `Model: ${why}` : null };
+    return { text, title: [why && `Model: ${why}`, who && `Account: ${who}`].filter(Boolean).join('. ') || null };
 }
 
 /**
@@ -439,6 +442,7 @@ const METER_LABEL = { five_hour: '5h', seven_day: 'Week', seven_day_opus: 'Week 
  * `{type, label, used, cutoff, tone}`, `used` and `cutoff` whole percents or null,
  * and `tone` `ok`, `near` (within ten points of the cutoff) or `over`. Codex's
  * windows (`codex`) follow, held to `codexPercent`; `windows: null` leaves Claude's out.
+ * One account's: with several in play the page asks once for each.
  */
 export function usageMeters(stop, windows, codex = []) {
     const read = (type) => {
