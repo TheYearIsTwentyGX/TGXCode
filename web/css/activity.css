@@ -341,6 +341,13 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
     padding: 0;
     margin-bottom: var(--sp-5);
 }
+/* A tinted group keeps the left inset that Cards has, though. Its stripe is an
+   inset shadow (colours.css), which every child paints over: with no inset, the
+   selected row, a hovered row or heading and the Workers card each cut it. The
+   heading gives up its extra indent so it still lines up with the rows, and
+   flow-root keeps a nested card's margin inside, off the stripe's lower curve. */
+.app[data-layout="activity"] .rail-group[data-tinted] { display: flow-root; padding-left: var(--sp-2); }
+.app[data-layout="activity"] .rail-group[data-tinted] > .group-head { padding-left: var(--sp-6); }
 
 /* The row's state in a word, first on its meta line: "Plan ready · 38m". */
 .strip-word, .strip-word-dot { display: none; }
