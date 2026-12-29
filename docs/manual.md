@@ -2703,8 +2703,8 @@ page itself or a frame from the same site. It refuses a page that is not `https`
 is on this computer), a value shorter than 8 characters or with a line break in it, and a
 field too short to hold the value.
 
-**What the agent gets back from the page has the value replaced** with `[secret:NAME]`:
-snapshots, the console, the address, network requests, and what its scripts return. For a
+**What the agent gets back from the page has the value replaced** with `[secret:NAME]`
+(in a password field, with `[password]`): snapshots, the console, the address, network requests, and what its scripts return. For a
 screenshot, a field showing the value is covered with dots while the picture is taken. If
 the page has written the value out as text, the screenshot is refused. This also holds for
 other sessions in the same project, since the page may outlive the one that typed it.
@@ -2712,8 +2712,8 @@ other sessions in the same project, since the page may outlive the one that type
 Not covered: a script the agent writes to scramble the value or send it away; a page that
 draws it as a picture, or shows it in a frame from another site; a session from *another*
 project that is later pointed at the same page; and a screenshot you take yourself. A
-password *you* type into a preview page is not a stored secret, and an agent's snapshot
-of that page does include it.
+password *you* type into a page is masked too, by other means and with other gaps
+(§*Letting an agent drive it*).
 
 #### What this protects against, and what it does not
 
@@ -3238,6 +3238,29 @@ it; the page stays as it is.
 
 For a password, it uses `browser_fill_secret`, which types one of the project's secrets
 without showing it to the agent and asks you once per site (§*Secrets*).
+
+**A password you type yourself is masked too.** In the agent's snapshots every filled
+password field reads `[password]`, whatever it holds and whoever filled it, and an empty
+one reads empty. It stays that way when the page's *show password* button turns it into a
+text field, and such a field is covered with dots in the agent's screenshots. The value is
+also replaced in console messages, network requests, addresses and what the agent's scripts
+return. The page is not affected, and the agent can still fill in a password field; it
+sees what it typed in its own call and `[password]` when it reads the page.
+
+Not covered:
+
+- **Outside the field, a value shorter than 8 characters or made only of letters.** It is
+  masked in snapshots, but a script, the console or a request can show it. Replacing every
+  "admin" on a page would break more than it hides.
+- **A password the page was already showing as text when the agent first connected**,
+  unless the field is marked as one (`autocomplete="current-password"` or `new-password`).
+- **A page that shows a password in a second, separate text field**: a short one or a plain
+  word is not recognised there in a snapshot.
+- **A screenshot of a page that writes the password out as ordinary text**, or shows it in
+  a frame from another site.
+- **A value the page's own script puts in the field**, outside the field. The page had it
+  already.
+- **An agent that sets out to get it**, with a script that returns it changed.
 
 **Your keyboard stays where you put it.** An agent clicking, typing or navigating
 does not move the focus, so you can go on writing in the composer beside it, and
@@ -4066,6 +4089,13 @@ The case nothing here can cover is the installer failing partway through: it rem
 old copy before it writes the new one, so the app may not start. The installer is still in
 `%LOCALAPPDATA%\tgxcode-updater`, and running it, or `install.ps1`, puts things right. Your
 profile is untouched either way, and so is anything in the bridge.
+
+**When the app does not come back.** After *Restart to update* the installer starts the
+new version itself. In case it does not, a hidden helper waits for the installer to
+finish and starts the app if it is not open, and a new version that finds the old one
+still closing waits for it rather than quitting. What the helper saw is in
+`%LOCALAPPDATA%\tgxcode-updater\relaunch.log`. Installing as you quit leaves the app
+closed, as you asked.
 
 **Your settings survive.** localStorage is in `%APPDATA%\tgxcode`, which an install
 leaves alone. So is `config.json` there, which the first launch of an updatable build

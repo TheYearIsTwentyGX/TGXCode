@@ -44,6 +44,7 @@ function rig({ installed = '1.0.5', version = '1.0.6', settings = {}, enabled = 
         fetchText: async () => { throw new Error('no network here'); },
         download: async () => { throw new Error('no network here'); },
         launchInstaller: async (file, args) => { launched.push({ file, args }); },
+        launchHelper: async (file) => { launched.push({ helper: file }); },
         quit: () => { quits++; },
         setTimeout: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
         clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -125,7 +126,7 @@ function rig({ installed = '1.0.5', version = '1.0.6', settings = {}, enabled = 
         const chosen = await r.u.download({ allowDowngrade: true });
         assert.strictEqual(chosen.phase, 'ready');
         assert.strictEqual((await r.u.install({ restart: true })).ok, true);
-        assert.strictEqual(r.launched.length, 1);
+        assert.strictEqual(r.launched.filter(l => l.args).length, 1);
         ok('choosing it in so many words installs it');
     }
     {
@@ -156,6 +157,7 @@ function rig({ installed = '1.0.5', version = '1.0.6', settings = {}, enabled = 
         assert.strictEqual(res.ok, true);
         assert.deepStrictEqual(r.launched[0].args, ['--updated', '/S', '--force-run']);
         assert.strictEqual(r.launched[0].file, path.join(r.cacheDir, 'TGXCode-Setup-1.0.6.exe'));
+        assert.deepStrictEqual(r.launched[1], { helper: r.launched[0].file });
         assert.strictEqual(r.quitCount(), 1);
         assert.strictEqual(r.u.wantsInstallOnQuit(), false);
         ok('restart to update runs it silently, asks for the app back, then quits');
@@ -167,6 +169,7 @@ function rig({ installed = '1.0.5', version = '1.0.6', settings = {}, enabled = 
         assert.strictEqual(r.u.wantsInstallOnQuit(), true);
         assert.strictEqual((await r.u.install({ restart: false })).ok, true);
         assert.deepStrictEqual(r.launched[0].args, ['--updated', '/S']);
+        assert.strictEqual(r.launched.length, 1, 'no helper: nobody asked for the app back');
         assert.strictEqual(r.quitCount(), 0);
         assert.strictEqual(r.u.wantsInstallOnQuit(), false);
         ok('install on quit does not bring the app back, and does not run twice');
@@ -185,12 +188,22 @@ function rig({ installed = '1.0.5', version = '1.0.6', settings = {}, enabled = 
         const res = await r.u.install({ restart: true });
         assert.strictEqual(res.ok, false);
         assert.match(res.error, /still installed and running/);
+        assert.strictEqual(r.launched.length, 0, 'no helper without an installer');
         assert.strictEqual(r.quitCount(), 0);
         const st = r.u.snapshot();
         assert.strictEqual(st.phase, 'ready');
         assert.strictEqual(st.ready, true);
         assert.strictEqual(fs.existsSync(path.join(r.cacheDir, 'pending.json')), false);
         ok('an installer that will not start, or a declined prompt: the app stays open and can retry');
+    }
+
+    {
+        const r = rig({ launchHelper: async () => { throw new Error('no powershell'); } });
+        await r.u.check();
+        await r.u.download();
+        assert.strictEqual((await r.u.install({ restart: true })).ok, true);
+        assert.strictEqual(r.quitCount(), 1);
+        ok('a relaunch helper that will not start does not stop the update');
     }
 
     // ── the next launch ──

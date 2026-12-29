@@ -54,6 +54,7 @@ class Updater extends EventEmitter {
      * @param {(url: string) => Promise<string>} o.fetchText    rejects with err.status on HTTP errors
      * @param {(url: string, dest: string, onProgress: (got: number, total: number|null) => void) => Promise<void>} o.download
      * @param {(file: string, args: string[]) => Promise<void>} o.launchInstaller  resolves once it has started
+     * @param {(file: string) => Promise<void>} [o.launchHelper]  on a restart: whatever sees to it that the app is open once `file` is done
      * @param {() => void} o.quit
      */
     constructor(o) {
@@ -319,7 +320,7 @@ class Updater extends EventEmitter {
 
     /**
      * Run the downloaded installer. `restart` quits the app once it has started
-     * and has the installer bring it back; without it the app stays open, which
+     * and has the installer bring it back, with `launchHelper` to make sure; without it the app stays open, which
      * is the install-on-quit path (main.js quits right after).
      */
     async install({ restart = false } = {}) {
@@ -352,7 +353,12 @@ class Updater extends EventEmitter {
                 + `TGXCode ${this.o.installedVersion} is still installed and running.` });
             return { ok: false, error: this.state.error };
         }
-        if (restart) this.o.quit();
+        if (restart) {
+            // Without it the installer's own --force-run is still there, so a
+            // helper that will not start is no reason to stop.
+            if (this.o.launchHelper) await Promise.resolve(this.o.launchHelper(file)).catch(() => { /* logged by whoever started it */ });
+            this.o.quit();
+        }
         return { ok: true };
     }
 

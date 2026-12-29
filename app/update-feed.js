@@ -284,6 +284,84 @@ function installerArgs({ restart }) {
     return restart ? ['--updated', '/S', '--force-run'] : ['--updated', '/S'];
 }
 
+/**
+ * A string as a PowerShell single-quoted literal. PowerShell takes the curly
+ * quotes for the straight one, so they are doubled too.
+ */
+function psQuote(text) {
+    return `'${String(text).replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`;
+}
+
+/**
+ * The PowerShell that makes sure a "Restart to update" ends with the app open.
+ *
+ * `--force-run` should do that, and usually does. But the installer asks Explorer
+ * to start the app and ignores the answer, and a silent installer that gives up
+ * quits without a word: either way the window closed and nothing came back. So this
+ * waits for the installer to be gone, gives its own start a moment, and starts the
+ * app only if it is not there. Every step goes in `log`, because the failure it is
+ * for left nothing to read.
+ *
+ * It never starts the app over an installer still running. One line and no double
+ * quotes, so relaunchArgs can put it between double quotes; the paths are the only
+ * things in it that vary, and they are quoted.
+ */
+function relaunchScript({ oldPid, installer, exe, log, installerWaitS = 300, graceS = 10 }) {
+    const name = (p) => path.win32.basename(p).replace(/\.exe$/i, '');
+    return [
+        `$ErrorActionPreference = 'SilentlyContinue'`,
+        `$exe = ${psQuote(exe)}`,
+        `$log = ${psQuote(log)}`,
+        `$setup = ${psQuote(name(installer))}`,
+        `$old = ${Math.trunc(Number(oldPid)) || 0}`,
+        `function Say($m) { Add-Content -LiteralPath $log -Encoding UTF8 -Value ((Get-Date).ToString('s') + ' ' + $m) }`,
+        // @() because Windows PowerShell gives a lone result no .Count.
+        `function Up { @(Get-Process | Where-Object { $_.Id -ne $old -and $_.Path -eq $exe }).Count -gt 0 }`,
+        `function Installing { @(Get-Process | Where-Object { $_.ProcessName -eq $setup }).Count -gt 0 }`,
+        `if ((Get-Item -LiteralPath $log).Length -gt 65536) { Remove-Item -LiteralPath $log }`,
+        `Say ('waiting for ' + $setup)`,
+        `$end = (Get-Date).AddSeconds(${installerWaitS})`,
+        `while ((Installing) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 500 }`,
+        `if (Installing) { Say 'the installer is still running; leaving it alone'; exit }`,
+        `Say 'the installer has exited'`,
+        `$end = (Get-Date).AddSeconds(${graceS})`,
+        // Seen twice: a copy that starts and quits at once has not come back.
+        `while ((Get-Date) -lt $end) { if (Up) { Start-Sleep -Seconds 3; if (Up) { Say 'the app is open'; exit } }; Start-Sleep -Milliseconds 500 }`,
+        `if (-not (Test-Path -LiteralPath $exe)) { Say ('nothing to start: ' + $exe + ' is missing'); exit }`,
+        `Say 'the app did not come back; starting it'`,
+        `try { Start-Process -FilePath $exe -ArgumentList '--updated' -WorkingDirectory (Split-Path -LiteralPath $exe) -ErrorAction Stop; Say 'started' } catch { Say ('could not start it: ' + $_.Exception.Message) }`,
+    ].join('; ');
+}
+
+/**
+ * powershell.exe's arguments to run relaunchScript where it outlives this app.
+ *
+ * Through a second PowerShell, because the direct ways fail without an error:
+ * spawned `detached` it has no console and exits 0 having run nothing, and spawned
+ * plainly it dies with the app. One that Start-Process begins does neither.
+ */
+function relaunchArgs(o) {
+    const inner = `-NoProfile -NonInteractive -Command "${relaunchScript(o)}"`;
+    return ['-NoProfile', '-NonInteractive', '-Command',
+        `Start-Process powershell.exe -WindowStyle Hidden -ErrorAction Stop -ArgumentList ${psQuote(inner)}`];
+}
+
+/**
+ * Take the single-instance lock. A copy an installer just started (`updated`)
+ * waits for the one it replaces to let go: quitting at once, as a second launch
+ * should, would leave no window at all. `tryLock` and `sleep` are synchronous,
+ * because nothing may happen before the answer.
+ */
+function takeLock({ tryLock, sleep, updated, limitMs = 20 * 1000, stepMs = 250 }) {
+    if (tryLock()) return true;
+    if (!updated) return false;
+    for (let waited = 0; waited < limitMs; waited += stepMs) {
+        sleep(stepMs);
+        if (tryLock()) return true;
+    }
+    return false;
+}
+
 /** sha512 of a file, base64 — the form latest.yml carries. */
 function sha512File(file) {
     return new Promise((resolve, reject) => {
@@ -301,5 +379,5 @@ module.exports = {
     parseVersion, compareVersions, relation,
     parseLatestYml, pickInstaller, isBareFileName, isSha512,
     isAbsoluteFolder, normalizeSettings, applySettingsPatch, feedLocation, nextCheckDelay,
-    installerArgs, sha512File, verifySha512,
+    installerArgs, psQuote, relaunchScript, relaunchArgs, takeLock, sha512File, verifySha512,
 };

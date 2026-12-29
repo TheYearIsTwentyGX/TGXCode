@@ -107,6 +107,9 @@
     }
     .settings-toc-cat.on { color: var(--text); background: var(--blue-cont); }
     .settings-toc-link { display: none; }
+    /* With the entries gone, the category carries the update pill even when open.
+       On the open chip the pill's own ground is the chip's, so it inverts. */
+    .settings-toc-cat.on .settings-toc-pill { display: inline-block; background: var(--s1); }
     .settings-key-row { flex-wrap: wrap; }
     .settings-key-label { flex-basis: 100%; }
     .settings-key-combo, .settings-key-recording { width: auto; min-width: 110px; }
