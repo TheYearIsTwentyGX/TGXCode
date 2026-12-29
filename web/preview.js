@@ -30,7 +30,8 @@
 // which is what actually frees the renderer.
 //
 // A page is keyed by its port, or — for a link opened from chat
-// (web/link-policy.js) — by its origin, a string, so the two never collide.
+// (web/link-policy.js) — by its origin, a string, so the two never collide. An agent
+// may have several pages on one site; the later ones are keyed `origin#2` and on.
 // A site that is not a local port needs the <webview> and a shell that can be
 // told the origin is wanted (allowPreviewOrigin): app/main.js refuses any guest
 // that is neither loopback nor granted. Without both, canPreviewUrls is false
@@ -44,7 +45,10 @@
 
 import { html, render } from './vendor/preact.js';
 import { PICKER_SOURCE } from './preview-picker.js';
-import { displayAddress, embeddedSignInRefusal, originOf, pageRows, parseAddress, pinnedPage } from './preview-pages.js';
+import {
+    AGENT_PAGES_MAX, displayAddress, embeddedSignInRefusal, originOf, pageFor, pageRows, parseAddress, pinnedPage,
+    readSavedPages, samePage, savedPages, siteKey,
+} from './preview-pages.js';
 
 // The webview path needs the tag *and* the shell's clipboard doors: an old shell
 // with neither gets the iframe rather than buttons that throw.
@@ -68,6 +72,14 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const HINT_OFF_KEY = 'tgx.preview.signInHint';
 const hintOff = () => { try { return localStorage.getItem(HINT_OFF_KEY) === 'off'; } catch { return false; } };
 
+// The pages, for after a reload of the window (restore()). sessionStorage: it lasts as
+// long as the window, and an app started afresh starts with none.
+const PAGES_KEY = 'tgx.preview.pages';
+
+// How long an agent waits for a page it opened to arrive. Under the bridge's 8 seconds
+// for a window to say anything (bridge/preview-agent.js).
+const ARRIVE_MS = 5000;
+
 const VIEWPORTS = {
     fit: null,
     phone: { w: 375, h: 812 },
@@ -85,6 +97,9 @@ function nameOf(entry) {
     if (entry.port) return `:${entry.port}`;
     try { return new URL(entry.base).host; } catch { return entry.base; }
 }
+
+/** Who opened a page, for its tab's tooltip: only an agent is worth saying. */
+const openedBy = (row) => (row.opened ? ` — opened by an agent${row.session ? ` in ${row.session}` : ''}` : '');
 
 export class PreviewPane {
     /**
@@ -138,6 +153,7 @@ export class PreviewPane {
         this.picking = 0;           // pick session number while armed, else 0
         this.agent = null;          // the shell's agent state, for pinning and the list
         this.pagesSig = '';
+        this.restored = false;      // until restore() has read the saved pages, they are not written
 
         const e = this.el;
         e.external.onclick = () => this.openExternal();
@@ -234,19 +250,98 @@ export class PreviewPane {
             this.open({ port: Number(u.port), path: u.pathname + u.search + u.hash, sessionId });
             return true;
         }
-        if (!canPreviewUrls) return false;
-        const r = await window.claudeShell.allowPreviewOrigin(u.origin).catch(() => null);
-        if (!(r && r.ok)) return false;
-        let entry = this.entries.get(u.origin);
-        if (!entry) {
-            entry = this.create({ key: u.origin, base: u.origin, url: u.href });
-            this.entries.set(u.origin, entry);
+        return (await this.openSite(u, { sessionId })).ok;
+    }
+
+    /**
+     * open_in_preview: as openUrl, but a page already at that address is shown as it
+     * is, and a site's page is one of its own (pageFor in web/preview-pages.js).
+     *
+     * @returns {Promise<{ok: boolean, url?: string, error?: string}>}  `url` is where the
+     *   page is once it has arrived: a site may have redirected.
+     */
+    async openForAgent(url, { sessionId = null } = {}) {
+        let u;
+        try { u = new URL(url); } catch { return { ok: false }; }
+        let r;
+        if (u.protocol === 'http:' && u.port && LOOPBACK.has(u.hostname)) {
+            const port = Number(u.port);
+            const path = u.pathname + u.search + u.hash;
+            const kept = this.entries.get(port);
+            const here = kept && samePage(kept.url, previewUrl(port, path));
+            r = { ok: true, entry: this.open({ port, path: here ? null : path, sessionId }) };
         } else {
+            r = await this.openSite(u, { sessionId, agent: true });
+        }
+        if (!r.ok) return r;
+        await this.arrived(r.entry);
+        return { ok: true, url: r.entry.url };
+    }
+
+    /** A site's page, once the shell has agreed to it. `{ok, entry}` or `{ok: false, error?}`. */
+    async openSite(u, { sessionId = null, agent = false } = {}) {
+        if (!canPreviewUrls) return { ok: false };
+        const r = await window.claudeShell.allowPreviewOrigin(u.origin).catch(() => null);
+        if (!(r && r.ok)) return { ok: false };
+        const found = pageFor(this.entries.values(), u.href, { agent });
+        if (found.full) {
+            return { ok: false, error: `agents already have ${AGENT_PAGES_MAX} pages open in the preview, which is the most at once. `
+                + 'Ask the user to close some, or use browser_navigate in one you are done with' };
+        }
+        let { entry } = found;
+        if (!entry) {
+            entry = this.create({ key: siteKey(this.entries.values(), u.origin), base: u.origin, url: u.href });
+            if (agent) Object.assign(entry, { agent: true, asked: u.href });
+            this.entries.set(entry.key, entry);
+        } else if (found.load) {
             this.load(entry, u.href);
         }
         if (sessionId) entry.sessionId = sessionId;
         this.select(entry);
-        return true;
+        return { ok: true, entry };
+    }
+
+    /** Resolves when a page that is loading has got somewhere, or failed to, or has had long enough. */
+    arrived(entry) {
+        if (!entry.loading) return Promise.resolve();
+        return new Promise((resolve) => {
+            const timer = setTimeout(resolve, ARRIVE_MS);
+            entry.waiters.push(() => { clearTimeout(timer); resolve(); });
+        });
+    }
+
+    /** The page stopped loading, one way or the other. */
+    settle(entry) {
+        entry.loading = false;
+        for (const done of entry.waiters.splice(0)) done();
+    }
+
+    /**
+     * Open again the pages that were here when the window reloaded, none of them on
+     * screen. Called once, when the window is ready for them. The shell is asked for
+     * nothing: it allowed these sites, and still refuses one it no longer does.
+     */
+    restore() {
+        let text = null;
+        try { text = sessionStorage.getItem(PAGES_KEY); } catch { /* storage refused */ }
+        for (const p of readSavedPages(text)) {
+            if (this.entries.has(p.key) || !(p.port || canPreviewUrls)) continue;
+            const { active, ...rest } = p;
+            const entry = Object.assign(this.create({ key: p.key, port: p.port, base: p.base, url: p.url }), rest);
+            this.entries.set(p.key, entry);
+            if (active && !this.active) this.select(entry);
+            if (!this.visible || this.active !== entry) this.release(entry);
+        }
+        this.restored = true;
+        this.changed();
+        this.save();
+    }
+
+    save() {
+        if (!this.restored) return;
+        try {
+            sessionStorage.setItem(PAGES_KEY, savedPages(this.entries.values(), this.active ? this.active.key : null));
+        } catch { /* storage refused */ }
     }
 
     /** Put a page the pane holds back on screen, by its key. */
@@ -281,6 +376,7 @@ export class PreviewPane {
         this.paintPages(rows);
         if (sig === this.pagesSig) return;
         this.pagesSig = sig;
+        this.save();
         if (this.o.onPages) this.o.onPages();
     }
 
@@ -314,6 +410,7 @@ export class PreviewPane {
         const entry = this.entries.get(typeof key === 'string' && !/^\d+$/.test(key) ? key : Number(key));
         if (!entry) return;
         clearTimeout(entry.timer);
+        this.settle(entry);
         entry.node.remove();
         this.entries.delete(entry.key);
         if (this.active === entry) { this.active = null; this.paintToolbar(); }
@@ -349,6 +446,9 @@ export class PreviewPane {
         const entry = {
             key, port, base, title: null, runId: null, url, timer: null, node: null, ready: false,
             sessionId: null, pageTitle: null, wcId: null, parked: false, signInHint: false,
+            // Whether an agent opened it, and the address it asked for.
+            agent: false, asked: null,
+            loading: true, waiters: [],
         };
         if (HAS_WEBVIEW) {
             const v = document.createElement('webview');
@@ -357,7 +457,7 @@ export class PreviewPane {
             v.setAttribute('partition', 'persist:preview');
             v.setAttribute('src', url);
             v.className = 'pv-frame';
-            const moved = () => { entry.ready = true; this.onNavigate(entry); };
+            const moved = () => { entry.ready = true; this.onNavigate(entry); this.settle(entry); };
             v.addEventListener('dom-ready', () => {
                 try { entry.wcId = v.getWebContentsId(); } catch { /* going away */ }
                 moved();
@@ -369,6 +469,7 @@ export class PreviewPane {
             v.addEventListener('did-navigate', moved);
             v.addEventListener('did-navigate-in-page', moved);
             v.addEventListener('did-fail-load', (ev) => {
+                if (ev.isMainFrame && ev.errorCode !== -3) this.settle(entry);
                 // -3 is ERR_ABORTED: a navigation replaced by another, not a failure.
                 if (ev.isMainFrame && ev.errorCode !== -3 && this.active === entry) {
                     this.o.toast(`${nameOf(entry)} did not load — ${ev.errorDescription || 'no answer'}.`, 'error');
@@ -385,7 +486,7 @@ export class PreviewPane {
                 + 'allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads');
             f.setAttribute('allow', 'clipboard-read; clipboard-write; fullscreen');
             f.src = url;
-            f.addEventListener('load', () => { entry.ready = true; this.onNavigate(entry); });
+            f.addEventListener('load', () => { entry.ready = true; this.onNavigate(entry); this.settle(entry); });
             entry.node = f;
         }
         this.el.frames.append(entry.node);
@@ -448,6 +549,7 @@ export class PreviewPane {
 
     load(entry, url) {
         entry.url = url;
+        entry.loading = true;
         if (HAS_WEBVIEW && entry.ready) entry.node.loadURL(url).catch(() => { /* reported by did-fail-load */ });
         else if (HAS_WEBVIEW) entry.node.setAttribute('src', url);
         else entry.node.src = url;
@@ -599,7 +701,7 @@ export class PreviewPane {
             <div class=${'pv-tab' + (r.active ? ' on' : '') + (r.agent ? ' agent' : '')} key=${r.key} role="presentation">
                 <button class="pv-tab-main" type="button" role="tab" data-key=${String(r.key)}
                         aria-selected=${r.active ? 'true' : 'false'} tabindex=${r.active ? 0 : -1}
-                        title=${r.url + (r.agent ? ' — an agent is using this page' : '')}
+                        title=${r.url + openedBy(r) + (r.agent ? ' — an agent is using this page' : '')}
                         onClick=${() => this.show(r.key)}>
                     <span class="pv-tab-title">${r.label}</span>
                 </button>

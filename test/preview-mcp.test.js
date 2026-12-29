@@ -219,7 +219,10 @@ setInterval(() => {}, 1000);
         assert.strictEqual(seen.at(-1).headers.authorization, 'Bearer test-token');
         assert.strictEqual(seen.at(-1).headers['x-tgxcode-client'], '1');
         assert.ok(!r.result.isError);
-        assert.match(r.result.content[0].text, /^Opened http:\/\/localhost:5173\/ in the user's preview/);
+        assert.match(r.result.content[0].text, /^Opened http:\/\/localhost:5173\/ in the user's preview\. Drive it/);
+        answer = { status: 200, body: { ok: true, outcome: 'opened', url: 'http://localhost:5173/login' } };
+        r = await call('http://localhost:5173/');
+        assert.match(r.result.content[0].text, /^Opened http:\/\/localhost:5173\/ in the user's preview\. It is now at http:\/\/localhost:5173\/login\. /);
 
         answer = { status: 202, body: { ok: false, outcome: 'waiting', error: 'Waiting for the user to approve amazon.com. …' } };
         r = await call('https://amazon.com/');

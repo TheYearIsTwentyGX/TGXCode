@@ -34,10 +34,10 @@ const shell = window.claudeShell && window.claudeShell.previewAgent;
 let o = null;          // {root, pane, showPreview, previewOpen, toast}
 let st = { enabled: false, connected: false, active: false, pages: [], asks: [] };
 let registered = null; // the endpoint this bridge was last told
-// origin -> the session whose open_in_preview asked for it, so the page a later
-// yes opens says who it is for in the list of pages. The shell's asks do not
-// carry it: their requesters are its own business.
-const askSessions = new Map();
+// origin -> Map(url -> session): every page open_in_preview asked for on a site the user
+// has not answered about yet, and who for. The shell's ask keeps the first URL alone,
+// and not whose it was; after a reload of this page that one is all there is.
+const wanted = new Map();
 
 /** Whether this window can be driven at all: the desktop shell, new enough. */
 export const canDrivePreview = Boolean(shell);
@@ -55,7 +55,13 @@ export function wirePreviewAgent(opts) {
     o = opts;
     if (!shell) return;
     onPreviewReveal(revealFor);
-    shell.onState((s) => { if (s) { st = s; paint(); } });
+    shell.onState((s) => {
+        if (!s) return;
+        st = s;
+        // An ask that ended with nobody wanting it, or was denied.
+        for (const origin of wanted.keys()) if (!(s.asks || []).some(a => a.origin === origin)) wanted.delete(origin);
+        paint();
+    });
     shell.onNotify((ask) => announceAsk(ask));
     shell.state().then((s) => { if (s) { st = s; paint(); } }).catch(() => {});
     syncPreviewAgent();
@@ -104,7 +110,7 @@ export function previewAgentRunner(s) {
 /** Show a URL in the preview pane, for the session that asked, if known. */
 async function show(url, sessionId = null) {
     o.showPreview(true);
-    return o.pane.openUrl(url, { sessionId: sessionId || askSessions.get(originOf(url)) || null });
+    return o.pane.openForAgent(url, { sessionId });
 }
 
 /**
@@ -120,22 +126,31 @@ function revealFor(origin) {
 /** The bridge's `preview-open`: open_in_preview, from an agent. See web/preview-open.js. */
 export async function previewAgentOpen(req) {
     if (!shell || !req || !req.id || BOOT_PREFS.preview.agentControl !== true) return;
-    const origin = originOf(req.url);
-    if (origin && req.sessionId) askSessions.set(origin, req.sessionId);
     await openForAgent(req, {
         shell,
         answer: (body) => post(`/api/preview/open/${encodeURIComponent(req.id)}`, body).catch(() => {}),
         show: (url) => show(url, req.sessionId),
+        want: (url) => {
+            const origin = originOf(url);
+            if (!wanted.has(origin)) wanted.set(origin, new Map());
+            wanted.get(origin).set(url, req.sessionId || null);
+        },
         reveal: () => { if (!o.previewOpen()) o.showPreview(true); },
     });
 }
 
 /** The user's answer to one ask. */
 async function decide(ask, decision) {
+    // Before the answer, which ends the ask and has it forgotten.
+    const urls = new Map(wanted.get(ask.origin) || []);
     const r = await shell.answer(ask.origin, decision).catch(() => null);
     if (!r || !r.ok) { o.toast('Could not answer that — the request may have gone.', 'error'); return; }
     if (decision === 'always') await rememberAlways(ask.origin);
-    if (r.open) show(r.open);
+    if (r.open && !urls.has(r.open)) urls.set(r.open, null);
+    if (decision === 'deny') return;
+    const opened = await Promise.all([...urls].map(([url, sessionId]) => show(url, sessionId)));
+    const failed = opened.find(x => !x.ok && x.error);
+    if (failed) o.toast(`Not every page opened: ${failed.error}.`, 'error');
 }
 
 /** Add an origin to `preview.agentOrigins`, which is where Always is kept. */

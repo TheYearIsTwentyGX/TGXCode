@@ -830,6 +830,7 @@ Two rules worth knowing before you send a patch:
 | `bridge/mcp-calls.js` | An MCP tool call read the same way from a Claude `mcp__<server>__<tool>` block and a Codex `{server, tool}` item, and `parseSuggestion`, which makes a suggestion card of either |
 | `bridge/preview-agent.js` | An agent driving the preview, the bridge's half: the endpoint a window registered (a 0600 file per port) and the `preview-open` handshake |
 | `bridge/preview-mcp.js` | The `preview` MCP server: Playwright MCP, run against a relay that finds the window's current endpoint on every connection, with one tool added, `browser_fill_secret` |
+| `bridge/preview-tabs.js` | An agent's tabs in the preview: what it is told when there is no page or one has closed, and the pages followed through the relay to know it |
 | `bridge/preview-secrets.js` | Typing a secret into a page in the preview: a placeholder on the way in, the field check, redaction of everything the page sends back, and covering a visible value for a screenshot |
 | `bridge/preview-passwords.js` | Masking password fields in what an agent reads from the preview: `[password]` in Playwright's snapshots, and the value replaced in the rest |
 | `bridge/secret-uses.js` | Which sites a secret may be typed into: exact origins and wildcards, this session or always, and the open asks |

@@ -1253,6 +1253,11 @@ const OPEN_IN_PREVIEW = {
         'the front if it is already open, so the `preview` server\'s browser_* tools can drive',
         'it while the user watches.',
         '',
+        'Each page on a site gets a tab of its own, so several forms can be open at once. The',
+        'browser_* tools stay on the tab they were on: use browser_tabs to list the tabs and',
+        'select another. A page that is already open is shown as it is, not loaded again. A',
+        'local port has one tab, and another path on it navigates that tab.',
+        '',
         'Use the preview only when the user asks you to use it, or for an interactive check',
         'they want to watch. It is the user\'s screen, not a test browser: for your own',
         'testing use a headless browser instead.',
@@ -1278,8 +1283,10 @@ async function callOpenInPreview(id, args) {
     if (r.error) return toolError(id, r.error);
     const b = r.body || {};
     if (r.ok && b.ok) {
-        return say(id, `Opened ${b.url || url} in the user's preview. Drive it with the preview server's `
-            + 'browser_* tools — take a browser_snapshot first. The user sees every click.');
+        const moved = b.url && b.url !== url && b.url !== `${url}/` ? ` It is now at ${b.url}.` : '';
+        return say(id, `Opened ${url} in the user's preview.${moved} Drive it with the preview server's `
+            + 'browser_* tools — take a browser_snapshot first, and if other pages are open, select this one with '
+            + 'browser_tabs before that. The user sees every click.');
     }
     // Still being asked is not a failure, and must not read like one: an agent
     // told "error" retries, and retrying is exactly what the answer says not to do.

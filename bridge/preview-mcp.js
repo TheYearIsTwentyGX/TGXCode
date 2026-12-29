@@ -4,11 +4,11 @@
 // the user's window instead of at a browser of its own.
 //
 // bridge/runner.js lists this file in a session's `--mcp-config` when
-// `preview.agentControl` is on. It does four things:
+// `preview.agentControl` is on. It does five things:
 //
 //  1. **Starts Playwright MCP** — `npx -y @playwright/mcp@latest`, which is what
 //     the user's own Playwright plugin runs — and passes MCP messages between it
-//     and the session line by line, as they are but for (3). The package
+//     and the session line by line, as they are but for (3) and (5). The package
 //     can be overridden with TGXCODE_PLAYWRIGHT_MCP (a package spec, or a path to
 //     a cli.js) for a pinned or offline copy.
 //
@@ -29,6 +29,10 @@
 //
 //  4. **Masks password fields.** What the user types into one reaches Playwright as
 //     `[password]`: bridge/preview-passwords.js.
+//
+//  5. **Keeps an agent's tabs straight.** `browser_tabs new` goes through the approval
+//     open_in_preview has, and an agent with no page, or one that has lost a page, is
+//     told so: bridge/preview-tabs.js.
 //
 // **No token is on a command line.** The relay's URL carries a token minted
 // here, and it reaches Playwright MCP in its environment
@@ -56,6 +60,7 @@ const cfg = require('./config');
 const previewAgent = require('./preview-agent');
 const { PageRedactor, Connection, Frames, frame, newPlaceholder, label } = require('./preview-secrets');
 const { Passwords, PasswordWatch, MASK } = require('./preview-passwords');
+const { PageLog, refusedNewPage, parseTabs, ...TABS } = require('./preview-tabs');
 const { nameProblem } = require('./secrets');
 const { npxCommand } = require('./npx');
 const { FrameReader, encodeFrame } = require('../app/preview-cdp');
@@ -123,6 +128,7 @@ async function postPatiently(route, body, ms, signal) {
 
 const redactor = new PageRedactor();
 const passwords = new Passwords();
+const pages = new PageLog();
 const pending = new Map();      // placeholder -> the fill it stands for
 const ARM_WAIT_MS = Number(process.env.TGXCODE_PREVIEW_ARM_WAIT_MS) || 10_000;
 
@@ -252,13 +258,14 @@ function join(socket, upstream, head) {
     });
     const guard = (reader) => (chunk) => { try { reader.push(chunk); } catch { socket.destroy(); upstream.destroy(); } };
     const fromClient = guard(new Frames((op, payload) => {
-        if (op === 0x1) conn.fromClient(payload);
+        if (op === 0x1) { pages.fromClient(payload); conn.fromClient(payload); }
         else if (upstream.writable) upstream.write(frame(op, payload, true));
     }));
     const fromPage = guard(new Frames((op, payload) => {
-        if (op === 0x1) conn.fromPage(payload);
+        if (op === 0x1) { pages.fromPage(payload); conn.fromPage(payload); }
         else if (socket.writable) socket.write(frame(op, payload, false));
     }));
+    pages.connected();
     let hello = Buffer.alloc(0);
     upstream.on('data', (chunk) => {
         if (!hello) return fromPage(chunk);
@@ -296,6 +303,46 @@ function refuseAsBrowser(req, socket, why) {
     socket.on('error', () => socket.destroy());
 }
 
+/** A tool's result that is a sentence. */
+const say = (text, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
+
+// ── browser_tabs ─────────────────────────────────────────────────────────
+
+const ATTACH_MS = 3000;     // how long Playwright may take to attach to a page that has just opened
+
+/** The shell's list of the preview's pages, the one on screen first, or null when it did not say. */
+async function openPages() {
+    const ep = shellEndpoint();
+    const list = ep && await shellGet(ep, '/json/list');
+    return Array.isArray(list) ? list : null;
+}
+
+/**
+ * browser_tabs `new`: open_in_preview by another name, so that the user is asked just the
+ * same, and then the page is selected. `tabs(args)` runs Playwright's browser_tabs.
+ */
+async function newTab(args, tabs, signal) {
+    const url = typeof args.url === 'string' ? args.url.trim() : '';
+    if (!url) return say(TABS.NEW_NEEDS_URL, true);
+    if (args.isolatedContext && args.isolatedContext !== 'default') return say(TABS.NO_ISOLATED, true);
+    const r = await post('/api/preview/open', { url }, signal);
+    if (r.status === 0) return say('Not opened: TGXCode did not answer; it may be restarting. Try again in a moment.', true);
+    if (r.body.outcome === 'waiting') return say(r.body.error || 'Waiting for the user to answer.');
+    if (!r.body.ok) return say(r.body.error || `Not opened (HTTP ${r.status}).`, true);
+
+    const until = Date.now() + ATTACH_MS;
+    for (;;) {
+        const listed = parseTabs(await tabs({ action: 'list' }));
+        const on = ((await openPages()) || [])[0];
+        const at = (want) => want && listed.filter(t => t.url === want).at(-1);
+        const tab = at(r.body.url) || at(url) || at(on && passwords.deep(redactor.deep(on.url)));
+        if (tab) return tabs({ action: 'select', index: tab.index });
+        if (Date.now() > until || (signal && signal.aborted)) break;
+        await later(200);
+    }
+    return say(`Opened ${r.body.url || url} in the user's preview. It is not listed yet: use browser_tabs to list the pages, then select it.`);
+}
+
 // ── browser_fill_secret ──────────────────────────────────────────────────
 
 const FILL = 'browser_fill_secret';
@@ -328,7 +375,6 @@ function fillTool(type) {
  * result. Returns the tool's result.
  */
 async function fillSecret(args, type, signal) {
-    const say = (text, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
     const { name, ...rest } = args || {};
     const problem = nameProblem(name);
     if (problem) return say(problem, true);
@@ -366,24 +412,72 @@ async function fillSecret(args, type, signal) {
 
 /**
  * MCP between the session and Playwright, a line at a time. Everything passes
- * through unchanged except our own tool, which Playwright never hears of, and a
- * secret's value, which should not be in an answer by now and is looked for again.
+ * through unchanged except: our own tool and two actions of browser_tabs, which
+ * Playwright never hears of; a call that failed for want of a page
+ * (bridge/preview-tabs.js); and a secret's value, which should not be in an answer by
+ * now and is looked for again.
  */
 function proxyMcp(child, input = process.stdin, output = process.stdout) {
     const lists = new Set();        // ids of tools/list requests
-    const ours = new Map();         // id of a browser_type we sent -> its resolve
-    const fills = new Map();        // id of a browser_fill_secret -> AbortController
+    const ours = new Map();         // id of a call we made ourselves -> its resolve
+    const answering = new Map();    // id of a call answered here -> AbortController
+    const calls = new Map();        // id of a call passed on -> {line, name, args, at, refusals}
     let n = 0;
-    const toChild = (m) => { if (child.stdin.writable) child.stdin.write(`${JSON.stringify(m)}\n`); };
+    const write = (line) => { if (child.stdin.writable) child.stdin.write(`${line}\n`); };
     const toSession = (m) => output.write(`${JSON.stringify(redactor.deep(m))}\n`);
     child.stdin.on('error', () => { /* it exited; its exit is ours */ });
 
-    const type = (args) => new Promise((resolve) => {
+    /** Run one of Playwright's own tools, and resolve with its result. */
+    const playwright = (name, args) => new Promise((resolve) => {
         const id = `tgxcode-${++n}`;
         ours.set(id, (m) => resolve(m.result
-            || { isError: true, content: [{ type: 'text', text: String((m.error && m.error.message) || 'Playwright refused it') }] }));
-        toChild({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'browser_type', arguments: args } });
+            || say(String((m.error && m.error.message) || 'Playwright refused it'), true)));
+        write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }));
     });
+
+    /** A tool's result, with what closed since the last one. */
+    const withLost = (m) => {
+        const lost = m.result && Array.isArray(m.result.content) && pages.takeLost();
+        if (!lost) return m;
+        return { ...m, result: { ...m.result, content: [...m.result.content, { type: 'text', text: passwords.deep(lost) }] } };
+    };
+
+    /** Answer a call here. `run(signal)` resolves with the result. */
+    const answer = (id, run) => {
+        const stop = new AbortController();
+        answering.set(id, stop);
+        run(stop.signal)
+            .catch(err => say(`Not done: ${err.message}`, true))
+            .then((result) => { if (answering.delete(id)) toSession(withLost({ jsonrpc: '2.0', id, result })); });
+    };
+
+    const send = (id, call) => {
+        call.refusals = pages.refusals;
+        calls.set(id, call);
+        write(call.line);
+    };
+
+    /**
+     * A call that Playwright failed because it had no page and could not open one. It did
+     * nothing else first, so it can be sent again once there is a page. Not
+     * browser_run_code_unsafe, whose own code may have asked for the page half way through.
+     */
+    const wantedPage = (call, m) => refusedNewPage(m.result) && pages.refusals > call.refusals
+        && call.name !== 'browser_run_code_unsafe';
+
+    const withoutPage = async (id, call, m) => {
+        calls.set(id, call);        // still going, so that it can be cancelled
+        const open = await openPages();
+        const wait = open && open.length > 0;
+        if (wait && Date.now() - call.at < ATTACH_MS) {
+            await later(200);
+            if (calls.has(id)) send(id, call);
+            return;
+        }
+        if (!calls.delete(id)) return;
+        const listing = call.name === 'browser_tabs' && call.args.action === 'list';
+        toSession(withLost(open ? { ...m, result: say(wait ? TABS.NOT_READY : TABS.NO_PAGES, wait || !listing) } : m));
+    };
 
     readline.createInterface({ input }).on('line', (line) => {
         let m = null;
@@ -392,38 +486,49 @@ function proxyMcp(child, input = process.stdin, output = process.stdout) {
         if (m && m.method === 'tools/list') lists.add(m.id);
         if (m && m.method === 'tools/call') {
             if (SESSION_FROM_CALL && p._meta && typeof p._meta.threadId === 'string' && p._meta.threadId) SESSION_ID = p._meta.threadId;
-            if (p.name === FILL) {
-                const stop = new AbortController();
-                fills.set(m.id, stop);
-                fillSecret(p.arguments, type, stop.signal)
-                    .catch(err => ({ isError: true, content: [{ type: 'text', text: `Not typed: ${err.message}` }] }))
-                    .then((result) => { if (fills.delete(m.id)) toSession({ jsonrpc: '2.0', id: m.id, result }); });
+            const args = p.arguments || {};
+            if (p.name === FILL) return answer(m.id, (signal) => fillSecret(args, (a) => playwright('browser_type', a), signal));
+            if (p.name === 'browser_tabs' && args.action === 'close') return answer(m.id, async () => say(TABS.NO_CLOSE, true));
+            if (p.name === 'browser_tabs' && args.action === 'new') {
+                return answer(m.id, (signal) => newTab(args, (a) => playwright('browser_tabs', a), signal));
+            }
+            return send(m.id, { line, name: p.name, args, at: Date.now() });
+        }
+        if (m && m.method === 'notifications/cancelled') {
+            calls.delete(p.requestId);
+            if (answering.has(p.requestId)) {
+                // The card goes with the request, and a cancelled call gets no answer.
+                answering.get(p.requestId).abort();
+                answering.delete(p.requestId);
                 return;
             }
         }
-        if (m && m.method === 'notifications/cancelled' && fills.has(p.requestId)) {
-            // The card goes with the request, and a cancelled call gets no answer.
-            fills.get(p.requestId).abort();
-            fills.delete(p.requestId);
-            return;
-        }
-        if (child.stdin.writable) child.stdin.write(`${line}\n`);
+        write(line);
     }).on('close', () => child.stdin.end());
 
     readline.createInterface({ input: child.stdout }).on('line', (line) => {
         let m;
         try { m = JSON.parse(line); } catch { output.write(`${redactor.string(line)}\n`); return; }
-        const answer = m.method === undefined;
-        if (answer && ours.has(m.id)) { ours.get(m.id)(m); ours.delete(m.id); return; }
-        if (answer && lists.delete(m.id) && m.result && Array.isArray(m.result.tools)) {
-            const t = m.result.tools.find(x => x.name === 'browser_type');
+        const isAnswer = m.method === undefined;
+        if (isAnswer && ours.has(m.id)) { ours.get(m.id)(m); ours.delete(m.id); return; }
+        if (isAnswer && lists.delete(m.id) && m.result && Array.isArray(m.result.tools)) {
+            const tool = (name) => m.result.tools.find(x => x.name === name);
+            const t = tool('browser_type');
             if (t) m.result.tools.push(fillTool(t));
-            const snap = m.result.tools.find(x => x.name === 'browser_snapshot');
+            const snap = tool('browser_snapshot');
             if (snap) snap.description = `${snap.description || ''}. A password field that is filled reads ${MASK}`.replace(/^\. /, '');
+            const tabs = tool('browser_tabs');
+            if (tabs) tabs.description = TABS.TABS_DESCRIPTION;
             toSession(m);
             return;
         }
-        const out = redactor.deep(m);
+        const call = isAnswer && calls.get(m.id);
+        if (call) {
+            calls.delete(m.id);
+            if (wantedPage(call, m)) { withoutPage(m.id, call, m); return; }
+        }
+        const full = call ? withLost(m) : m;
+        const out = redactor.deep(full);
         output.write(out === m ? `${line}\n` : `${JSON.stringify(out)}\n`);
     });
 }

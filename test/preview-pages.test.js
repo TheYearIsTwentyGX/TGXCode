@@ -260,5 +260,107 @@ function paneRoot() {
     ok('Don\'t show again keeps it down');
     delete globalThis.localStorage;
 
+    // ── several pages on one site, in the desktop app ──
+    // A second copy of the module, loaded as the desktop shell would have it: whether
+    // there is a <webview> is settled when it loads.
+    const allowed = [];
+    globalThis.window = { claudeShell: { capturePreview() {}, allowPreviewOrigin: async (o) => { allowed.push(o); return { ok: true }; } } };
+    const views = [];
+    globalThis.document.createElement = (tag) => {
+        const on = {};
+        const v = Object.assign(fakeNode(tag), {
+            addEventListener: (k, f) => { (on[k] = on[k] || []).push(f); },
+            setAttribute: (k, val) => { v[k] = val; },
+            loaded: [], loadURL: async (url) => { v.loaded.push(url); v.at = url; for (const f of on['did-navigate']) f({}); },
+            getURL: () => v.at || v.src, getWebContentsId: () => 100 + views.indexOf(v),
+            canGoBack: () => false, canGoForward: () => false,
+            go: (url) => { v.at = url; for (const f of on['did-navigate']) f({}); },
+        });
+        if (tag === 'webview') { views.push(v); setTimeout(() => { for (const f of on['dom-ready'] || []) f({}); }, 5); }
+        return v;
+    };
+    const store = new Map();
+    globalThis.sessionStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+    const desktop = await import('../web/preview.js?desktop');
+    views.length = 0;   // the one it made to see whether it could
+    const make = () => {
+        const p = new desktop.PreviewPane({ root: paneRoot(), keepAliveMinutes: () => 10, toast() {}, onHome() {},
+            sessionName: (id) => (id === 's1' ? 'Applications' : null) });
+        p.paintPages = () => {};
+        return p;
+    };
+    const keys = (p) => [...p.entries.keys()];
+    let d = make();
+    d.setVisible(true);
+    d.restore();
+    const one = await d.openForAgent('https://jobs.test/apply/1', { sessionId: 's1' });
+    assert.deepStrictEqual(one, { ok: true, url: 'https://jobs.test/apply/1' });
+    await d.openForAgent('https://jobs.test/apply/2', { sessionId: 's1' });
+    assert.deepStrictEqual(keys(d), ['https://jobs.test', 'https://jobs.test#2']);
+    assert.deepStrictEqual(views.map(v => v.loaded), [[], []], 'the first page was not navigated');
+    assert.deepStrictEqual(d.rows().map(r => [r.opened, r.session, r.active]), [[true, 'Applications', false], [true, 'Applications', true]]);
+    ok('two addresses an agent opens on one site are two pages');
+
+    views[0].go('https://jobs.test/apply/1/step-2');
+    assert.deepStrictEqual(await d.openForAgent('https://jobs.test/apply/1'), { ok: true, url: 'https://jobs.test/apply/1/step-2' });
+    assert.strictEqual(d.active.key, 'https://jobs.test');
+    await d.openForAgent('https://jobs.test/apply/1/step-2');
+    assert.deepStrictEqual([views.length, views[0].loaded.length], [2, 0]);
+    ok('an address that is already open is shown as it is, even once the page has moved on');
+
+    assert.ok(await d.openUrl('https://jobs.test/about'));
+    assert.deepStrictEqual(keys(d).at(-1), 'https://jobs.test#3');
+    await sleep(15);    // a page not there yet has its src changed instead
+    assert.ok(await d.openUrl('https://jobs.test/contact'));
+    assert.deepStrictEqual(views.map(v => v.loaded), [[], [], ['https://jobs.test/contact']], 'the user\'s own page is navigated, as ever');
+    assert.strictEqual(d.entries.get('https://jobs.test#3').agent, false);
+    ok('a link the user clicks leaves an agent\'s pages alone');
+
+    await d.openForAgent('http://127.0.0.1:5173/a');
+    await d.openForAgent('http://localhost:5173/a');
+    assert.strictEqual(views.at(-1).loaded.length, 0);
+    await d.openForAgent('http://localhost:5173/b');
+    assert.deepStrictEqual(views.at(-1).loaded, ['http://localhost:5173/b']);
+    assert.strictEqual(views.length, 4);
+    ok('a local port keeps its one page');
+
+    // The window reloads: a new pane, and the shell not asked again.
+    views[1].go('https://elsewhere.test/x');
+    d.show('https://jobs.test#2');
+    const asks = allowed.length;
+    const was = views.length;
+    d = make();
+    d.changed();
+    assert.ok(JSON.parse(store.get('tgx.preview.pages')).length, 'nothing is written over before it has been read');
+    d.restore();
+    assert.deepStrictEqual(keys(d), ['https://jobs.test', 'https://jobs.test#2', 'https://jobs.test#3', 5173]);
+    assert.deepStrictEqual(views.slice(was).map(v => v.src), ['https://jobs.test/apply/1/step-2',
+        'https://jobs.test/apply/2', 'https://jobs.test/contact', 'http://localhost:5173/b'],
+    'each where it was, but one that had left its site back on it');
+    assert.strictEqual(allowed.length, asks, 'restoring grants nothing');
+    assert.strictEqual(d.active.key, 'https://jobs.test#2');
+    assert.ok([...d.entries.values()].every(e => e.timer), 'and all of them on the keep-alive clock');
+    assert.strictEqual(d.entries.get('https://jobs.test').agent, true);
+    ok('a reload of the window opens the pages again, and asks the shell for nothing');
+
+    for (const bad of [null, '{', '{}', '[null,{"key":"x","base":"javascript:1"},{"key":1,"port":"1"}]']) {
+        store.set('tgx.preview.pages', bad);
+        const p = make();
+        p.restore();
+        assert.strictEqual(p.entries.size, 0, String(bad));
+    }
+    ok('saved pages that make no sense are left out');
+
+    const many = make();
+    many.restored = true;
+    for (let i = 0; i < 12; i++) assert.ok((await many.openForAgent(`https://jobs.test/${i}`)).ok);
+    const full = await many.openForAgent('https://jobs.test/12');
+    assert.strictEqual(full.ok, false);
+    assert.match(full.error, /12 pages open/);
+    assert.ok((await many.openForAgent('https://jobs.test/3')).ok, 'one already open is still found');
+    assert.ok(await many.openUrl('https://jobs.test/mine'), 'and the user is not held to it');
+    ok('an agent may have twelve pages on sites');
+
     console.log(`\npreview-pages: ${pass} passed`);
+    process.exit(0);    // the panes' ten-minute clocks are still going
 })().catch((err) => { console.error(err); process.exit(1); });

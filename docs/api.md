@@ -10965,7 +10965,7 @@ the last two are the bridge's:
   file on every connection. Its tools are Playwright MCP's (`browser_snapshot`,
   `browser_click`, `browser_type`, `browser_navigate`, `browser_take_screenshot`, …),
   named `mcp__preview__*`, and one of ours, `browser_fill_secret` (§*Typing a secret into
-  the preview*). The relay asks the bridge what to redact on every connection, and refuses
+  the preview*). `browser_tabs` is partly ours too (§*An agent's tabs*). The relay asks the bridge what to redact on every connection, and refuses
   the connection when it cannot.
 - **Password fields are masked for the agent**, whoever filled them: a filled one reads
   `[password]` in a snapshot, and its value is replaced with that in the console, network
@@ -10989,6 +10989,37 @@ refused at once and raises the ask. The refusals an agent reads, exactly:
 
 With no agent connected, a guest behaves as it always has: a link off an approved
 site goes to the system browser, and a redirect is left alone.
+
+### An agent's tabs
+
+Every page the preview holds is a tab to the agent, the ones the user opened included,
+and the tabs on the preview's strip are the same pages. `browser_tabs`:
+
+| `action` | What it does |
+|---|---|
+| `list` | Playwright's own. With no page open it is a plain result, `No pages are open in the preview. Open one with open_in_preview.`; every other tool that needs a page answers that sentence as an error. |
+| `select` | Playwright's own. It does not change the page the user is looking at. |
+| `new` | `{url: string}`, required. The same `POST /api/preview/open` as `open_in_preview`, so the same approval, and then the page is selected. An error without a `url`, or with an `isolatedContext` other than `"default"`. |
+| `close` | Always an error: the user closes pages. |
+
+A page an agent could open for itself does not exist: `Target.createTarget` is refused by
+the shell, and `new` does not use it.
+
+When a page has closed since the agent's last call, by the user or because the window
+reloaded, the next result of any tool ends with a text block that starts `Closed in the
+preview since your last call:` and lists where each page was.
+
+**Which tab an address opens in**, for `open_in_preview` and `new`:
+
+- A local port has one tab. Another path on it navigates that tab.
+- On any other site each address has its own. One that is already open, or that a tab was
+  opened for, is brought to the front **as it is, not loaded again**; its page may have
+  moved on since, and `url` in the answer is where it is now.
+- At most 12 tabs opened by agents on sites at once; one more is `failed`.
+
+A link the user clicks never navigates a tab an agent opened. When the window reloads,
+the tabs are opened again at their addresses (from `sessionStorage`), without what had
+been typed in them.
 
 ### `GET /api/preview/agent`
 
@@ -11018,11 +11049,11 @@ seconds once one has said it is asking the user. The answer is
 
 | `outcome` | Status | Meaning |
 |---|---|---|
-| `opened` | 200 | the page is in the preview |
-| `waiting` | 202 | the user has not answered within a minute. The ask stays open and the page opens by itself if they allow it; `error` is the sentence the agent reads. Calling again from the same session returns this at once rather than waiting another minute. Also the answer when the window that was asking goes quiet (reloaded, say): the ask is the shell's and outlives the page |
+| `opened` | 200 | the page is in the preview. `url` is where it is, which is not the one asked for when the site redirected or the page was already open and had moved on. The window waits up to 5 seconds for the page to arrive before it says so |
+| `waiting` | 202 | the user has not answered within a minute. The ask stays open and the page opens by itself if they allow it; `error` is the sentence the agent reads. Every URL asked for on that site meanwhile opens, not only the first. Calling again from the same session returns this at once rather than waiting another minute. Also the answer when the window that was asking goes quiet (reloaded, say): the ask is the shell's and outlives the page |
 | `denied` | 403 | the user denied that site (`error`: `Not opened: the user denied <host> for agent control.`) |
 | `no-window` | 503 | no window answered: none is open, or none can host an agent-driven page |
-| `failed` | 409 | the window refused the URL or could not show it |
+| `failed` | 409 | the window refused the URL or could not show it, or agents have 12 pages open already (`error` says which) |
 
 ### `POST /api/preview/open/:id`
 
