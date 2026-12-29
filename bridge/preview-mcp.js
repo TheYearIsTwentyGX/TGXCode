@@ -4,7 +4,7 @@
 // the user's window instead of at a browser of its own.
 //
 // bridge/runner.js lists this file in a session's `--mcp-config` when
-// `preview.agentControl` is on. It does three things:
+// `preview.agentControl` is on. It does four things:
 //
 //  1. **Starts Playwright MCP** — `npx -y @playwright/mcp@latest`, which is what
 //     the user's own Playwright plugin runs — and passes MCP messages between it
@@ -26,6 +26,9 @@
 //     back; bridge/secret-uses.js has which sites. A connection is refused when the
 //     bridge cannot say what to redact, since the page may be holding a password an
 //     earlier session typed.
+//
+//  4. **Masks password fields.** What the user types into one reaches Playwright as
+//     `[password]`: bridge/preview-passwords.js.
 //
 // **No token is on a command line.** The relay's URL carries a token minted
 // here, and it reaches Playwright MCP in its environment
@@ -52,6 +55,7 @@ const { spawn } = require('child_process');
 const cfg = require('./config');
 const previewAgent = require('./preview-agent');
 const { PageRedactor, Connection, Frames, frame, newPlaceholder, label } = require('./preview-secrets');
+const { Passwords, PasswordWatch, MASK } = require('./preview-passwords');
 const { nameProblem } = require('./secrets');
 const { npxCommand } = require('./npx');
 const { FrameReader, encodeFrame } = require('../app/preview-cdp');
@@ -118,6 +122,7 @@ async function postPatiently(route, body, ms, signal) {
 }
 
 const redactor = new PageRedactor();
+const passwords = new Passwords();
 const pending = new Map();      // placeholder -> the fill it stands for
 const ARM_WAIT_MS = Number(process.env.TGXCODE_PREVIEW_ARM_WAIT_MS) || 10_000;
 
@@ -191,7 +196,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/json' || p === '/json/list') {
         const ep = shellEndpoint();
-        return reply(200, (ep && await arm() && redactor.deep(await shellGet(ep, '/json/list'))) || []);
+        return reply(200, (ep && await arm() && passwords.deep(redactor.deep(await shellGet(ep, '/json/list')))) || []);
     }
     return reply(404, { error: 'not found' });
 });
@@ -241,7 +246,7 @@ server.on('upgrade', async (req, socket, head) => {
 function join(socket, upstream, head) {
     const bytes = (m) => (Buffer.isBuffer(m) ? m : Buffer.from(JSON.stringify(m)));
     const conn = new Connection({
-        redactor, pending, resolve: resolveFill,
+        redactor, passwords, Watch: PasswordWatch, pending, resolve: resolveFill,
         toPage: (m) => { if (upstream.writable) upstream.write(frame(0x1, bytes(m), true)); },
         toClient: (m) => { if (socket.writable) socket.write(frame(0x1, bytes(m), false)); },
     });
@@ -308,7 +313,7 @@ function fillTool(type) {
             + 'seeing it. Use this for a password; never put one in browser_type. Works on a password or text '
             + 'input or a textarea, replaces what is in it, and does not press Enter. The first time on each site '
             + 'the user is asked, and this waits for their answer. The page\'s answers have the value replaced '
-            + 'with [secret:NAME]; do not try to read it back.',
+            + `with [secret:NAME], or ${MASK} in a password field; do not try to read it back.`,
         inputSchema: {
             ...schema,
             properties: { ...properties, name: { type: 'string', description: 'The secret\'s name, e.g. SITE_PASSWORD' } },
@@ -413,6 +418,8 @@ function proxyMcp(child, input = process.stdin, output = process.stdout) {
         if (answer && lists.delete(m.id) && m.result && Array.isArray(m.result.tools)) {
             const t = m.result.tools.find(x => x.name === 'browser_type');
             if (t) m.result.tools.push(fillTool(t));
+            const snap = m.result.tools.find(x => x.name === 'browser_snapshot');
+            if (snap) snap.description = `${snap.description || ''}. A password field that is filled reads ${MASK}`.replace(/^\. /, '');
             toSession(m);
             return;
         }
