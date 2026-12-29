@@ -3701,7 +3701,7 @@ every other row), which means it is delivered even with `quota.resumeAfterLimit`
 An automatic one is dropped at fire time when that setting is off.
 
 The reset time comes from the turn's own `usageLimit.resetsAt`, else the latest reset among
-the `rejected` windows in `GET /api/quota`. Responses:
+the `rejected` windows of the account it runs on (`accounts` in `GET /api/quota`). Responses:
 - `404` for an unknown session;
 - `409 {error}` when the session's last turn (`runner.lastResult.usageLimit`, so only while
   this bridge holds its runner) did not stop on the limit, when no reset time is known, or
@@ -4805,8 +4805,8 @@ on. Each runtime has a **built-in** one, whose `id` is the runtime's name (`"cla
 `"codex"`): the login there always was. With nothing else added those two are the whole
 list, and a client can leave accounts out of its interface. Others are added by signing in
 (below). Drafts, schedules and attempts carry an `account`. **Templates and an
-orchestrator's workers do not yet**: what they start runs on the default. `GET /api/quota`
-describes the built-in accounts only.
+orchestrator's workers do not yet**: what they start runs on the default. What each has left is in
+`accounts` on `GET /api/quota`.
 
 Accounts share their chats, settings, skills and MCP servers. A chat can move from one to
 another and keep its history.
@@ -4853,7 +4853,7 @@ to be copied. A new account is on the list only once its sign-in is done.
 
 | Route | Body → answer |
 |---|---|
-| `POST /api/accounts/login` | `{runtime?: "claude" \| "codex", account?: string, label?: string, method?: "browser" \| "device"}` → `{login: Login}`, answered once there is an address to open, or with a `failed` one. `account` signs in again to one there is; without it a new one is added, named `label` or after who signed in. `runtime` is `"claude"` when absent. `"device"` is Codex only |
+| `POST /api/accounts/login` | `{runtime?: "claude" \| "codex", account?: string, label?: string, method?: "browser" \| "device"}` → `{login: Login}`, answered once there is an address to open, or with a `failed` one. `account` signs in again to one there is; without it a new one is added, named `label` or "Account 2" and so on. `runtime` is `"claude"` when absent. `"device"` is Codex only |
 | `GET /api/accounts/login` | → `{logins: Login[]}` |
 | `GET /api/accounts/login/:id` | → `{login: Login}` |
 | `POST /api/accounts/login/:id/answer` | `{answer: string}` → `{login: Login}`. For when the last page did not open: its whole address, or for Claude the `code#state` it shows |
@@ -4918,10 +4918,12 @@ start another one of these".
   statusLine: { present: boolean, capturedAt: number|null, path: string },
   beacon:  { enabled, suppressed, dir, everyMinutes, running,
              at, ok, probed, reaped, reason, screen, ms },
-  runtimes: { codex?: <CodexMeter, below> } }
+  runtimes: { codex?: <CodexMeter, below> },
+  accounts: [ <AccountUsage, below> ] }
 ```
 
-`windows`, `events`, `statusLine` and `beacon` are **Claude's**. Every other runtime's
+`windows`, `events`, `statusLine` and `beacon` are **Claude's**, and with several Claude
+accounts the built-in one's. Each account's own windows are in `accounts`. Every other runtime's
 meter is under **`runtimes`**, keyed by runtime (absent from an older bridge; `{}`
 when there is nothing to show).
 
@@ -4937,7 +4939,7 @@ render it as given.
 | `pace` | **object or null** — *an estimate*, §*Pace* below |
 | `usedPercent` | **number 0–100, or null.** Null means nobody has said, which is *not* zero. Note the scale: the CLI's own `rate_limit_event` carries `utilization` as a 0–1 fraction and the bridge multiplies it here |
 | `usedPercentAt` | number, unix seconds, or null — **when that percentage was learned**, per window. Not one timestamp shared by the response: two windows here can be stamped hours apart, because they are written by whichever terminals happen to be open and each holds a reading of its own age. It also advances only when the percentage itself *changes* — a terminal re-reporting the same 3% has learned nothing, so a steady number ages and eventually greys by design |
-| `usedPercentSource` | `"statusline"`, `"stream"`, or null |
+| `usedPercentSource` | `"statusline"`, `"stream"`, `"asked"` (the CLI was asked; only on an added account), or null |
 | `resetsAt` | number, unix seconds, or null |
 | `status` | `"allowed"`, `"allowed_warning"`, `"rejected"`, or **null when never observed — or when the last turn to observe it was about a window that has since reset.** Null is not "allowed" — a window the status line reported and no turn ever did has a percentage and no status. A turn's reading is dropped once its `resetsAt` passes, taking `status`, `statusAt` and every overage field with it, so a window that rejected and went onto overage stops saying so the moment it resets rather than at the next turn. A window that only an expired turn had seen is left out of `windows` altogether |
 | `isUsingOverage` | boolean — false once the observed window has reset (see `status`) |
@@ -4976,6 +4978,25 @@ per-window stamp in that file, so it does **not** advance merely because some
 terminal re-rendered and re-confirmed a number nobody has changed. Do not read
 it as "the harvester is alive": on a quiet account it legitimately stops moving
 while everything is working. `beacon.at` is the liveness signal.
+
+#### `accounts`: each account's usage
+
+Every account on `GET /api/accounts`, in its order, whether or not anything is known about
+it. Absent from an older bridge. With one account per runtime it repeats what the fields
+above say.
+
+| `AccountUsage` field | Type |
+|---|---|
+| `id`, `runtime`, `label`, `color`, `builtin`, `isDefault`, `plan` | as on `Account` (§*Accounts*). No email and no organisation, for any caller |
+| `signedIn` | bool or null, as on `Account`; for Codex, what its last reading said |
+| `windows` | array, `[]` when nothing is known. A Claude account's are shaped as `windows` above, a Codex one's as `runtimes.codex.windows`. `pace` included |
+| `capturedAt` | unix seconds of the newest `usedPercentAt` in it, or null |
+| `refreshing` | bool: it is being asked now. Always false on a built-in one |
+| `error` | string or null: why it could not be asked last time. Always null on a built-in one, whose is in `beacon` or `runtimes.codex` |
+
+A turn's reading goes to the account its process was started on, so a chat moved
+mid-turn still counts that turn where it ran. An added account is asked when its last reading
+is over ten minutes old. Per-model weekly windows other than Opus and Sonnet are not reported.
 
 #### Pace
 
@@ -5091,8 +5112,14 @@ asks Codex now (a few seconds; one in flight is shared, not refused) and answers
 `200 {ok, quota}`, `ok: false` with `quota.runtimes.codex.error` when Codex could not
 be asked, or `409 {error, notInstalled: true, quota}` where there is no `codex`. Open
 to a remote caller like the rest of this route. `?runtime=claude` is the same as no
-parameter; any other value is `400 {error: "unknown runtime: …"}`. What follows is
-about Claude's.
+parameter; any other value is `400 {error: "unknown runtime: …"}`.
+
+**`?account=<id>`** asks one account, and wins over `runtime`. A built-in id is the same as
+its runtime. For an added one the answer is `200 {ok, quota}`, `ok: false` with that account's
+`error` in `quota.accounts` when it could not be asked; it can take half a minute, or 90 seconds
+where it falls back to the beacon. `404 {error, code: "unknown-account"}`.
+
+What follows is about the built-in Claude account's.
 
 The response carries the **whole quota payload**, so one round trip both runs
 the refresh and returns what it produced — do not follow it with a `GET
@@ -5692,7 +5719,7 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `notice` | `{sessionId: string, level: 'warn', kind: string, text: string}` — something worth telling the user that is not a permission ask. Every notice the bridge sends is `level: 'warn'` except `settings_deferred`, `session_moved`, `internal_dropped` and `subagent_backgrounded`, which are `level: 'info'`; treat any level other than `warn` as informational. `kind` is one of `settings_deferred` (a model/effort change held while background work runs — see the send route), `session_moved` and `move_failed` (a move queued for the end of an orchestrator's turn was made, or dropped because its directory had gone — see `POST …/orchestrator/move`), `no_permission_prompt`, `permission_uninteractive`, `elicitation_unsupported` (an MCP server asked for input no card can draw — a nested form, or Codex's device verification — and it was declined), `mode_change_failed`, `permission_auto_denied`, `permission_denied`, `api_retry`, `turn_failed`, `rate_limit`, `budget_stopped` (the session passed its budget and was stopped — §*Budgets*), `budget_held` (a message to a session whose budget is spent is waiting in its queue), `subagent_backgrounded` (`level: 'info'`; a message handed to a running Code Mode turn moved the subagents its script was waiting on to the background, so the script got a launch receipt instead of the report, which follows as a task notification — §*Code Mode*. `web/` toasts it only for the session on screen, and notes it on the status line until the session's `background` is 0), `internal_dropped` (`level: 'info'`; a message the bridge wrote — `queue[].origin` set — left the queue unsent, because the session was stopped or its process ended, and was dropped rather than handed back. **Carries `origins`**, an array of the dropped entries' `origin` strings. An orchestrator's message or a worker's first prompt is also filed to that orchestrator's inbox as a `note`, since it assumed delivery. `web/` toasts it only for the session on screen), `code_mode_hook` (Claude Code refused a Code Mode script in auto mode because a hook changed one of its calls — TGXCode's secrets hook; nothing in the script ran. `text` says so and what to do. **Carries `toolId`**, the script's `tool` event id, which also has `result.refusal: "hook"` — §*Code Mode*. Once per script), `code_mode` (Claude Code's word on Code Mode for this session: it refused the opt-in — model, provider, tool list — or the session is not in Code Mode, or a resume was refused because it is; quoted in `text`. **Only this kind carries `refusal`**, Claude Code's reason code — `not_asked_headless`, `model`, `provider`, `tools`, … — or null. `level` is `error` for a refused resume, `warn` otherwise. The bridge sets the session's `codeMode` to match: on for `not_asked_headless`, off for the rest) — and an unrecognised kind is a plain warning, not an error. **`rate_limit` is not one per limit: it repeats on every turn for as long as the limit holds**, because the CLI sends an identical `rate_limit_event` each time and this one is not deduplicated the way the `quota` event below is. A client that toasts it unconditionally therefore stacks the same warning over and over for an afternoon. `web/app.js` drops this kind entirely and flashes the header quota pill off the `quota` event instead; a client with nowhere to put a persistent indicator should throttle the toast itself. Everything the notice says is also in `GET /api/quota` — `windows[].status` for the current state and `events` for the history |
 | `claude-version` | **the whole `GET /api/claude-version` payload**, so there is nothing to refetch. Ungated, no `sessionId`. Sent when the summary moved: the hourly registry check found a newer version, an update finished, or a process started or ended on a version that changes `staleSessions`. Debounced by about a second |
 | `codex-version` | **the whole `GET /api/codex-version` payload**. Ungated, no `sessionId`. Sent when it moved, like `claude-version` |
-| `quota` | **the whole `GET /api/quota` payload** (`runtimes.codex` included, which moves on its own readings), so there is nothing to refetch. Ungated, like `drafts-changed`. Fires only when a reading actually moved — the CLI sends an identical `rate_limit_event` on every turn and those are dropped rather than pushed. Note it carries **no `sessionId`**: quota is account-wide, and which session happened to observe it says nothing. A window that has been near a limit for an hour will therefore push nothing at all, which is why `usedPercentAt` matters more than the arrival time of this event |
+| `quota` | **the whole `GET /api/quota` payload** (`runtimes.codex` included, which moves on its own readings), so there is nothing to refetch. Ungated, like `drafts-changed`. Fires only when a reading actually moved — the CLI sends an identical `rate_limit_event` on every turn and those are dropped rather than pushed. Also when an account is added, renamed or removed, since `accounts` moves with it. Note it carries **no `sessionId`**: quota is account-wide, and which session happened to observe it says nothing. A window that has been near a limit for an hour will therefore push nothing at all, which is why `usedPercentAt` matters more than the arrival time of this event |
 | `orchestrator` | **the whole `GET /api/sessions/:id/orchestrator` payload** for one orchestrator (see §*Orchestrators*), so there is nothing to refetch. Sent on any change to it — an item filed, read or settled, a worker started, closed or queued, a worker's `state` or `pending` changing, a worker's PR changing status in the bridge's PR cache, settings, the summary or a decision answered, a pause or a resume — **debounced by about 250 ms**, so a burst is one event carrying the end state. Followed by one `sessions-changed` for the whole burst, which is where the rail counts come from. `enabled: false` means the role was just turned off |
 | `standing-changed` | `{sessionId, standing}` — `standing` is `{text, source, at}` exactly as on the session summary (`text` a string, `source` `"model"` or `"extract"`, `at` epoch ms), or null. Patch that row's `standing`; there is nothing to refetch. Fires about fifteen seconds after a `turn-complete`, and only when the line was actually rewritten — a turn whose reply was already summarised sends nothing |
 | `turn-complete` | `{sessionId, isError, detail, retries, costUsd, durationMs, numTurns, stopReason, usageLimit, notify, routed}` — the runner's `lastResult` with the session id on it, plus the level (§*Notification levels*) and `routed` (`"orchestrator"` or null). `detail` is null unless `isError`. `usageLimit` as in `lastResult` (§*`runner-status`*) |

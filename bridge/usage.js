@@ -53,7 +53,8 @@ const { STATE_DIR } = require('./config');
 // app entirely.
 const STATUSLINE_FILE = path.join(STATE_DIR, 'quota-statusline.json');
 
-// Our own view, persisted so a bridge restart does not blank the pill.
+// Our own view, persisted so a bridge restart does not blank the pill. These two are
+// the built-in account's; an added one's are its own (bridge/account-quota.js).
 const STATE_FILE = path.join(STATE_DIR, 'quota.json');
 
 const VERSION = 1;
@@ -129,8 +130,15 @@ function unixOrNull(v) {
 }
 
 
+const isAnswer = (a) => !!a && isNumber(a.at) && !!a.windows && typeof a.windows === 'object';
+
 class Usage {
-    constructor() {
+    constructor({ stateFile = STATE_FILE, statuslineFile = STATUSLINE_FILE } = {}) {
+        this.stateFile = stateFile;
+        this.statuslineFile = statuslineFile;
+        // What the CLI answered when asked, `{at, windows: {type: {usedPercent, resetsAt}}}`,
+        // or null. Only an added account is asked.
+        this.asked = null;
         // rateLimitType -> what the stream last said about it
         this.stream = Object.create(null);
         // Status changes, newest last.
@@ -230,6 +238,21 @@ class Usage {
         return changed;
     }
 
+    // -- asked ------------------------------------------------------------
+
+    /** The whole answer to one question, so it replaces the last rather than merging. */
+    noteAsked(windows) {
+        this.asked = { at: nowSeconds(), windows };
+        this.save();
+    }
+
+    /** A window as last answered, in the status line's shape, or null once it has reset. */
+    _askedWindow(type, now) {
+        const w = this.asked && this.asked.windows[type];
+        if (!w || (w.resetsAt !== null && w.resetsAt <= now)) return null;
+        return { ...w, observedAt: this.asked.at, asked: true };
+    }
+
     // -- the status line --------------------------------------------------
 
     /**
@@ -241,7 +264,7 @@ class Usage {
     readStatusLine() {
         let st;
         try {
-            st = fs.statSync(STATUSLINE_FILE);
+            st = fs.statSync(this.statuslineFile);
         } catch {
             this._slCache = { key: null, value: null };
             return null;
@@ -252,7 +275,7 @@ class Usage {
 
         let value = null;
         try {
-            const data = JSON.parse(fs.readFileSync(STATUSLINE_FILE, 'utf8'));
+            const data = JSON.parse(fs.readFileSync(this.statuslineFile, 'utf8'));
             if (data && data.version === VERSION && data.windows && typeof data.windows === 'object') {
                 const windows = Object.create(null);
                 const capturedAt = unixOrNull(data.capturedAt);
@@ -316,6 +339,7 @@ class Usage {
         const types = new Set([
             ...Object.keys(this.stream),
             ...(sl ? Object.keys(sl.windows) : []),
+            ...(this.asked ? Object.keys(this.asked.windows) : []),
         ]);
 
         const windows = [];
@@ -330,7 +354,12 @@ class Usage {
             // event to overwrite; it is only not reported.
             const rec = this.stream[type] || null;
             const s = rec && !(rec.resetsAt !== null && rec.resetsAt <= now) ? rec : null;
-            const l = (sl && sl.windows[type]) || null;
+            // The status line or the last answer, whichever was learned later. They are
+            // the same number by two routes.
+            const harvested = (sl && sl.windows[type]) || null;
+            const asked = this._askedWindow(type, now);
+            const l = asked && (!harvested || !(harvested.observedAt > asked.observedAt)) ? asked : harvested;
+            const lSource = l && l.asked ? 'asked' : 'statusline';
             // Only an expired record knew this window: say nothing, as the
             // status line's pruning does, rather than draw an empty row.
             if (!s && !l) continue;
@@ -354,11 +383,11 @@ class Usage {
                 const streamNewer = !isNumber(lAt) || s.seenAt >= lAt;
                 usedPercent = streamNewer ? s.usedPercent : l.usedPercent;
                 usedPercentAt = streamNewer ? s.seenAt : lAt;
-                usedPercentSource = streamNewer ? 'stream' : 'statusline';
+                usedPercentSource = streamNewer ? 'stream' : lSource;
             } else if (l) {
                 usedPercent = l.usedPercent;
                 usedPercentAt = lAt;
-                usedPercentSource = 'statusline';
+                usedPercentSource = lSource;
             } else if (s && s.usedPercent !== null) {
                 usedPercent = s.usedPercent;
                 usedPercentAt = s.seenAt;
@@ -387,7 +416,8 @@ class Usage {
                 resetsAt,
                 // Stream-only, all of it. Null means "never observed", which is
                 // not the same as "allowed" and must not be rendered as it.
-                status: s ? s.status : null,
+                // An answer has no status either, except that all of it used is one.
+                status: s ? s.status : (l.asked && l.usedPercent >= 100 ? 'rejected' : null),
                 statusAt: s ? s.seenAt : null,
                 isUsingOverage: s ? s.isUsingOverage : false,
                 overageStatus: s ? s.overageStatus : null,
@@ -412,7 +442,7 @@ class Usage {
             statusLine: {
                 present: !!sl,
                 capturedAt: sl ? sl.capturedAt : null,
-                path: STATUSLINE_FILE,
+                path: this.statuslineFile,
             },
         };
     }
@@ -421,7 +451,7 @@ class Usage {
 
     load() {
         let raw;
-        try { raw = fs.readFileSync(STATE_FILE, 'utf8'); } catch { return; }
+        try { raw = fs.readFileSync(this.stateFile, 'utf8'); } catch { return; }
         try {
             const data = JSON.parse(raw.replace(/^﻿/, ''));
             if (data.version !== VERSION) return;
@@ -437,6 +467,7 @@ class Usage {
             // null, which is why it did not need a version bump — bumping
             // would have thrown away everybody's stream state to gain nothing.
             if (isNumber(data.beaconAt)) this.beaconAt = data.beaconAt;
+            if (isAnswer(data.asked)) this.asked = data.asked;
         } catch {
             // Corrupt state costs us the pill until the next turn, and nothing
             // else. Not worth failing a bridge start over.
@@ -452,6 +483,12 @@ class Usage {
         if (this._saveTimer.unref) this._saveTimer.unref();
     }
 
+    /** Write nothing more: the account is gone. */
+    stop() {
+        clearTimeout(this._saveTimer);
+        this.save = () => {};
+    }
+
     /**
      * Merge with whatever is on disk before writing.
      *
@@ -464,7 +501,7 @@ class Usage {
     _writeNow() {
         let onDisk = null;
         try {
-            const data = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+            const data = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
             if (data && data.version === VERSION) onDisk = data;
         } catch { /* no file, or one we cannot use */ }
 
@@ -496,12 +533,15 @@ class Usage {
             beaconAt = onDisk.beaconAt;
         }
 
-        const body = JSON.stringify({ version: VERSION, stream, events, beaconAt });
+        const asked = onDisk && isAnswer(onDisk.asked) && !(this.asked && this.asked.at >= onDisk.asked.at)
+            ? onDisk.asked : this.asked;
+
+        const body = JSON.stringify({ version: VERSION, stream, events, beaconAt, ...(asked && { asked }) });
         try {
-            fs.mkdirSync(STATE_DIR, { recursive: true });
-            const tmp = `${STATE_FILE}.${process.pid}.tmp`;
+            fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
+            const tmp = `${this.stateFile}.${process.pid}.tmp`;
             fs.writeFileSync(tmp, body);
-            fs.renameSync(tmp, STATE_FILE);
+            fs.renameSync(tmp, this.stateFile);
         } catch (err) {
             // Losing this costs the pill its head start after a restart. The
             // stream refills it on the next turn.

@@ -35,6 +35,7 @@ The write is tmpfile + os.replace so a reader never sees a torn file.
 
 import json
 import os
+import re
 import sys
 import time
 
@@ -49,7 +50,24 @@ STATE_DIR = os.path.join(_DATA, 'tgxcode')
 if not os.path.lexists(STATE_DIR) and os.path.lexists(os.path.join(_DATA, 'claude-sessions')):
     STATE_DIR = os.path.join(_DATA, 'claude-sessions')
 
-QUOTA_FILE = os.path.join(STATE_DIR, 'quota-statusline.json')
+
+
+def quota_file():
+    """Where this terminal's readings go: a file per account.
+
+    An account added in the app is a directory of ours, named by CLAUDE_CONFIG_DIR
+    (bridge/account-homes.js), and its quota is its own. Any other directory, and
+    none, is the built-in account as it always was.
+    """
+    home = os.environ.get('CLAUDE_CONFIG_DIR') or ''
+    parent, account = os.path.split(os.path.realpath(home)) if home else ('', '')
+    ours = os.path.realpath(os.path.join(STATE_DIR, 'accounts', 'claude'))
+    if parent == ours and re.match(r'^[a-z0-9]{4,32}$', account):
+        return os.path.join(STATE_DIR, 'quota', account + '-statusline.json')
+    return os.path.join(STATE_DIR, 'quota-statusline.json')
+
+
+QUOTA_FILE = quota_file()
 
 # Every window id the CLI's rate-limit enum can name. We copy whatever is
 # present rather than looking for two known keys, so a window Anthropic adds
@@ -323,7 +341,7 @@ def save(found, seen_at, now):
         'observedAt': stamps,
         'capturedAt': int(max(stamps.values())) if stamps else now,
     }
-    os.makedirs(STATE_DIR, exist_ok=True)
+    os.makedirs(os.path.dirname(QUOTA_FILE), exist_ok=True)
     tmp = '%s.%d.tmp' % (QUOTA_FILE, os.getpid())
     with open(tmp, 'w', encoding='utf8') as fh:
         json.dump(body, fh)

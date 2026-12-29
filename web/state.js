@@ -67,6 +67,8 @@ export const state = {
     plans: new Set(),
     // The Claude and Codex accounts, from GET /api/accounts. See web/accounts.js.
     accounts: [],
+    // Each one's usage windows, from the last quota reading (web/quota.js).
+    accountUsage: [],
     // Settings for the open session's directory, from the bridge. Null until a
     // session is opened, when BOOT_PREFS is the answer.
     prefs: null,

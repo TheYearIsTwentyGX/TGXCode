@@ -93,7 +93,7 @@ function boot() {
     wakes.init({
         later, pool, index, orchestrators,
         prefs: { forCwd: () => world.prefs },
-        usage: { snapshot: () => ({ windows: world.windows }) },
+        windowsOf: (id) => { world.asked = id; return world.windows; },
         sessionCwd: (s) => s.cwd,
         changed: () => { world.changes++; },
         limitGraceMs: 60_000,
@@ -253,6 +253,7 @@ const keepAlive = setInterval(() => {}, 1000);
         // No reset time on the turn: the windows bridge/usage.js has seen refused.
         world.windows = [{ type: 'five_hour', status: 'rejected', resetsAt: Math.round((Date.now() + 30 * MIN) / 1000) }];
         const fromUsage = wakes.onTurnComplete({ sessionId: 's2', isError: true, usageLimit: { resetsAt: null } });
+        assert.strictEqual(world.asked, 's2', 'the account that session runs on is the one asked about');
         assert.ok(fromUsage && Math.abs(fromUsage.at - (Date.now() + 31 * MIN)) < 2000);
 
         // A turn that got through: the limit is not what stopped it any more.

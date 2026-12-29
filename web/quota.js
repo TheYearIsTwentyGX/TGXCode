@@ -10,6 +10,11 @@
 // assumes five hours or a week: the labels come from the bridge, made out of
 // `windowDurationMins`.
 //
+// **With a second account of either provider** the pill is one account's: the one the
+// open chat runs on, by name, with a dot for each other one (`shownAccount`). The popover
+// is then a block per account. Until there is one, none of that is drawn and both
+// are what they were.
+//
 // `loadQuota` and `loadCv` are called by connect() in app.js on every
 // reconnect, and the `apply*` pair by the event stream, so those names are
 // the module's contract with the streaming code.
@@ -54,10 +59,11 @@ import { noticeNewBundle, pullAndRestart } from './restart.js';
 import { showNewMenu } from './new-session/recent.js';
 import { openSession, renderHeader } from './transcript/conversation.js';
 import { openContextMenu } from './transcript/context-menu.js';
-import { renderSettings } from './settings/index.js';
+import { openSettingsAt, renderSettings } from './settings/index.js';
 import { showBarMore } from './settings/toolbar.js';
 import { isUp, present } from './motion.js';
 import { showPhoneInstalls } from './phone-installs.js';
+import { runtimeOf, usageLevel, usageText } from './accounts.js';
 
 // ── quota ────────────────────────────────────────────────────────────────
 //
@@ -102,6 +108,10 @@ const quota = {
     refreshError: null,
     // The same for Codex's own Refresh, in its section of the popover.
     codexRefreshing: false,
+    // And for each added account's, by id.
+    asking: new Set(),
+    // The account the pill was last drawn for. See followAccount().
+    drawnFor: null,
     // The handle that takes the flash back off the pill. Held so that two
     // windows going bad moments apart cannot leave the first one's timer
     // stripping the second one's highlight.
@@ -183,9 +193,55 @@ function quotaBar(pct, stale) {
 const codexMeter = () => (quota.snap && quota.snap.runtimes && quota.snap.runtimes.codex) || null;
 
 /** The windows the pill draws: any with a percentage or a status. */
-function quotaShown() {
-    const windows = (quota.snap && quota.snap.windows) || [];
+function quotaShown(windows = (quota.snap && quota.snap.windows) || []) {
     return windows.filter(w => w.usedPercent !== null || w.status);
+}
+
+// ── which account ─────────────────────────────────────────────────────────
+
+/**
+ * Every account there is a meter for, or null when there is nothing to choose between
+ * and the pill is Claude's and Codex's as ever. Codex's built-in one is left out
+ * where Codex is not installed.
+ */
+function quotaAccounts() {
+    const all = ((quota.snap && quota.snap.accounts) || []).filter(a => a.id !== 'codex' || codexMeter()
+        || quota.snap.accounts.some(b => b.runtime === 'codex' && !b.builtin));
+    return all.some(a => !a.builtin) ? all : null;
+}
+
+/** The open chat's account, or the default one. */
+function shownAccount(all) {
+    const s = state.current;
+    const runtime = s ? runtimeOf(s) : 'claude';
+    return (s && all.find(a => a.id === s.account)) || all.find(a => a.runtime === runtime && a.isDefault) || all[0];
+}
+
+/** "Work: 5h 30% · 7d 41% used", or what is wrong with it. */
+const accountTitle = (a) => `${a.label}: ${a.signedIn === false ? 'signed out'
+    : usageText(a) ? `${usageText(a)} used` : 'no reading yet'}`;
+
+/** The pill for `quotaAccounts()`: one account by name, the rest as dots. */
+function drawAccountPill(all) {
+    const a = shownAccount(all);
+    const shown = quotaShown(a.windows);
+    render([
+        html`<span key="name" class="q-account"><i class="acct-dot" style=${a.color ? `background: ${a.color}` : ''}></i>
+            <span>${a.label}</span></span>`,
+        ...(a.signedIn === false ? [html`<span key="out" class="q-signin" aria-hidden="true"></span>`]
+            : shown.length ? shown.map(w => pillWindow(w, w.type))
+            : [html`<span key="empty" class="q-win"><span class="q-num">—</span></span>`]),
+        pillReset(shown, 'reset'),
+        html`<span key="others" class="q-others">${all.filter(o => o !== a).map(o => html`<i key=${o.id} class="q-other"
+            data-level=${o.signedIn === false ? '' : usageLevel(o)} title=${accountTitle(o)}></i>`)}</span>`,
+        quotaRing(shown[0] || null),
+    ], dom.quotaPillBody);
+}
+
+/** Another chat is open, or this one moved: the pill may be another account's now. */
+export function followAccount() {
+    const all = quotaAccounts();
+    if (all && shownAccount(all).id !== quota.drawnFor) renderQuota();
 }
 
 /**
@@ -194,6 +250,8 @@ function quotaShown() {
  * renderQuotaPill, which must not change every second.
  */
 function drawQuotaPill() {
+    const all = quotaAccounts();
+    if (all) { drawAccountPill(all); return; }
     const shown = quotaShown();
     const codex = codexMeter();
     if (!shown.length && !codex) {
@@ -338,10 +396,48 @@ function codexPill(codex, afterClaude) {
         !afterClaude && pillReset(codex.windows, 'codex-reset')];
 }
 
+/** Each window in words, for the pill's tooltip and its accessible name. */
+function windowTitles(shown, name = '') {
+    const titles = [];
+    for (const w of shown) {
+        const age = quotaAge(w.usedPercentAt);
+        const pct = w.usedPercent;
+        titles.push(pct === null
+            ? `${name}${w.label}: no reading yet`
+            : `${name}${w.label}: ${Math.round(pct)}% used${age === null ? '' : ` (${fmtAge(age)})`}`);
+        if (typeof w.resetsAt === 'number') {
+            titles[titles.length - 1] += `, resets in ${fmtLeft(w.resetsAt)}`;
+        }
+        if (onCourse(w)) {
+            titles[titles.length - 1] += ` — at this rate 100% at ${clockAt(w.pace.hitsLimitAt)} (estimate)`;
+        }
+        // The word the flash was about, so hovering the pill still explains it
+        // once the highlight has faded — and so the accessible name carries it
+        // for somebody who never saw the highlight at all.
+        if (w.status && w.status !== 'allowed') {
+            titles[titles.length - 1] += w.status === 'rejected'
+                ? ' — limit reached' : ' — nearly spent';
+        }
+    }
+    return titles;
+}
+
 /** The pill: one compact group per window, worst first is not needed — the
  *  server already orders them 5-hour then weekly, which is how people ask. */
 function renderQuotaPill() {
     drawQuotaPill();
+
+    const all = quotaAccounts();
+    quota.drawnFor = all ? shownAccount(all).id : null;
+    if (all) {
+        const a = shownAccount(all);
+        const said = [windowTitles(quotaShown(a.windows), `${a.label} `).join(' · ') || accountTitle(a),
+            ...all.filter(o => o !== a).map(accountTitle)].join(' · ');
+        dom.quotaWrap.hidden = false;
+        dom.quotaPill.title = said;
+        dom.quotaPill.setAttribute('aria-label', `Quota used. ${said}`);
+        return;
+    }
 
     const shown = quotaShown();
     const codex = codexMeter();
@@ -358,28 +454,7 @@ function renderQuotaPill() {
     }
     dom.quotaWrap.hidden = false;
 
-    const titles = [];
-    for (const w of shown) {
-        const age = quotaAge(w.usedPercentAt);
-        const pct = w.usedPercent;
-        titles.push(pct === null
-            ? `${w.label}: no reading yet`
-            : `${w.label}: ${Math.round(pct)}% used${age === null ? '' : ` (${fmtAge(age)})`}`);
-        if (typeof w.resetsAt === 'number') {
-            titles[titles.length - 1] += `, resets in ${fmtLeft(w.resetsAt)}`;
-        }
-        if (onCourse(w)) {
-            titles[titles.length - 1] += ` — at this rate 100% at ${clockAt(w.pace.hitsLimitAt)} (estimate)`;
-        }
-        // The word the flash was about, so hovering the pill still explains it
-        // once the highlight has faded — and so the accessible name carries it
-        // for somebody who never saw the highlight at all.
-        if (w.status && w.status !== 'allowed') {
-            titles[titles.length - 1] += w.status === 'rejected'
-                ? ' — limit reached' : ' — nearly spent';
-        }
-    }
-
+    const titles = windowTitles(shown);
     if (codex) {
         if (codex.signedIn === false) titles.push('Codex: not signed in, run codex login');
         else if (!codex.windows.length) titles.push('Codex: no usage reading');
@@ -404,6 +479,12 @@ function renderQuotaPill() {
 /** One row per window, into #quota-windows. The tick calls this too while the
  *  panel is open, for the countdowns in it. */
 function drawQuotaWindows() {
+    const all = quotaAccounts();
+    dom.quotaAccounts.hidden = !all;
+    dom.quotaHead.hidden = !!all;
+    dom.quotaWindows.hidden = !!all;
+    render(all ? accountBlocks(all) : null, dom.quotaAccounts);
+    if (all) return;
     const windows = (quota.snap && quota.snap.windows) || [];
     if (!windows.length) {
         render(html`<div class="q-row-sub" key="none">
@@ -417,9 +498,54 @@ function drawQuotaWindows() {
     // hour. Or why there is no number. Right: the reset, which comes from the
     // stream and stays current even when the percentage does not. Under both,
     // the pace (bridge/quota-pace.js) when there is one.
-    render(windows.map(w => panelWindow(w, w.type, w.usedPercent === null
-        ? (w.status ? 'no percentage sent' : 'not observed yet')
-        : asOf(w.usedPercentAt))), dom.quotaWindows);
+    render(windows.map(w => panelWindow(w, w.type, windowAge(w))), dom.quotaWindows);
+}
+
+const windowAge = (w) => (w.usedPercent === null
+    ? (w.status ? 'no percentage sent' : 'not observed yet') : asOf(w.usedPercentAt));
+
+/** The popover's block for each account, the one the pill shows first. */
+function accountBlocks(all) {
+    const first = shownAccount(all);
+    const bc = (quota.snap && quota.snap.beacon) || {};
+    return [...[first, ...all.filter(a => a !== first)].map((a) => {
+        const claude = a.id === 'claude';
+        const busy = claude ? quota.refreshing || !!bc.running
+            : a.id === 'codex' ? quota.codexRefreshing : quota.asking.has(a.id) || a.refreshing;
+        const ask = claude ? refreshQuotaNow : a.id === 'codex' ? refreshCodexQuota : () => refreshAccount(a.id);
+        const codex = a.id === 'codex' ? codexMeter() : null;
+        const error = codex ? codex.error : a.error;
+        return html`<section key=${a.id} class="q-block" aria-label=${a.label}>
+            <div class="quota-head">
+                <i class="acct-dot" style=${a.color ? `background: ${a.color}` : ''}></i>
+                <span class="q-block-name">${a.label}</span>
+                <span class="q-block-sub">${[a.runtime === 'codex' ? 'Codex' : 'Claude', a.plan, a.isDefault && 'default'].filter(Boolean).join(' · ')}</span>
+                <button class=${'quota-refresh' + (busy ? ' busy' : '')} type="button" disabled=${busy || a.signedIn === false || (claude && !bc.dir)}
+                    title=${claude && !bc.dir ? 'Needs a directory to run in — see below' : `Ask what ${a.label} has used now`}
+                    onClick=${(e) => { e.stopPropagation(); ask(); }}>${busy ? 'Refreshing…' : 'Refresh'}</button>
+            </div>
+            ${a.signedIn === false ? html`<div class="quota-note"><div class="warn">Signed out. Sign in again under Manage accounts.</div></div>`
+                : a.windows.length ? a.windows.map(w => panelWindow(w, w.type, windowAge(w)))
+                : html`<div class="q-row-sub"><span>No reading yet. A turn on this account will bring one.</span></div>`}
+            ${error && a.signedIn !== false && html`<div class="quota-note"><div class="warn">${error}</div></div>`}
+        </section>`;
+    }), html`<button key="manage" class="quota-refresh q-manage" type="button"
+        onClick=${(e) => { e.stopPropagation(); showQuota(false); openSettingsAt('accounts'); }}>Manage accounts</button>`];
+}
+
+async function refreshAccount(id) {
+    if (quota.asking.has(id)) return;
+    quota.asking.add(id);
+    renderQuota();
+    try {
+        const out = await post(`/api/quota/refresh?account=${encodeURIComponent(id)}`);
+        if (out && out.quota) applyQuotaSnapshot(out.quota);
+    } catch (err) {
+        toast(err.message || 'That account could not be asked', 'warn');
+    } finally {
+        quota.asking.delete(id);
+        renderQuota();
+    }
 }
 
 /** One window's row in the popover, either meter's. `left` is what it needs saying, if anything. */
@@ -457,7 +583,8 @@ function panelWindow(w, key, left) {
  * in. Hidden where there is no Codex. The tick calls this too, for the countdown.
  */
 function drawQuotaCodex() {
-    const codex = codexMeter();
+    // With more accounts Codex's built-in one is a block among theirs.
+    const codex = quotaAccounts() ? null : codexMeter();
     dom.quotaCodex.hidden = !codex;
     if (!codex) { render(null, dom.quotaCodex); return; }
 
@@ -493,7 +620,7 @@ function drawQuotaCodex() {
 async function refreshCodexQuota() {
     if (quota.codexRefreshing) return;
     quota.codexRefreshing = true;
-    drawQuotaCodex();
+    renderQuotaPanel();
     try {
         const out = await post('/api/quota/refresh?runtime=codex');
         if (out && out.quota) applyQuotaSnapshot(out.quota);
@@ -501,7 +628,7 @@ async function refreshCodexQuota() {
         toast(err.message || 'Codex could not be asked', 'warn');
     } finally {
         quota.codexRefreshing = false;
-        drawQuotaCodex();
+        renderQuotaPanel();
     }
 }
 
@@ -511,9 +638,11 @@ function renderQuotaPanel() {
 
     // The history. Only status changes are kept, so this is short by
     // construction and empty most of the time.
+    const all = quotaAccounts();
     const events = (quota.snap && quota.snap.events) || [];
     render(events.length ? [
-        html`<div key="head" class="q-ev-head">Limit events</div>`,
+        // The built-in account's: only that one's are kept here.
+        html`<div key="head" class="q-ev-head">${all ? `Limit events on ${all.find(a => a.id === 'claude').label}` : 'Limit events'}</div>`,
         ...events.slice(0, 6).map((ev) => {
             const when = fmtAge(quotaAge(ev.at));
             const what = ev.from ? `${ev.from} → ${ev.to}` : ev.to;
@@ -680,7 +809,8 @@ function quotaLeft(resetsAt) {
 function quotaClockNodes() {
     const nodes = [...dom.quotaPillBody.querySelectorAll('[data-resets-at]')];
     if (!dom.quotaMenu.hidden) {
-        nodes.push(...dom.quotaWindows.querySelectorAll('[data-resets-at]'),
+        nodes.push(...dom.quotaAccounts.querySelectorAll('[data-resets-at]'),
+            ...dom.quotaWindows.querySelectorAll('[data-resets-at]'),
             ...dom.quotaCodex.querySelectorAll('[data-resets-at]'));
     }
     return nodes;
@@ -786,6 +916,7 @@ export function applyQuotaSnapshot(next) {
     const before = quota.snap;
     quota.snap = next;
     quota.at = Date.now();
+    state.accountUsage = next.accounts || [];
     renderQuota();
     quotaFlash(before, next);
     for (const fn of quotaListeners) {
@@ -833,17 +964,22 @@ export function onQuotaChange(fn) { quotaListeners.add(fn); }
  * reading that moved without a status change raises no rank. Two gates, neither
  * of which is a timer somebody has to tune.
  */
+/** What can flash: Claude's windows, or with more accounts every one's, by name. */
+const flashWindows = (snap) => (quotaAccounts()
+    ? (snap.accounts || []).flatMap(a => a.windows.map(w => ({ key: `${a.id}:${w.type}`, status: w.status, label: `${a.label} ${w.label}` })))
+    : (snap.windows || []).map(w => ({ key: w.type, status: w.status, label: w.label })));
+
 function quotaFlash(before, after) {
     if (!before || !after) return;
 
-    const was = new Map((before.windows || []).map(w => [w.type, quotaRank(w.status)]));
+    const was = new Map(flashWindows(before).map(w => [w.key, quotaRank(w.status)]));
     let worst = 0;
     let which = null;
-    for (const w of (after.windows || [])) {
+    for (const w of flashWindows(after)) {
         const now = quotaRank(w.status);
         // A type never seen before, arriving already bad, counts as a rise from
         // fine — which is why the fallback is 0 rather than `now`.
-        if (now <= (was.has(w.type) ? was.get(w.type) : 0)) continue;
+        if (now <= (was.has(w.key) ? was.get(w.key) : 0)) continue;
         if (now > worst) { worst = now; which = w; }
     }
     if (!worst) return;

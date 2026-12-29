@@ -3384,11 +3384,12 @@ class RunnerPool extends EventEmitter {
         r.on('status', (s) => this.emit('status', s));
         r.on('notice', (n) => this.emit('notice', { sessionId: r.sessionId, ...n }));
         // Quota is account-wide, so this one deliberately does not carry a
-        // sessionId: which session happened to observe it says nothing.
-        r.on('quota', (info) => this.emit('quota', info));
+        // sessionId: which session happened to observe it says nothing. Whose it is
+        // does: the account the process was started on (bridge/account-quota.js).
+        r.on('quota', (info) => this.emit('quota', info, r.account || r.runtime));
         // Usage windows are account-wide too, but per runtime: the pool says whose
         // they are, so each lands on its own runtime's meter (server.js).
-        r.on('limits', (limits) => this.emit('limits', limits, r.runtime));
+        r.on('limits', (limits) => this.emit('limits', limits, r.runtime, r.account || r.runtime));
         r.on('hook-run', (h) => this.emit('hook-run', h));
         r.on('permission-request', (p) => this.emit('permission-request', p));
         r.on('permission-resolved', (p) => this.emit('permission-resolved', p));

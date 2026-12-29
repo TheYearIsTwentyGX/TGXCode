@@ -30,12 +30,35 @@ export const several = (runtime) => accountsOf(runtime).length > 1;
 /** A session on an account that is no longer on the list: it cannot run until it is moved. */
 export const accountGone = (s) => !!(s && s.account && state.accounts.length && !accountById(s.account));
 
+// ── what is left of one ────────────────────────────────────────────────────
+
+/** Past this much of a window, an account is worth a second look before picking it. */
+const NEARLY = 80;
+const drawn = (a) => (a && a.windows || []).filter(w => w.usedPercent !== null || w.status);
+
+/** "5h 30% · 7d 41%", as the pill has it, or '' when nothing is known. */
+export const usageText = (a) => drawn(a).filter(w => w.usedPercent !== null)
+    .map(w => `${w.shortLabel} ${Math.round(w.usedPercent)}%`).join(' · ');
+
+/** How full its fullest window is: 'bad', 'warn', 'ok', or '' when nothing is known. */
+export function usageLevel(a) {
+    const ws = drawn(a);
+    if (ws.some(w => w.status === 'rejected' || w.usedPercent >= 100)) return 'bad';
+    if (ws.some(w => w.status === 'allowed_warning' || w.usedPercent >= NEARLY)) return 'warn';
+    return ws.length ? 'ok' : '';
+}
+
+const optionText = (a) => {
+    const used = usageText(state.accountUsage.find(u => u.id === a.id));
+    return a.signedIn === false ? `${a.label} (signed out)` : used ? `${a.label} (${used} used)` : a.label;
+};
+
 /** `runtime`'s accounts as options, the default first and sent as nothing at all. */
 function options(runtime, want) {
     const list = accountsOf(runtime);
     const def = list.find(a => a.isDefault);
     const out = [el('option', { value: '' }, def ? `Default (${def.label})` : 'Default'),
-        ...list.map(a => el('option', { value: a.id }, a.signedIn === false ? `${a.label} (signed out)` : a.label))];
+        ...list.map(a => el('option', { value: a.id }, optionText(a)))];
     // What a draft was saved with, said rather than quietly changed.
     if (want && !list.some(a => a.id === want)) out.push(el('option', { value: want }, 'Removed account'));
     return out;

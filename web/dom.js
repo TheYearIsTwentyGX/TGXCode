@@ -31,6 +31,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'db-status', 'db-label', 'toasts', 'digest',
     'quota-wrap', 'quota-pill', 'quota-pill-body', 'quota-menu', 'quota-windows',
     'quota-events', 'quota-note', 'quota-refresh', 'quota-live', 'quota-codex',
+    'quota-accounts', 'quota-head',
     'cxv-wrap', 'cxv-pill', 'cxv-menu', 'cxv-body', 'cxv-check',
     'quota-restart', 'quota-restart-label', 'quota-restart-sub',
     'cv-wrap', 'cv-pill', 'cv-menu', 'cv-changelog', 'cv-check', 'cv-body', 'cv-update', 'cv-update-label',

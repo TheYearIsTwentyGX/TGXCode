@@ -141,8 +141,9 @@ class Beacon {
      * reading simply stays as old as it was.
      *
      * @param {string} dir a directory the user has already trusted Claude in
+     * @param {object} [extra] laid over the environment: which account to run on
      */
-    async run(dir) {
+    async run(dir, extra = {}) {
         if (this.running) return { ok: false, reason: 'already running' };
 
         // Tidy up after bridges that are no longer here before adding one of
@@ -199,6 +200,7 @@ class Beacon {
         // Same reasoning as bridge/terminal.js — never hand a child the port.
         deleteBoth(env, 'PORT');
         worktreeEnv(env, null);
+        Object.assign(env, extra);
 
         const proc = spawn('script', ['-qfec', boot, '/dev/null'], {
             cwd,
