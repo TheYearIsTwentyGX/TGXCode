@@ -60,7 +60,7 @@ const UNIT = ['auth.test.js', 'code-mode.test.js', 'code-mode-workers.test.js', 
     // Schedule triggers. schedule-api starts its own isolated bridge rather than
     // sharing the LIVE one: schedules are shared state (CLAUDE.md).
     'schedule-triggers.test.js', 'schedule-fire.test.js', 'schedule-api.test.js',
-    'settle.test.js', 'settle-route.test.js', 'github-issues.test.js', 'qr.test.js', 'spend-history.test.js',
+    'settle.test.js', 'settle-route.test.js', 'temp-chats.test.js', 'temp-chats-route.test.js', 'github-issues.test.js', 'qr.test.js', 'spend-history.test.js',
     'quota-pace.test.js', 'unread.test.js', 'notify-routing.test.js', 'requested.test.js', 'notify-user-mcp.test.js',
     'budget.test.js', 'tgx-cli.test.js', 'mkdir-git.test.js',
     'checkpoints.test.js', 'wiki.test.js',

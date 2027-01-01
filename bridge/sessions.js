@@ -25,7 +25,7 @@ const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 
-const { PROJECTS_DIR, CACHE_DIR, CODEX_SESSIONS_DIR, CODEX_SESSION_INDEX,
+const { PROJECTS_DIR, CACHE_DIR, TEMP_CHATS_DIR, CODEX_SESSIONS_DIR, CODEX_SESSION_INDEX,
     CODEX_ARCHIVED_DIR } = require('./config');
 const { scanMeta, parseLines, buildEvents, readSubagentIndex, branchPoint,
     readSubagentTranscript, lastActivity, toolResultImage, placeOf } = require('./transcript');
@@ -40,6 +40,7 @@ const { SkillRunIndex } = require('./skill-runs');
 const { ImageIndex } = require('./image-index');
 const { SearchIndex } = require('./search-index');
 const taskDeps = require('./task-deps');
+const { isTempChatPath } = require('./temp-chats');
 
 const CACHE_FILE = path.join(CACHE_DIR, 'index.json');
 // Bump whenever scanMeta's output shape or derivation changes, so a stale cache
@@ -57,6 +58,9 @@ const PENDING_TTL_MS = 5 * 60_000;
 // this bridge just started. See _probePending().
 const PROBE_MS = 200;
 const PROBE_LIMIT_MS = 60_000;
+
+// What a client that knows nothing of temporary chats files them under.
+const TEMP_CHATS_NAME = 'Temporary chats';
 
 // How deep under the Codex sessions directory rollouts are looked for. Codex files
 // them as YYYY/MM/DD; one more level is slack for a layout change, not a promise.
@@ -190,6 +194,12 @@ class SessionIndex extends EventEmitter {
          * @type {import('./standing').Standing|null}
          */
         this.standing = null;
+        /**
+         * The temporary chats. Set from server.js; absent, every session reports
+         * `temp: null`.
+         * @type {import('./temp-chats').TempChats|null}
+         */
+        this.tempChats = null;
         /** @type {Map<string, {file, dir, size, mtimeMs, meta}>} keyed by sessionId */
         this.sessions = new Map();
         /**
@@ -529,8 +539,12 @@ class SessionIndex extends EventEmitter {
      * the development bridge passes true. The transcripts are all in the same
      * place — the two instances read the same directory — so this is the only
      * thing keeping scratch work out of a list of real conversations.
+     *
+     * `includeTemp` lists temporary chats (bridge/temp-chats.js). Left out unless
+     * asked for, so that a board or a pass over every session does not file, rank
+     * or settle something about to delete itself. The rail and the live board ask.
      */
-    list({ query = '', project = null, limit = 500, includeTest = false } = {}) {
+    list({ query = '', project = null, limit = 500, includeTest = false, includeTemp = false } = {}) {
         const now = Date.now();
         const q = query.trim().toLowerCase();
         const out = [];
@@ -539,6 +553,7 @@ class SessionIndex extends EventEmitter {
             const m = rec.meta;
             if (project && projectOf(this.orchestrators, m) !== project) continue;
             if (inTemp(m)) continue;
+            if (isTempChat(this.tempChats, m) && (!includeTemp || this.tempChats?.isDeleting(m.sessionId))) continue;
             if (!includeTest && this.flags && this.flags.isTest(m.sessionId)) continue;
             if (q) {
                 // The schedule's name too, or filtering on the name shown in
@@ -672,7 +687,7 @@ class SessionIndex extends EventEmitter {
         for (const { row, m, flags, sortAt } of all) {
             if (session && m.sessionId !== session) continue;
             if (project && projectOf(this.orchestrators, m) !== project) continue;
-            if (inTemp(m)) continue;
+            if (inTemp(m) || isTempChat(this.tempChats, m)) continue;
             if (!includeTest && flags.test) continue;
             // Ready: offered, and nothing it waits on is unfinished. It names
             // its own status, so it takes the place of `status` rather than
@@ -718,6 +733,7 @@ class SessionIndex extends EventEmitter {
         const title = flags.title || fromSchedule || named.title;
         const titleSource = flags.title ? 'user' : fromSchedule ? 'schedule' : named.source;
         const runtime = m.runtime || runtimes.DEFAULT;
+        const tempChat = isTempChat(this.tempChats, m);
         return {
             sessionId: m.sessionId,
             // Which CLI wrote this conversation, and what a client may offer on
@@ -732,6 +748,9 @@ class SessionIndex extends EventEmitter {
             pinned: flags.pinned,
             archived: isArchived(this.flags, m, flags),
             test: flags.test,
+            // `{expiry, minutes, clock, expiresAt}` on a chat that deletes itself,
+            // else null. See bridge/temp-chats.js.
+            temp: this.tempChats ? this.tempChats.forSummary(m.sessionId) : null,
             // Started in Code Mode (experimental), and so resumed with it — the
             // flag set when it was made here, or the transcript's own marker.
             // No CACHE_VERSION bump for `meta.codeMode`: a cached row from before
@@ -774,8 +793,11 @@ class SessionIndex extends EventEmitter {
             // group is undecided. Null on everything else. See bridge/attempts.js.
             attempt: this.attempts ? this.attempts.forSession(m.sessionId) : null,
             cwd: moved ? moved.cwd : m.cwd,
-            projectCwd: moved ? moved.projectCwd : m.projectCwd,
-            projectName: projectName(moved ? moved.projectCwd : (m.projectCwd || m.cwd)),
+            // Every temporary chat under one heading, rather than each as a
+            // project named after its session id.
+            projectCwd: tempChat ? TEMP_CHATS_DIR : moved ? moved.projectCwd : m.projectCwd,
+            projectName: tempChat ? TEMP_CHATS_NAME
+                : projectName(moved ? moved.projectCwd : (m.projectCwd || m.cwd)),
             // Moved, it is where it was moved to: the worktree it left is not
             // where it is, and its branch is not the one it is on. The worktree it
             // came from is still in the orchestrator payload's `location.override.from`.
@@ -826,7 +848,7 @@ class SessionIndex extends EventEmitter {
     projects() {
         const byCwd = new Map();
         for (const rec of this.sessions.values()) {
-            if (inTemp(rec.meta)) continue;
+            if (inTemp(rec.meta) || isTempChat(this.tempChats, rec.meta)) continue;
             const cwd = projectOf(this.orchestrators, rec.meta) || rec.meta.cwd;
             if (!cwd) continue;
             const cur = byCwd.get(cwd) || {
@@ -842,6 +864,15 @@ class SessionIndex extends EventEmitter {
 
     get(sessionId) {
         return this.sessions.get(sessionId) || null;
+    }
+
+    /** Every transcript on disk under this id, wherever it is filed. Looks, rather than trusting the last scan. */
+    filesOf(sessionId) {
+        const files = new Set([...this.byFile.keys()].filter(f => path.basename(f, '.jsonl') === sessionId
+            && fs.existsSync(f)));
+        const found = this._findTranscript(sessionId);
+        if (found) files.add(found);
+        return [...files];
     }
 
     summary(sessionId) {
@@ -1602,6 +1633,16 @@ function isTemp(p) {
  */
 function inTemp(meta) {
     return isTemp(meta.projectCwd) || isTemp(meta.cwd);
+}
+
+/**
+ * A temporary chat, by its record or by where it runs. Both: one that wandered
+ * into a checkout is filed there, and one whose record is gone is still not a
+ * project.
+ */
+function isTempChat(tempChats, m) {
+    return (!!tempChats && tempChats.has(m.sessionId))
+        || isTempChatPath(m.projectCwd) || isTempChatPath(m.cwd);
 }
 
 module.exports = {

@@ -73,6 +73,8 @@ const { SecretUses } = require('./secret-uses');
 const devbrowser = require('./devbrowser');
 const prStore = require('./pr-store');
 const { Settler, mayAutoSettle, realStateDir } = require('./settle');
+const { TempChats } = require('./temp-chats');
+const deleteSession = require('./delete-session');
 const { TerminalPool } = require('./terminal');
 const { RunPool } = require('./runs');
 // The sections that used to live in this file — see each one's header.
@@ -203,6 +205,8 @@ const pool = new RunnerPool();
 {
     const ensure = pool.ensure.bind(pool);
     pool.ensure = (sessionId, opts) => {
+        // Its process has just been stopped so that its files can go.
+        if (tempChats.isDeleting(sessionId)) throw new Error('this temporary chat has been deleted');
         const summary = pool.get(sessionId) ? null : index.summary(sessionId);
         if (summary && summary.capabilities && summary.capabilities.send === false) {
             throw new Error(`this ${summary.runtime} session is read-only here; `
@@ -337,7 +341,7 @@ index.standing = standing;
 // The /api/events stream — its connections, the two boards, the transcript
 // follows and the peer list — is bridge/events.js. `clients` is its Map, shared
 // by reference, so the health count and `hasViewer` below see the same one.
-events.init({ index, pool, registry });
+events.init({ index, pool, registry, onPresence: (how) => tempChats.presence(how) });
 const { clients, broadcast, tickBoard } = events;
 // The board carries the line too, and is only rebuilt when something asks it to.
 standing.on('changed', (p) => { broadcast('standing-changed', p); tickBoard(); });
@@ -432,6 +436,9 @@ const server = http.createServer(async (req, res) => {
     // request that was turned away renews nothing. See bridge/viewers.js.
     if (pathname.startsWith('/api/') && who.ok && req.headers[viewers.HEADER]) {
         viewers.leases.touch(String(req.headers[viewers.HEADER]));
+        // And which conversation it has open, for a temporary chat's sake.
+        const reading = req.method === 'GET' && /^\/api\/sessions\/([^/]+)(\/since)?$/.exec(pathname);
+        if (reading) tempChats.polled(reading[1]);
     }
 
     try {
@@ -891,6 +898,33 @@ const settle = new Settler({
     }),
 });
 
+// Chats that delete themselves — bridge/temp-chats.js. Ticked in the listen
+// callback, once the index has its first scan.
+deleteSession.init({ index, later, pool, standing, terminals });
+const tempChats = new TempChats({
+    isFollowed: events.isFollowed,
+    isWorking: (id) => {
+        const r = pool.get(id);
+        return !!r && (r.state === 'busy' || r.state === 'starting' || r.hasBackground
+            || !!r.pendingPermission || r.queue.length > 0);
+    },
+    isElsewhere: (id) => !pool.get(id) && !!registry.for(id),
+    runnerOf: (id) => pool.get(id) || null,
+    lastActivity: (id) => {
+        const s = index.summary(id);
+        return (s && s.lastTs && Date.parse(s.lastTs)) || 0;
+    },
+    transcripts: (id) => index.filesOf(id),
+    deleteSession: async (id, reason, stopped) => {
+        const out = await deleteSession.deleteSession(id, { reason, stopped });
+        notifications.forget(id);
+        return out;
+    },
+    changed: () => broadcast('sessions-changed', { at: Date.now() }),
+});
+index.tempChats = tempChats;
+pool.on('turn-complete', (r) => tempChats.replied(r.sessionId));
+
 // PR autopilot wakes a PR's session through the same store; see
 // bridge/pr-autopilot.js. Its pass runs at the end of each PR refresh.
 prAutopilot.init({
@@ -1029,7 +1063,7 @@ const ROUTE_DEPS = {
     normalizeMode, modeRefusal, tooManyCreates, CREATE_LIMIT, sessionCwd,
     pushTail: (id, rows) => events.pushTail(id, rows),
     quotaPayload, quotaPrefs, runBeaconNow, markClaudeVersionSent, keepAwake, evaluateKeepAwake,
-    phoneInstalls, briefFor, sudoAsks, sudoVault, secretAsks, secretUses, projectAsks, push, settle, attentionPayload, attentionChanged, budgets, filed,
+    phoneInstalls, briefFor, sudoAsks, sudoVault, secretAsks, secretUses, projectAsks, push, settle, tempChats, attentionPayload, attentionChanged, budgets, filed,
     requested,
 };
 for (const routes of ROUTES) if (routes.init) routes.init(ROUTE_DEPS);
@@ -2311,6 +2345,16 @@ takeBackHeld().catch((err) => {
     // both refreshing is two `gh pr list` calls and one file rewritten twice.
     tickPrs().catch(err => console.error(
         `[tgxcode] PR catch-up failed: ${err.message}`));
+
+    // Temporary chats going. Once a second, because leaving one is meant to be
+    // the end of it; with no such chat it is one stat of a directory.
+    let sweeping = false;
+    setInterval(() => {
+        if (sweeping) return;
+        sweeping = true;
+        tempChats.tick().catch(err => console.error(
+            `[tgxcode] temporary chats: ${err.message}`)).finally(() => { sweeping = false; });
+    }, 1000).unref();
 
     // Snoozes ending, and sessions settling. On the schedule clock: a snooze
     // asked for "in an hour" is late by up to thirty seconds, which nobody sees.

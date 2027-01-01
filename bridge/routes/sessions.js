@@ -39,6 +39,7 @@ const fileSearch = require('../file-search');
 const runtimes = require('../runtimes');
 const { MINT_WAIT_MS, mintedId } = require('../minted');
 const budget = require('../budget');
+const { resolveOptions } = require('../temp-chats');
 
 // Handed over by server.js — see the note above ROUTES there.
 let CREATE_LIMIT = null;
@@ -54,12 +55,77 @@ let pool = null;
 let sessionCwd = null;
 let slashCommands = null;
 let tooManyCreates = null;
+let tempChats = null;
+let prefs = null;
 
 function init(deps) {
     ({
         CREATE_LIMIT, accounts, attempts, drafts, flags, index, modeRefusal, normalizeMode, pool, sessionCwd, slashCommands, tooManyCreates,
     } = deps);
     budgets = deps.budgets || null;
+    tempChats = deps.tempChats || null;
+    prefs = deps.prefs || null;
+}
+
+// What a temporary chat has none of. Refused rather than ignored, so a client
+// that sent one learns it did nothing.
+const NOT_FOR_TEMP = ['cwd', 'worktree', 'setup', 'attempts', 'orchestrator', 'codeMode', 'attachments', 'fromDraft'];
+
+/**
+ * `POST /api/sessions` with `temp`: a chat that deletes itself, in a directory
+ * the bridge makes for it. See bridge/temp-chats.js.
+ *
+ * Open to a remote caller, unlike a `worktree`: nothing about where it runs is
+ * the caller's to say. The mode is refused by the same rule as any other start.
+ */
+async function startTempChat(res, body, who) {
+    const settings = prefs.forCwd().tempChats;
+    if (!settings.enabled) {
+        return send(res, 403, { error: 'temporary chats are turned off in Settings', code: 'temp-chats-off' });
+    }
+    const options = resolveOptions(body.temp, settings);
+    if (typeof options === 'string') return send(res, 400, { error: options });
+    const extra = NOT_FOR_TEMP.find(k => body[k] != null && body[k] !== false);
+    if (extra) return send(res, 400, { error: `a temporary chat takes no ${extra}` });
+    const prompt = body.prompt && String(body.prompt).trim();
+    if (!prompt) return send(res, 400, { error: 'prompt is required' });
+    if (body.title != null && typeof body.title !== 'string') {
+        return send(res, 400, { error: 'title must be a string' });
+    }
+    const runtime = body.runtime || runtimes.DEFAULT;
+    // Only a runtime whose transcripts are ours to delete can promise this.
+    if (!runtimes.known(runtime)) return send(res, 400, { error: `unknown runtime: ${runtime}` });
+    if (!runtimes.capabilitiesOf(runtime).delete) {
+        return send(res, 400, { error: `a ${runtime} session cannot be deleted from here, so it cannot be temporary` });
+    }
+    if (body.account != null) {
+        try { accounts.require(body.account, runtime); } catch (err) {
+            return send(res, 400, { error: err.message, code: err.code });
+        }
+    }
+    const mode = normalizeMode(body.permissionMode);
+    const refusal = modeRefusal(mode, who);
+    if (refusal) return send(res, 403, { error: refusal, remote: true });
+    if (tooManyCreates()) {
+        return send(res, 429, { error: `more than ${CREATE_LIMIT.max} sessions started in a minute — slow down` });
+    }
+
+    const sessionId = randomUUID();
+    let startIn;
+    try { startIn = tempChats.create(sessionId, options, { test: !!body.test }); } catch (err) {
+        return send(res, 500, { error: `could not make a place for it: ${err.message}` });
+    }
+    const got = await startOne({
+        sessionId, startIn, worktree: null, prompt, files: [],
+        model: body.model || null, effort: body.effort || null, mode, runtime,
+        orchestrator: false, title: cleanTitle(body.title), test: !!body.test, account: body.account || null,
+    });
+    if (!got.ok) {
+        tempChats.abandon(sessionId);
+        return send(res, got.status, got.body);
+    }
+    return send(res, 200, { ...got.out, test: !!body.test, orchestrator: false, codeMode: false,
+        account: flags.get(sessionId).account || runtime, temp: tempChats.forSummary(sessionId) });
 }
 
 /** A bounded `?limit=`, so one caller cannot ask for the whole index. */
@@ -393,6 +459,8 @@ async function handle(req, res, url, pathname, seg, who) {
             // the instance that started them, not to the window the user leaves
             // open with real work in it.
             includeTest: cfg.IS_DEV,
+            // In the rail, in a section of their own. No other list asks.
+            includeTemp: true,
         });
         const statuses = pool.statuses();
         for (const s of sessions) {
@@ -458,6 +526,7 @@ async function handle(req, res, url, pathname, seg, who) {
 
     if (pathname === '/api/sessions' && req.method === 'POST') {
         const body = await readJson(req);
+        if (body.temp != null) return startTempChat(res, body, who);
         const cwd = body.cwd && String(body.cwd);
         const prompt = body.prompt && String(body.prompt).trim();
         if (!cwd) return send(res, 400, { error: 'cwd is required' });

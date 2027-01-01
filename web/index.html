@@ -453,8 +453,8 @@
         </button>
         <button id="btn-new-menu" class="btn-new-caret" type="button"
                 aria-haspopup="menu" aria-expanded="false" aria-controls="new-menu"
-                aria-label="Start in a recent directory"
-                title="Start in a recent directory">
+                aria-label="More ways to start"
+                title="A temporary chat, or a recent directory">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.8"
                   stroke-linecap="round" stroke-linejoin="round"/>
@@ -464,7 +464,7 @@
         <!-- A list of actions, so role="menu" rather than the bell's dialog:
              it is what makes arrow keys the expected way through it. -->
         <div id="new-menu" class="new-menu" role="menu"
-             aria-label="Recent directories" hidden></div>
+             aria-label="More ways to start" hidden></div>
       </div>
 
       <!-- The rail's other filter. The search box in the bar answers "where is
@@ -2497,6 +2497,17 @@
       <button class="modal-close" data-close-login type="button" aria-label="Close">✕</button>
     </div>
     <div class="modal-body" id="login-body"></div>
+  </div>
+</div>
+
+<!-- A chat that deletes itself — web/temp-chat.js draws the form. -->
+<div id="temp-scrim" class="scrim" hidden>
+  <div class="modal temp" role="dialog" aria-modal="true" aria-labelledby="temp-title">
+    <div class="modal-head">
+      <span id="temp-title">Temporary chat</span>
+      <button class="modal-close" data-close-temp type="button" aria-label="Close">✕</button>
+    </div>
+    <div id="temp-form" class="temp-host"></div>
   </div>
 </div>
 

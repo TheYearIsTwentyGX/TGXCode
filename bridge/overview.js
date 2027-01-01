@@ -100,7 +100,7 @@ let drawn = { busy: [], idle: [] };
  */
 function build(index, pool, registry, { includeTest = false, now = Date.now() } = {}) {
     const statuses = pool.statuses();
-    const summaries = index.list({ limit: 100_000, includeTest });
+    const summaries = index.list({ limit: 100_000, includeTest, includeTemp: true });
 
     const reasons = new Map(summaries.map(s => [s.sessionId, why(s, statuses[s.sessionId] || null)]));
     const orchs = index.orchestrators ? [...index.orchestrators.byId.values()] : [];

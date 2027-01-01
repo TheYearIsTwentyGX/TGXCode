@@ -34,9 +34,18 @@ const tasks = require('./tasks');
 let index = null;
 let pool = null;
 let registry = null;
+// Told when who follows which session has changed: bridge/temp-chats.js.
+let onPresence = () => {};
 
 function init(deps) {
     ({ index, pool, registry } = deps);
+    if (deps.onPresence) onPresence = deps.onPresence;
+}
+
+/** Is any client following this session's transcript? */
+function isFollowed(sessionId) {
+    for (const c of clients.values()) if (c.subs.has(sessionId)) return true;
+    return false;
 }
 
 /**
@@ -99,6 +108,7 @@ function dropClient(id) {
     // The last window watching a board closing is what stops its timer.
     if (c.overview) syncBoard();
     if (c.taskboard) syncTaskboard();
+    onPresence('drop');
 }
 
 function stopWatch(sub) {
@@ -469,7 +479,7 @@ module.exports = {
     clients,
     pushTail,
     sseSend, broadcast, streamBytes,
-    dropClient, stopWatch,
+    dropClient, stopWatch, isFollowed, notePresence: (how) => onPresence(how),
     syncBoard, buildBoard, pollBoard, tickBoard, sendBoardNow,
     syncTaskboard, sendTaskboardNow,
     listPeers,

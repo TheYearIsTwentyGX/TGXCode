@@ -34,6 +34,7 @@ import { closeHeaderAutopilot } from './pr-autopilot.js';
 import { renderNotes } from './boards/history.js';
 import { loadAccounts, onAccounts } from './accounts.js';
 import { loginEvent, wireLogin } from './account-login.js';
+import { paintTempHeader, wireTempChat } from './temp-chat.js';
 import { applyDrafts, loadDrafts, renderDrafts, showDrafts } from './drafts.js';
 import { jumpToHit, openSearch, showSearch, wireSearch } from './search.js';
 import { applyTemplates, loadTemplates, wireTemplates } from './new-session/templates.js';
@@ -388,6 +389,7 @@ export async function loadSessions() {
         state.sessions = sessions;
         rememberOrder(sessions);
         renderRail();
+        paintTempHeader();
         // The glyphs are coloured from `state.railPrs`, which the bridge pushes
         // and which survives a re-render — so nothing is fetched here. This used
         // to call `loadRailPrs()` after the paint, which meant a `/api/prs` per
@@ -449,7 +451,7 @@ export const groupKeyOf = (s) => `project:${s.projectName || 'unknown'}`;
 // filters and the only ones a `dynamic` bump moves the card for. Shared with
 // web/rail.js — two copies of this is how the rows and the ordering would come to
 // disagree.
-export const inProjectCard = (s) => !s.pinned && !s.archived && !s.test && !s.snoozed;
+export const inProjectCard = (s) => !s.temp && !s.pinned && !s.archived && !s.test && !s.snoozed;
 
 /**
  * Decide where each row and each group card sits, once.
@@ -2824,12 +2826,13 @@ export function showStripMenu(s, btn) {
         el('div', { class: 'menu-note' }, clip(s.title, 30)),
         el('div', { class: 'sep' }),
         row('Rename', startRename),
-        row(s.pinned ? 'Unpin' : 'Pin to the top', (x) => setFlags(x, { pinned: !x.pinned })),
+        // A temporary chat is filed nowhere: it has its own section until it goes.
+        ...(s.temp ? [] : [row(s.pinned ? 'Unpin' : 'Pin to the top', (x) => setFlags(x, { pinned: !x.pinned })),
         row(s.archived ? 'Restore from archive' : 'Archive', (x) => setFlags(x, { archived: !x.archived }), null,
-            s.settled ? settledWords(s.settled) : null),
+            s.settled ? settledWords(s.settled) : null)]),
         ...(isUnread(state.attention, s.sessionId) ? [] : [row('Mark unread', markUnread)]),
-        ...(s.archived ? [] : [el('div', { class: 'sep' }), ...snoozeRows(s, row)]),
-        neverRow(s, row),
+        ...(s.archived || s.temp ? [] : [el('div', { class: 'sep' }), ...snoozeRows(s, row)]),
+        ...(s.temp ? [] : [neverRow(s, row)]),
         el('div', { class: 'sep' }),
         row('Copy session ID', (x) => copyText(x.sessionId, 'Session ID')),
         ...(resumeCommand(s) ? [row('Copy resume command', (x) => copyText(resumeCommand(x), 'Resume command'))] : []),
@@ -3507,7 +3510,11 @@ function connect() {
         forgetSession(d.sessionId);
         // Only worth saying when the conversation vanished from under someone;
         // the window that did the deleting has already had its own toast.
-        if (wasOpen && !mine) {
+        // A temporary chat going by itself: its time came with it on screen, or
+        // you left it, which is not news.
+        if (d.reason) {
+            if (wasOpen && d.reason === 'expired') toast('This temporary chat expired.', 'info');
+        } else if (wasOpen && !mine) {
             toast(`“${clip(d.title || 'That session', 40)}” was deleted.`, 'warn');
         }
     });
@@ -4904,6 +4911,7 @@ for (const n of dom.delScrim.querySelectorAll('[data-close-del]')) {
 }
 closeOnClickOutside(dom.delScrim, closeDelete);
 wireLogin();
+wireTempChat();
 // The open chat's header names its account.
 onAccounts(() => { if (state.current) renderHeader(); });
 initRestore();

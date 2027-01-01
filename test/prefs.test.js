@@ -548,7 +548,7 @@ ok('a layout saves into the page, refuses a non-id, and is user-only');
 // each key cannot rely on that.
 assert.deepStrictEqual([...USER_ONLY].sort(),
     ['accounts', 'agentBrowser', 'appearance', 'autoSettle', 'codeMode', 'devbrowser', 'digest', 'handoff', 'keyboard', 'notifications', 'orchestrator', 'power', 'preview', 'projects',
-        'push', 'quota', 'secrets', 'standing', 'startup', 'sudo', 'toolbar', 'wispr']);
+        'push', 'quota', 'secrets', 'standing', 'startup', 'sudo', 'tempChats', 'toolbar', 'wispr']);
 
 clear();
 write(userFile, { version: VERSION });

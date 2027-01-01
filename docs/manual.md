@@ -870,6 +870,31 @@ Only the everyday bridge settles. A dev bridge does with `TGXCODE_SETTLE_ON_DEV=
 **and** a state directory that is not the real one — `npm run screenshots -- --keep`
 passes the variable through to its isolated demo bridge, which is the way to try it.
 
+### Temporary chats delete themselves
+
+For a question that does not deserve a workspace. Click the arrow beside **New
+session** and choose **Temporary chat…**. There is no directory to pick: each chat
+runs in an empty one of its own, and sits under **Temporary chats**, just below
+Pinned, with the time it has left.
+
+Settings → **Workspace** → **Temporary chats** turns the feature off and sets what the
+box starts on. The box can change both for one chat:
+
+- **Disappears**: when you leave it, or after 5 minutes to 7 days.
+- **Counted from**: the last response, whether or not you are looking; or the last time
+  you had the chat open, in which case the timer waits while you are on it.
+
+"Leaving" is opening another session or closing the window. Settings or a board on
+top of the chat is not leaving, and a reload has 30 seconds to come back. A timer
+never cuts off a running turn or an unanswered question. Leaving a chat that is set to
+go when you leave stops its turn.
+
+Deleting is permanent: the transcript, the chat's directory and its notifications go.
+Its tokens stay in the spend figures. Claude Code keeps some files of its own that this
+does not touch: connection logs under `~/.cache/claude-cli-nodejs`, and the session's
+`file-history`, `session-env` and scratchpad directories. The last of these can hold
+files the agent wrote there.
+
 ### The rail is sorted on load, and then left alone
 
 The bridge returns sessions ordered by when *you* last wrote in them, and it

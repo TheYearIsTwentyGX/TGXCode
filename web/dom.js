@@ -97,7 +97,7 @@ for (const id of ['search', 'rail', 'conv', 'placeholder', 'conv-title', 'conv-s
     'live-side', 'live-side-label', 'live-side-a', 'live-side-b',
     'palette-scrim',
     'new-scrim', 'new-cwd', 'new-picker', 'new-prompt', 'new-model', 'new-effort', 'new-perm', 'new-runtime', 'new-account',
-    'login-scrim', 'login-title', 'login-body',
+    'login-scrim', 'login-title', 'login-body', 'temp-scrim', 'temp-form',
     'new-test', 'new-test-row', 'new-code', 'new-code-row', 'new-go', 'new-save', 'new-title', 'new-name',
     'new-tab-recent', 'new-tab-browse', 'new-recent', 'new-recent-filter', 'new-browse', 'new-roots', 'new-crumbs',
     'new-tree', 'new-mkdir', 'new-mkdir-name', 'new-mkdir-go', 'new-browse-note',
@@ -244,7 +244,7 @@ export function toast(text, kind = 'info', opts = {}) {
  * from a drag; see closeOnClickOutside().
  */
 export function modalUp() {
-    return isUp(dom.newScrim) || isUp(dom.delScrim)
+    return isUp(dom.newScrim) || isUp(dom.delScrim) || isUp(dom.tempScrim)
         || isUp(dom.restartScrim) || isUp(dom.taskScrim)
         // Both snippet dialogs hold work that only exists in the page — typed
         // parameter values, and a whole snippet body — so the rule above covers

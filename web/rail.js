@@ -58,6 +58,7 @@ import { allShut } from './rail-nav.js';
 import { openAttempts } from './attempts.js';
 import { isUnread } from './attention.js';
 import { isActivity } from './layout.js';
+import { tempWords } from './temp-chat.js';
 
 /**
  * Draw the rail into #rail. Called only by renderRail() in app.js, which paints
@@ -168,7 +169,9 @@ function railTree() {
     // Snoozed: out of every other card, into a fold of their own until they
     // wake (bridge/settle.js). A filter still finds them there.
     const snoozed = ordered.filter(s => s.snoozed && !s.archived);
-    const pinned = ordered.filter(s => s.pinned && !s.snoozed);
+    // Chats that delete themselves, whatever else they are. See web/temp-chat.js.
+    const temp = ordered.filter(s => s.temp);
+    const pinned = ordered.filter(s => s.pinned && !s.snoozed && !s.temp);
     const archived = ordered.filter(s => s.archived && !s.pinned);
     // Scratch sessions gathered in one place, because the point of labelling one
     // is to be able to find it again and delete it. Only a development bridge
@@ -236,12 +239,13 @@ function railTree() {
     const rest = ordered.filter(s => inProjectCard(s) && !nestedWorker(s));
     // A test orchestrator's workers are test sessions too, and belong under it
     // like any other's rather than a second time in this card.
-    const test = ordered.filter(s => s.test && !s.pinned && !s.archived && !s.snoozed && !nestedWorker(s));
+    const test = ordered.filter(s => s.test && !s.temp && !s.pinned && !s.archived && !s.snoozed && !nestedWorker(s));
 
     const cards = [];
 
     // Pinned first, across every project — that is the point of pinning.
     if (pinned.length) cards.push(groupCard('pinned', 'Pinned', pinned, { after }));
+    if (temp.length) cards.push(groupCard('temp', 'Temporary chats', temp, { after }));
 
     const groups = new Map();
     for (const s of rest) {
@@ -560,6 +564,7 @@ function strip(s) {
     // eye lands first, rather than another tag in a meta line that is cut.
     const unread = isUnread(state.attention, s.sessionId);
     const word = stateWord(s, running, asks, stalled);
+    const goes = s.temp ? tempWords(s.temp) : null;
 
     // A row, not a button: it holds its own pin and archive controls, and
     // nesting buttons is not allowed.
@@ -580,6 +585,7 @@ function strip(s) {
                 <span class="strip-meta">
                     ${s.pinned ? html`<span class="tag-pin" title="Pinned">${icon('pin', 11)}</span>` : null}
                     ${s.test ? html`<span class="tag-test">test</span>` : null}
+                    ${goes ? html`<span class="tag-temp" title=${goes.tip}>${icon('hourglass', 11)}${goes.text}</span>` : null}
                     ${s.snoozed ? html`<span class="tag-snooze" title=${snoozeWords(s.snoozed)}>${
                         icon('snooze', 11)}${s.snoozed.until ? snoozeShort(s.snoozed.until) : null}</span>` : null}
                     ${can('send', s) ? null : html`<span class="tag-runtime"
@@ -633,21 +639,21 @@ function strip(s) {
                 ${compact ? null : html`<button class="mini" type="button" title="Rename"
                     onClick=${(e) => { e.stopPropagation(); startRename(s); }}
                 >${icon('pencil')}</button>
-                <button class=${'mini' + (s.pinned ? ' on' : '')} type="button"
+                ${s.temp ? null : html`<button class=${'mini' + (s.pinned ? ' on' : '')} type="button"
                     title=${s.pinned ? 'Unpin' : 'Pin to the top'}
                     aria-pressed=${String(!!s.pinned)}
                     onClick=${(e) => { e.stopPropagation(); setFlags(s, { pinned: !s.pinned }); }}
-                >${icon('pin')}</button>
-                ${s.archived ? null : html`<button class=${'mini' + (s.snoozed ? ' on' : '')} type="button"
+                >${icon('pin')}</button>`}
+                ${s.archived || s.temp ? null : html`<button class=${'mini' + (s.snoozed ? ' on' : '')} type="button"
                     title=${s.snoozed ? `${snoozeWords(s.snoozed)}. Wake or change…` : 'Snooze…'}
                     aria-haspopup="menu"
                     aria-expanded=${String(!!state.projMenu && state.projMenu.snooze === s.sessionId)}
                     onClick=${(e) => { e.stopPropagation(); showSnoozeMenu(s, e.currentTarget); }}
                 >${icon('snooze')}</button>`}
-                <button class="mini" type="button"
+                ${s.temp ? null : html`<button class="mini" type="button"
                     title=${s.archived ? (s.settled ? `${settledWords(s.settled)}. Restore from archive` : 'Restore from archive') : 'Archive'}
                     onClick=${(e) => { e.stopPropagation(); setFlags(s, { archived: !s.archived }); }}
-                >${icon(s.archived ? 'unarchive' : 'archive')}</button>
+                >${icon(s.archived ? 'unarchive' : 'archive')}</button>`}
                 ${can('delete', s) ? html`<button class="mini danger" type="button" title="Delete permanently"
                     onClick=${(e) => { e.stopPropagation(); askDelete(s); }}
                 >${icon('trash')}</button>` : null}`}

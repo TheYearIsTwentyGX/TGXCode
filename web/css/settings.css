@@ -1610,3 +1610,6 @@
 .layout-sketch.activity i:nth-child(1) { background: var(--s4); }
 .layout-sketch.activity i:nth-child(3) { background: var(--s1); }
 .layout-sketch.activity i:nth-child(4) { background: var(--blue-cont); }
+
+/* A length of time: presets, and a box beside them for one of your own. */
+.settings-minutes { display: inline-flex; align-items: center; gap: var(--sp-3); }
