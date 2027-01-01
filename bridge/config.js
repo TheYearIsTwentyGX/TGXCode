@@ -84,6 +84,9 @@ const STATE_DIR = path.join(DATA_BASE, 'tgxcode');
 // One directory per added account, holding its login — see bridge/account-homes.js.
 const ACCOUNTS_DIR = path.join(STATE_DIR, 'accounts');
 
+// Where temporary chats run, a directory each — see bridge/temp-chats.js.
+const TEMP_CHATS_DIR = path.join(STATE_DIR, 'temp-chats');
+
 // The bearer token every /api/ route but /api/health requires. Created on first
 // run with mode 0600; see bridge/auth.js.
 const TOKEN_FILE = path.join(STATE_DIR, 'token');
@@ -385,7 +388,9 @@ function withinRoots(dir) {
     // cannot accidentally widen the check: `~/x` unexpanded resolves against the
     // process cwd, which is not where the caller meant and not what will be used.
     const target = path.resolve(expandHome(dir));
-    return ALLOWED_ROOTS.some(root =>
+    // A temporary chat's directory is the bridge's choice and not a caller's, so
+    // it does not depend on the roots a caller is held to.
+    return [...ALLOWED_ROOTS, TEMP_CHATS_DIR].some(root =>
         target === root || target.startsWith(root + path.sep));
 }
 
@@ -487,7 +492,7 @@ const VERSION = (BUNDLE && BUNDLE.version) || '1.0.0';
 
 module.exports = {
     HOME, PROJECTS_DIR, REGISTRY_DIR, CACHE_DIR, PORT, HOST, VERSION,
-    ACCOUNTS_DIR, TASKS_DIR,
+    ACCOUNTS_DIR, TASKS_DIR, TEMP_CHATS_DIR,
     CODEX_HOME, CODEX_SESSIONS_DIR, CODEX_SESSION_INDEX, CODEX_ARCHIVED_DIR,
     ROOT, STABLE_ROOT, IS_WORKTREE, BUNDLE, BUNDLED, bundleNext,
     STATE_DIR, TOKEN_FILE,

@@ -102,6 +102,10 @@ and can put an ask in front of a person. It keeps that client counted as a viewe
 the bridge holds asks open for it rather than auto-denying them. The full rule is under
 *The live channel*, §*Polling counts as watching only if you say so*.
 
+On `GET /api/sessions/:id` and `GET /api/sessions/:id/since` it also counts as having
+that session open for the next 30 seconds, which is what keeps a **temporary chat** from
+deleting itself while it is being read (§*Temporary chats*).
+
 ### One more refusal that is not about the token
 
 A **remote** request addressed to a host the bridge does not recognise is
@@ -541,6 +545,7 @@ project filter on `GET /api/sessions?project=`.
 | **`snoozed`** | **object or null** — `{until: number\|null, at: number}`, epoch ms. `until` null means "until something happens". **A snoozed session is still in this list**; the web rail moves it into a shut *Snoozed* card and out of every other card, and a client should do the same. See §*Settling and snoozing* |
 | **`settled`** | **object or null** — `{reason: "pr-merged"\|"pr-closed"\|"idle", at: number, pr?: {repo: string\|null, number: number}}`. Set only on a session **the app archived** (`archived` is then true); a session you archived by hand has `settled: null`. See §*Settling and snoozing* |
 | **`autoSettle`** | **`"never"` or null** — `"never"` keeps this session out of auto-settle |
+| **`temp`** | **object or null** — `{expiry: "leave"\|"timer", minutes: number, clock: "reply"\|"away", expiresAt: number\|null}` on a chat that deletes itself. `expiresAt` is epoch ms, null whenever no countdown is running. Null on every other session; absent from an older bridge. See §*Temporary chats* |
 | **`schedule`** | **object or null** — `{id, title}`, both strings; see below |
 | **`later`** | **object or null** — `{pending, nextAt}`, both numbers; see below |
 | **`standing`** | **object or null** — `{text, source, at}`: `text` a string of at most 80 characters, `source` `"model"` or `"extract"`, `at` epoch ms; see below |
@@ -2417,10 +2422,10 @@ rather than taken at face value; the default stands. Without `?cwd=` you get the
 user-level answer, which is also what every page is served in a `tgx-prefs`
 `<meta>` tag (minus `sources` and `problems`).
 
-**Twenty-two sections may only be set in the user's own file**: `appearance`, `quota`, `keyboard`,
+**Twenty-three sections may only be set in the user's own file**: `appearance`, `quota`, `keyboard`,
 `projects`, `toolbar`, `wispr`, `preview`, `devbrowser`, `standing`, `startup`, `agentBrowser`,
 `orchestrator`, `digest`, `power`, `sudo`, `secrets`, `push`, `autoSettle`, `notifications`,
-`codeMode`, `accounts` and `handoff`. A project file that carries one is ignored and says so in
+`codeMode`, `accounts`, `handoff` and `tempChats`. A project file that carries one is ignored and says so in
 `problems`. What directory this app starts `claude` in, and which keys your
 hands use, are not a repository's business — and a repository that could rebind
 your keys could make the window unusable with hand-editing the file as the only
@@ -2810,6 +2815,16 @@ bridge alone:
 |---|---|---|
 | `onPr` | **boolean**, default `true` | Archive a session once every pull request it raised is merged or closed, and the latest of them moved after auto-settle first ran on this machine (`settleSince`) or after the session last came out of an archive. |
 | `idleDays` | **integer 0–365**, default `0` (off) | Archive a session with no activity for this many days, counted from those same moments at the earliest. |
+
+`tempChats` is the temporary chats feature (§*Temporary chats*). **User file only**, and
+**applied by the bridge** at each start: a chat keeps what it was started with.
+
+| Key | Type | |
+|---|---|---|
+| `enabled` | **boolean**, default `true` | Whether a new one may be started. Off refuses `temp` on `POST /api/sessions` with `403`; chats that exist are still listed and still delete themselves. |
+| `expiry` | **`"leave"` \| `"timer"`**, default `"timer"` | Used when the start names none. |
+| `minutes` | **integer 1–10080**, default `60` | The same, for the timer's length. |
+| `clock` | **`"reply"` \| `"away"`**, default `"away"` | The same, for what the timer counts from. |
 
 `checkpoints` is whether the bridge snapshots a session's working tree before and
 after each turn it runs (§*File checkpoints*). **Applied by the bridge**, at the start
@@ -5700,9 +5715,9 @@ A `: ping` comment arrives every 25s. `X-Accel-Buffering: no` is set.
 | `peer-message` | `{at, sessionId, from, count}` — another session messaged this one. The message itself is in the transcript, so a client tailing it has already drawn it; this is for everything that is not the open pane |
 | `handoff` | `{at, sessionId, from, count}` — another session handed this one work, and it was resumed to deal with it. Same shape and same reasoning as above; watched in the transcript rather than reported by the route, so it fires when the message *arrived* rather than when it was queued |
 | `suggestion-changed` | `{at, sessionId, toolUseId}` — a suggested follow-up was started, completed, dismissed, or undone, possibly in another window |
-| `session-deleted` | `{sessionId, title}` |
+| `session-deleted` | `{sessionId: string, title: string\|null, reason?: "expired"\|"left"}` — `reason` is present only when a temporary chat deleted itself (§*Temporary chats*): `"expired"` when its timer ran out, `"left"` when its last viewer went. Absent when somebody deleted the session, a temporary one included. Fires **without anybody having done anything**, possibly for the session on screen |
 | `checkpoints-changed` | `{sessionId: string}` — a file checkpoint was taken for this session (before or after a turn, or before a restore), or a restore ran. A nudge: refetch `GET /api/sessions/:id/checkpoints`. Fires for every session this bridge runs, whether or not anyone is watching it |
-| `prefs` | the **user-level** settings, in the same shape as the `tgx-prefs` `<meta>` tag: `{version, appearance, transcript, live, projects, quota, notifications, orchestrator, spinner, keyboard, toolbar, wispr, preview, devbrowser, standing, startup, agentBrowser, digest, reviews, power, sudo, brief}`, with no `sources` or `problems`. Fired on every `PUT /api/prefs` including your own, so a second window does not sit on a stale copy — two are routinely open here. A project's answer is deliberately not sent: it is the open session's business and arrives with `GET /api/sessions/:id` |
+| `prefs` | the **user-level** settings, in the same shape as the `tgx-prefs` `<meta>` tag: `{version, appearance, transcript, live, projects, quota, notifications, orchestrator, spinner, keyboard, toolbar, wispr, preview, devbrowser, standing, startup, agentBrowser, digest, reviews, power, sudo, brief, tempChats}`, with no `sources` or `problems`. Fired on every `PUT /api/prefs` including your own, so a second window does not sit on a stale copy — two are routinely open here. A project's answer is deliberately not sent: it is the open session's business and arrives with `GET /api/sessions/:id` |
 | `claude-config` | `{at: number, scope: 'user'\|'project'\|'project-local'\|'managed'\|'script', file: string}` — the *fact* that one of Claude Code's settings files changed, and deliberately **not** its content. Unlike `prefs` there is no `<meta>` copy for a page to keep in sync and nothing in this app behaves differently because of those files, so the event is a nudge to re-read; pushing the contents of a file whose route is local-only down every open channel would be a poor trade for saving a fetch. Fired on every successful `PUT /api/claude-config`, including your own, and on every successful `PUT /api/claude-config/hook-script` — with `scope: 'script'` and `file` the script's absolute path, a fifth value no settings write produces — **and on a change this bridge did not make**: `claude` writes these files itself, so `theme` or `editorMode` from `/config`, `enabledPlugins` from a plugin toggle, and a rule appended to `settings.local.json` when somebody approves a permission mid-turn all arrive here too. `scope` may then be `managed`, which no `PUT` can produce. **Two caveats a client has to hold.** It is best-effort: the bridge watches directories with `fs.watch`, which throws on some filesystems and silently does nothing on others, so a change can go unannounced — keep treating `409 {code:'stale'}` from `PUT /api/claude-config` as the guarantee, and this only as the convenience that usually saves you from meeting it. And a project's two files are watched only once `GET /api/claude-config?cwd=<dir>` has been called for that directory, only for a small number of directories at a time (least-recently-read dropped first), and not after ten minutes without another read of it; the user file and the managed file are watched throughout. So poll or re-`GET` if you need certainty about a directory you have not asked about |
 | `codex-config` | `{at: number, key: string, file: string}` — a key of Codex's `config.toml` was set or removed through `PUT /api/codex-config`, including by you; `key` is the key path. The fact only, never the value; re-read `GET /api/codex-config`. A change made any other way (an editor, `codex` itself) is **not** announced |
 | `claude-docs` | `{at, kind, scope, file}` — the same trade for a memory file: the fact one was written, never its contents. `kind` is `"claude-md"` or `"agents-md"`, `scope` is `"user"` or `"project"`. Fired on every successful `PUT /api/claude-docs`, including your own. **A client holding an unsaved draft must not reload on this** — show a conflict and keep what the person typed; the whole draft here is somebody's prose rather than one key |
@@ -5866,8 +5881,11 @@ causes auto-denials.
 
 `{cwd, prompt, title?: string, model?, effort?, permissionMode?, test?, attachments?,
 fromDraft?, worktree?: {name: string, base?: string}, setup?: boolean, orchestrator?: boolean,
-runtime?: "claude" | "codex", codeMode?: boolean, account?: string}` →
-`{sessionId, status, test, orchestrator: boolean, codeMode: boolean, account: string, worktree?: {path: string, branch: string, prep: Prep}}`.
+runtime?: "claude" | "codex", codeMode?: boolean, account?: string, temp?: {expiry?, minutes?, clock?}}` →
+`{sessionId, status, test, orchestrator: boolean, codeMode: boolean, account: string, worktree?: {path: string, branch: string, prep: Prep}, temp?: {expiry, minutes, clock, expiresAt}}`.
+
+**`temp`** starts a chat that deletes itself, and then `cwd` must be left out. The
+fields, the refusals and what becomes of it are under §*Temporary chats*.
 
 **`account`** is the `id` of the account to run on (§*Accounts*), one of its `runtime`'s.
 Absent or `null`: that runtime's default. The answer's `account` says which it was, and
@@ -9691,11 +9709,11 @@ mode but `ask` only reads.
 | `GET/DELETE /api/sessions/:id/queue[/:qid]` | | inspect, drop one, clear. Dropping one answers `{ok, removed, status}`, or `409` if the message has already been sent — including a `handed` one the running turn read first. Clearing answers `{ok, dropped[]}` with only what was actually dropped, so a handed message that lost that race stays out of the list |
 | `POST /api/sessions/:id/queue/reorder` | `{ids}` | A `handed` message and a `steer` one keep their places at the front, whatever `ids` says |
 | `POST /api/sessions/:id/queue/:qid/steer` | `{}` | **Steer now with a waiting message** (§*Steer now*): it moves to the front and the running turn is interrupted. Answers `{ok, id, status, queued, steered, merged, held}`, the same fields as a steer through `/send`. `404 {error}` with no live process or no waiting message with that id; `409 {error: "that message has already been sent"}` for a `handed` one the running turn read before the CLI would give it back. Read-only sessions (`send` false) are refused as `/send` is. Open to a remote caller, like sending |
-| `POST /api/sessions/:id/flags` | `{pinned?, archived?, test?, title?, removeWorktree?, snooze?, autoSettle?}` | `title` is a string to name the session or `null`/`""` to clear the name; it is trimmed, whitespace runs become one space, and it is cut to 200 characters. The name is the bridge's own and is never written to the transcript, so Claude Code's `/resume` does not see it. **`snooze`** is `{until: number|null}` (epoch ms in the future, or null for "until something happens") to snooze, or `null` to wake; `400` for a past, non-numeric or missing `until`, **`409`** for a session that is (or with this call's `archived` would be) archived, and nothing is written on either. **`autoSettle`** is `"never"` or `null`; anything else is `400`. Archiving by hand clears `snoozed` and `settled`; pinning keeps a snooze. Answers `{ok, sessionId, pinned, archived, test, title, titleSource, snoozed, settled, autoSettle, runsStopped}` — `archived` is what the row now shows, which for a Codex thread archived by Codex can be `true` with no `archived` flag set (§*Codex archived threads*) — **`title` is the name the session now shows**, not the flag: after a clear it is the transcript's or schedule's title again. The name is set when `titleSource` is `"user"`. **`removeWorktree: true`** (only with `archived: true`; `400` otherwise) is *Archive with worktree*: after archiving, the worktree the session is in is removed if the janitor judges it safe with **this session left out** of the live-session test — an idle process of its own is shut down first, a busy one refuses as `live-session` — after the project's approved cleanup command. The answer then carries **`worktree`** `{path: string\|null, removed: boolean, branch?, branchDeleted?, branchKept?, cleanup?: Step, code?: string, reasons?: string[], error?: string}`, the shape and codes of a `POST /api/worktrees/remove` result (`not-a-worktree` for a session in none). The archive stands whatever the removal answer. **Refused to remote callers** with `403 {error, remote: true}` before anything is archived, even for an unknown id |
+| `POST /api/sessions/:id/flags` | `{pinned?, archived?, test?, title?, removeWorktree?, snooze?, autoSettle?}` | `title` is a string to name the session or `null`/`""` to clear the name; it is trimmed, whitespace runs become one space, and it is cut to 200 characters. The name is the bridge's own and is never written to the transcript, so Claude Code's `/resume` does not see it. **`snooze`** is `{until: number|null}` (epoch ms in the future, or null for "until something happens") to snooze, or `null` to wake; `400` for a past, non-numeric or missing `until`, **`409`** for a session that is (or with this call's `archived` would be) archived, and nothing is written on either. **`autoSettle`** is `"never"` or `null`; anything else is `400`. Archiving by hand clears `snoozed` and `settled`; pinning keeps a snooze. On a **temporary chat**, `pinned: true`, `archived: true`, a `snooze` or an `autoSettle` is `400 {error, code: "temp-chat"}`; `title` works. Answers `{ok, sessionId, pinned, archived, test, title, titleSource, snoozed, settled, autoSettle, runsStopped}` — `archived` is what the row now shows, which for a Codex thread archived by Codex can be `true` with no `archived` flag set (§*Codex archived threads*) — **`title` is the name the session now shows**, not the flag: after a clear it is the transcript's or schedule's title again. The name is set when `titleSource` is `"user"`. **`removeWorktree: true`** (only with `archived: true`; `400` otherwise) is *Archive with worktree*: after archiving, the worktree the session is in is removed if the janitor judges it safe with **this session left out** of the live-session test — an idle process of its own is shut down first, a busy one refuses as `live-session` — after the project's approved cleanup command. The answer then carries **`worktree`** `{path: string\|null, removed: boolean, branch?, branchDeleted?, branchKept?, cleanup?: Step, code?: string, reasons?: string[], error?: string}`, the shape and codes of a `POST /api/worktrees/remove` result (`not-a-worktree` for a session in none). The archive stands whatever the removal answer. **Refused to remote callers** with `403 {error, remote: true}` before anything is archived, even for an unknown id |
 | `GET /api/sessions/:id/suggestions` | | `{sessionId, suggestions}` — the decisions alone. `GET /api/suggestions?session=` is the offers *and* the decisions |
 | `POST /api/sessions/:id/suggestions/:toolUseId` | `{status, startedId?, via?, note?, ifOpen?}` | `status` of `started`, `completed`, `dismissed`, or absent to undo. `completed` keeps the earlier `startedId`/`via` when none is sent. `note` is a string capped at 500 characters. `ifOpen: true` turns the write into a claim: it gets `409 {error, status, startedId}` when a decision is already recorded, and, for `status: "started"`, the start route's `409 {error, status, blocked: true, waitingOn, cycle}` when the task is `blocked`, unless `force: true` is sent too. A write without `ifOpen` is never refused for being blocked |
 | `POST /api/suggestions/:sessionId/:toolUseId/start` | `{permissionMode?, cwd?, extra?, force?, …}` | start a task as its own session and mark it started, in one call; `409` with `blocked: true` for a task waiting on unfinished work unless `force` — see above |
-| `DELETE /api/sessions/:id` | | hard delete; `409` if a turn is running |
+| `DELETE /api/sessions/:id` | | hard delete; `409` if a turn is running. A temporary chat's directory goes with it |
 | `GET /api/fs?path=` | | directory picker; roots-scoped |
 | `POST /api/fs/mkdir` | `{parent, name}` | one new folder; roots-scoped, local callers only |
 | `GET /api/pairing` | | local callers only — what this machine is reachable as |
@@ -9786,6 +9804,56 @@ one exists and no client sees the difference. `served` is
 the origin `tailscale serve` is already proxying to this port, or null. Every `url`
 is a real value a client can use directly — never a placeholder to be edited. When
 nothing can be determined, `hosts` is empty and the caller should ask.
+
+## Temporary chats
+
+A chat with no workspace, that deletes itself (bridge/temp-chats.js). It is an ordinary
+Claude session, run in an empty directory the bridge makes for it, with `temp` set on
+its summary. **The transcript is hard-deleted, not archived, and nothing asks first.**
+
+**Starting one** is `POST /api/sessions` with `temp: {expiry?: "leave"|"timer", minutes?:
+integer 1–10080, clock?: "reply"|"away"}`; `{}` takes all three from the `tempChats`
+settings. `prompt` is required. `title`, `model`, `effort`, `permissionMode`, `account`
+and `test` mean what they always do. Open to a remote caller, subject to the usual mode
+refusal and create limit. Otherwise:
+
+| Answer | When |
+|---|---|
+| `403 {error, code: "temp-chats-off"}` | the feature is off in Settings |
+| `400 {error}` | a field of `temp` is not one of the values above; or any of `cwd`, `worktree`, `setup`, `attempts`, `orchestrator`, `codeMode`, `attachments`, `fromDraft` is sent (`false` and `null` are let through); or `runtime` is one whose sessions cannot be deleted here (Codex) |
+
+Attach files with `/send` once it has started.
+
+**When it goes:**
+
+| `expiry` | `clock` | Deleted |
+|---|---|---|
+| `leave` | ignored | when nobody has it open |
+| `timer` | `reply` | `minutes` after the last turn ended, **even while it is open** |
+| `timer` | `away` | `minutes` after the later of that and the last moment somebody had it open. The timer does not run while it is open |
+
+**"Open" is a client following it**: an `/api/events` stream whose last `POST
+/api/subscribe` named it, or a poll of it with `X-TGXCode-Viewer` in the last 30
+seconds. So a client that reads a temporary chat without doing either is not there, and
+an `expiry: "leave"` chat will be deleted under it. Leaving is given 3 seconds after a
+subscription moves to another session, 30 after a stream drops, and 2 minutes for a chat
+nobody has opened yet. After a bridge restart, a chat nobody has come back to is kept for
+60 seconds.
+
+A timer never fires while a turn is running or an ask, a queued message or background
+work is outstanding, and `expiresAt` is null meanwhile. Leaving is different: it **stops
+the running turn**, then deletes. A chat also open in a terminal is left alone until the
+terminal lets go.
+
+Only the bridge that started a chat deletes it, except that the everyday bridge takes one
+an hour overdue.
+
+**Where it is listed.** `GET /api/sessions` and `GET /api/overview`, with `projectName`
+`"Temporary chats"` and the same `projectCwd` for all of them, so a client that knows
+nothing of `temp` draws one ordinary project. Not in `GET /api/projects`, search, the task
+board, or the sessions another one can address. Expect it to vanish: `session-deleted`
+with a `reason`, and from then on `404`. Draw the countdown from `expiresAt`; the clock is
+the bridge's, and nothing a client does at zero matters.
 
 ## Settling and snoozing
 

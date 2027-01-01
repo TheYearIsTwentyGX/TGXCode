@@ -54,6 +54,7 @@ import { clearAttach, renderAttach } from '../composer/attachments.js';
 import { closeLater, renderLater } from '../composer/later.js';
 import { paintBranch } from '../composer/branch.js';
 import { autoGrow, clearPendingSend } from '../composer/send.js';
+import { tempOf, tempWords } from '../temp-chat.js';
 import { closeMenus, live } from '../composer/slash.js';
 import { loadChangesIfStale, renderChanges, resetChanges } from './changes.js';
 import { loadReviewsIfStale, renderReviews, resetReviews } from './reviews.js';
@@ -488,6 +489,11 @@ export function renderHeader() {
     // screen readers). Drawn in both; the classic stylesheet hides it.
     bits.push(html`<span key="title-sep" class="crumb-sep" aria-hidden="true">›</span>`,
         html`<span key="title" class="crumb-title" title=${s.title}>${s.title}</span>`);
+    const temp = tempOf(s);
+    if (temp) {
+        const goes = tempWords(temp);
+        bits.push(sep('temp'), html`<span key="temp" class="temp-chip" title=${goes.tip}>${goes.text}</span>`);
+    }
     // The worktree's name is what the rail calls it; the branch is what git
     // does, and what a copy is wanted for — `worktree-<name>`, which the name
     // alone does not spell.
@@ -587,7 +593,8 @@ export function renderHeader() {
     }
     // Clipped to fit, so the whole path was only ever in a tooltip nobody could
     // select. A click copies it.
-    bits.push(sep('cwd'), html`<span key="cwd" class="cwd"
+    // Not for a temporary chat: where it runs is nobody's business, and goes with it.
+    if (!temp) bits.push(sep('cwd'), html`<span key="cwd" class="cwd"
         ...${copyable(s.cwd, 'Path', `${s.cwd} — click to copy`)}>${clip(s.cwd, 42)}</span>`);
 
     render(bits, dom.convSub);
@@ -717,6 +724,7 @@ export function renderHeaderActions() {
     // A runtime whose transcripts are not ours to remove says so (`delete`), and
     // one with no checklist of its own (`tasks`) has nothing for the button to open.
     dom.btnDelete.hidden = !can('delete', s);
+    dom.btnPin.hidden = dom.btnArchive.hidden = !!s.temp;
     dom.btnChecklist.hidden = !can('tasks', s);
     dom.btnChecklist.classList.toggle('on', state.checklist.on);
     dom.btnChecklist.setAttribute('aria-pressed', String(state.checklist.on));

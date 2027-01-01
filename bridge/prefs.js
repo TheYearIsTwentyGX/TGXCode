@@ -165,6 +165,7 @@ const { projectRootOf } = require('./transcript');
 const wispr = require('./wispr');
 const models = require('./models');
 const codeMode = require('./code-mode');
+const tempChats = require('./temp-chats');
 const handoffMode = require('./handoff-mode');
 
 const VERSION = 1;
@@ -699,6 +700,19 @@ const DEFAULTS = {
         // and quiet says nothing about which.
         idleDays: 0,
     },
+    // Chats that delete themselves (bridge/temp-chats.js). All but `enabled` are
+    // what the compose box starts on; a chat keeps what it was started with.
+    tempChats: {
+        // Whether new ones are offered. Off hides the entry and refuses a start;
+        // those that exist are still listed, and still go.
+        enabled: true,
+        // `leave`: when nobody has it open. `timer`: `minutes` after `clock`.
+        expiry: 'timer',
+        minutes: 60,
+        // `reply` counts from the last answer, open or not; `away` only while
+        // nobody has the chat open.
+        clock: 'away',
+    },
     checkpoints: {
         // Read at the start and end of every turn, so a save applies to the next.
         enabled: true,
@@ -773,13 +787,15 @@ for (const id of brief.SECTION_IDS) {
 // `handoff` is whether one of your agents may change another's permission mode,
 // which is a grant of privilege, and privilege on this machine is yours.
 //
+// `tempChats` is when your conversations are deleted.
+//
 // `appearance` is what your window looks like. A repository that could pick
 // your theme would repaint the whole window whenever a session in it opened —
 // and the page is served one theme, the user's, before any session is open.
 const USER_ONLY = new Set(['quota', 'keyboard', 'projects', 'toolbar', 'wispr',
     'preview', 'devbrowser', 'standing', 'startup', 'agentBrowser', 'orchestrator',
     'digest', 'power', 'sudo', 'secrets', 'push', 'autoSettle', 'notifications', 'codeMode', 'accounts',
-    'handoff', 'appearance']);
+    'handoff', 'appearance', 'tempChats']);
 
 // What each key is allowed to be. A file is a thing people edit, so a bad value
 // is dropped and the default kept rather than taken at face value — a
@@ -1007,6 +1023,12 @@ const SHAPE = {
     autoSettle: {
         onPr: (v) => typeof v === 'boolean',
         idleDays: (v) => Number.isInteger(v) && v >= 0 && v <= 365,
+    },
+    tempChats: {
+        enabled: (v) => typeof v === 'boolean',
+        expiry: (v) => tempChats.EXPIRIES.includes(v),
+        minutes: (v) => tempChats.validMinutes(v),
+        clock: (v) => tempChats.CLOCKS.includes(v),
     },
     checkpoints: {
         enabled: (v) => typeof v === 'boolean',
@@ -1634,6 +1656,7 @@ class Prefs {
             secrets: { ...DEFAULTS.secrets },
             push: { ...DEFAULTS.push },
             autoSettle: { ...DEFAULTS.autoSettle },
+            tempChats: { ...DEFAULTS.tempChats },
             checkpoints: { ...DEFAULTS.checkpoints },
             handoff: { ...DEFAULTS.handoff },
             brief: { ...DEFAULTS.brief },

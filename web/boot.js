@@ -54,6 +54,7 @@ export const PREFS_FALLBACK = {
     codeMode: { newSessions: false, workers: 'default-off' },
     digest: { enabled: true, awayMinutes: 20 },
     autoSettle: { onPr: true, idleDays: 0 },
+    tempChats: { enabled: true, expiry: 'timer', minutes: 60, clock: 'away' },
     reviews: { types: [
         { id: 'code-review', label: 'Code review', skill: 'code-review', colour: 'blue' },
         { id: 'adversarial', label: 'Adversarial', skill: 'adversarial-reviewer', colour: 'red' },

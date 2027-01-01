@@ -108,6 +108,11 @@ is *settled*: archived, with a note saying why, until a new message brings it
 back. Any session can be snoozed until a time or until it needs you.
 ([More](docs/manual.md#finished-sessions-settle-and-any-session-can-be-snoozed))
 
+**Temporary chats, for a question that needs no workspace.** Start one from the
+arrow beside New session. It runs in an empty directory and deletes itself when
+you leave it, or after a time you choose.
+([More](docs/manual.md#temporary-chats-delete-themselves))
+
 **Quota and cost, at a glance.** The quota pill shows Claude's 5-hour and weekly
 windows and Codex's meter, with the pace you are on and when you would hit the
 limit. Analytics gives tokens and API-equivalent cost by day, project, model and
@@ -792,6 +797,8 @@ Two rules worth knowing before you send a patch:
 | `bridge/mcp-servers.js` | Every MCP server Claude Code and Codex load — read from `~/.claude.json`, `.mcp.json`, plugins and Codex's `config/read`, written through `claude mcp` and Codex's `config/value/write`, masked on the way out, health from `claude mcp list` |
 | `bridge/subagents.js` | Claude Code's `.claude/agents/*.md` — roots, reading, a frontmatter edit that rewrites only the keys that changed, create, copy, trash |
 | `bridge/elicitation.js` | An MCP server's request for input as an ask: both runtimes' requests flattened to fields, and an answer checked against them |
+| `bridge/temp-chats.js` | Temporary chats: the record beside each one, when it goes, and the checks made before anything of it is removed |
+| `bridge/delete-session.js` | Hard-deleting a session and what the bridge keeps about it, for `DELETE /api/sessions/:id` and for a temporary chat that is up |
 | `bridge/trash.js` | Moving a skill, subagent or removed MCP entry into a trash directory under the cache instead of deleting it |
 | `bridge/skill-import.js` | Importing a skill: `npx skills find` parsed into results, a source fetched into staging, the hashed preview manifest, and an install that refuses unless the staged bytes are still what was shown, and refuses a red skill without `confirmedRisk` |
 | `bridge/skill-safety.js` | The 0–100 safety score of a skill being imported, from its hooks, pre-approved tools, scripts, binaries and size, with the weights in its header |
@@ -1002,7 +1009,8 @@ Two rules worth knowing before you send a patch:
 | `web/worktrees.js` | The worktree janitor dialog, opened from the project ⋮ menu and a dashboard project heading. Removing one safe row takes one click; Remove all safe asks first, in the dialog. Each worktree's port block and last setup result, with Run / Rerun setup |
 | `web/attempts.js` | The Compare attempts dialog: each attempt's state, diffstat since the shared base, cost and turns, with Keep this one |
 | `web/new-session/templates.js` | The template picker, its placeholder boxes, Save as…, and the dialog's edit-a-template mode |
-| `web/new-session/recent.js` | The recent-directories menu on the New button's split half |
+| `web/new-session/recent.js` | The menu on the New button's split half: a temporary chat, and the recent directories |
+| `web/temp-chat.js` | The box that starts a temporary chat, and the words that say when one goes |
 | `web/new-session/trigger.js` | The schedule picker that composes cron, the event-trigger and gate fields, and the Start, Save-draft and Schedule buttons |
 | `web/commands.js` | The project-command buttons in the header's servers popover — `.tgxcode/commands.json` for the session's directory — and the runs they start |
 | `web/term-pane.js` | The app's side of the terminal pane: the one `TerminalPane`, open per session, its height and head, and the shell/run tabs |

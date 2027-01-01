@@ -15,7 +15,7 @@
 const { randomUUID } = require('crypto');
 const cfg = require('../config');
 const {
-    clients, dropClient, listPeers, pollBoard, sendBoardNow, sendTaskboardNow, sseSend,
+    clients, dropClient, listPeers, notePresence, pollBoard, sendBoardNow, sendTaskboardNow, sseSend,
     startAgentWatch, startWatch, stopAgentWatch, stopWatch, syncBoard, syncTaskboard,
 } = require('../events');
 const { NEXT, readJson, send } = require('../http');
@@ -82,6 +82,7 @@ async function handle(req, res, url, pathname, seg, who) {
             if (sid !== sessionId) { stopWatch(sub); client.subs.delete(sid); }
         }
         if (sessionId) startWatch(clientId, sessionId, Number(offset) || 0);
+        notePresence('switch');
         // Whether this client will show a requested notification (a toast or the
         // attention chime) — counted by bridge/requested.js so notify_user can
         // say where it went. Left alone when a client does not say.

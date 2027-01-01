@@ -44,6 +44,7 @@ import { pushCard } from './push.js';
 import { renderCmdConfig } from './project-commands.js';
 import { accountsCard } from './accounts.js';
 import { several } from '../accounts.js';
+import { PRESETS } from '../temp-chat.js';
 import { secretsCard } from './secrets.js';
 import { sudoPanel } from './sudo.js';
 import { briefCard } from './brief.js';
@@ -217,6 +218,33 @@ export const SETTINGS = [
                 label: 'Settle a session idle this many days',
                 note: '0 is off, the default: a quiet conversation is as often a reference as a '
                     + 'finished job. 14 is a sensible start.' },
+        ],
+    },
+    {
+        title: 'Temporary chats', section: 'tempChats', category: 'workspace', userOnly: true,
+        note: 'For a question that does not need a project. A temporary chat has no directory of yours, '
+            + 'sits in its own section of the rail, and deletes itself for good. What you pick here is what '
+            + 'a new one starts on; each can be started differently, and keeps what it was started with.',
+        rows: [
+            { key: 'enabled', type: 'bool',
+                label: 'Offer temporary chats',
+                note: 'In the menu beside New session. Turning this off keeps the ones you have until they go.' },
+            { key: 'expiry', type: 'choice',
+                when: (p) => p.tempChats && p.tempChats.enabled === true,
+                label: 'Disappear',
+                options: [['timer', 'After a time'], ['leave', 'When I leave the chat']],
+                note: 'Leaving is opening another chat or closing the window. Reloading the window is not, '
+                    + 'nor is a board or Settings over the chat.' },
+            { key: 'minutes', type: 'minutes', min: 1, max: 10080,
+                when: (p) => p.tempChats && p.tempChats.enabled === true && p.tempChats.expiry === 'timer',
+                label: 'After',
+                note: 'A custom time can be anything from a minute to 10080, a week.' },
+            { key: 'clock', type: 'choice',
+                when: (p) => p.tempChats && p.tempChats.enabled === true && p.tempChats.expiry === 'timer',
+                label: 'Counted from',
+                options: [['away', 'When I leave the chat'], ['reply', 'The last response']],
+                note: 'From leaving, the timer does not run while the chat is open, and coming back starts '
+                    + 'it again. From the last response, it runs whether the chat is open or not.' },
         ],
     },
     {
@@ -1096,6 +1124,25 @@ export function settingsRevert() {
     renderSettings();
 }
 
+/** Minutes: the temporary chats' presets, and Custom for a number of your own. */
+function MinutesPick({ row, value, disabled, save }) {
+    const preset = PRESETS.some(([m]) => m === value);
+    const [custom, setCustom] = useState(!preset);
+    const own = custom || !preset;
+    return html`<span class="settings-minutes">
+        <select class="settings-select" disabled=${disabled} aria-label=${row.label}
+            value=${own ? 'custom' : String(value)} onChange=${(e) => {
+                setCustom(e.target.value === 'custom');
+                if (e.target.value !== 'custom') save(Number(e.target.value));
+            }}>
+            ${PRESETS.map(([m, label]) => html`<option key=${m} value=${String(m)}>${label}</option>`)}
+            <option value="custom">Custom…</option>
+        </select>
+        ${own ? html`${settingControl({ ...row, type: 'int', label: `${row.label}, in minutes` }, value, disabled, save)}
+            <span>minutes</span>` : null}
+    </span>`;
+}
+
 /** The input itself, by type. Each one saves on change; none of them is a draft. */
 function settingControl(row, value, disabled, save, saveKey) {
     const rev = state.settings.rev;
@@ -1118,6 +1165,7 @@ function settingControl(row, value, disabled, save, saveKey) {
                 save(n);
             }} />`;
     }
+    if (row.type === 'minutes') return html`<${MinutesPick} row=${row} value=${value} disabled=${disabled} save=${save} />`;
     if (row.type === 'path') {
         // A path is the one field somebody types rather than picks, so it
         // commits on blur or Enter instead of per keystroke.

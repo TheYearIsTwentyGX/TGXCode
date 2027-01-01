@@ -21,9 +21,6 @@
 // not one of its own, and the branches below were moved out of `api()` verbatim,
 // so their order, their fall-through and their status codes are what they were.
 
-const changes = require('../changes');
-const checkpoints = require('../checkpoints');
-const orchestration = require('../orchestration');
 const { broadcast, clients, sseSend } = require('../events');
 const { openFile } = require('../explorer');
 const { HandoffLimit, stateOf: handoffState, wakeFailure, wakes } = require('../handoff');
@@ -44,10 +41,10 @@ const {
 } = require('./files');
 const { laterFields, laterOut, laterPayload } = require('./later');
 const { armNext } = require('../later-delivery');
+const { deleteSession } = require('../delete-session');
 const wakeUps = require('../wakes');
 const { archiveStoppedRuns } = require('./session-workspace');
 const worktrees = require('../worktrees');
-const sessionNotes = require('../session-notes');
 const worktreePrep = require('../worktree-prep');
 const cfg = require('../config');
 const budget = require('../budget');
@@ -76,21 +73,21 @@ let pool = null;
 let prefs = null;
 let sessionCwd = null;
 let suggestions = null;
-let terminals = null;
-let standing = null;
 let runs = null;
 let attempts = null;
 let settle = null;
+let tempChats = null;
 let budgets = null;
 let spend = null;
 
 function init(deps) {
     ({
-        accounts, flags, index, later, modeRefusal, normalizeMode, pool, prefs, sessionCwd, suggestions, terminals,
-        standing, runs, attempts, settle,
+        accounts, flags, index, later, modeRefusal, normalizeMode, pool, prefs, sessionCwd, suggestions,
+        runs, attempts, settle,
     } = deps);
     budgets = deps.budgets || null;
     spend = deps.spend || null;
+    tempChats = deps.tempChats || null;
 }
 
 /**
@@ -332,32 +329,13 @@ async function handle(req, res, url, pathname, seg, who) {
                     error: 'a turn is still running — stop it first, then delete',
                 });
             }
-            await pool.forget(sessionId);
-            // The shell was opened on this session's directory and belongs to
-            // it; with the session gone there is nothing left to reattach to.
-            terminals.closeSession(sessionId);
-            // Derived from transcripts that are about to be unlinked, so it goes
-            // when they do — the same rule the suggestion cards follow.
-            changes.forget(sessionId);
-            // Its file checkpoints: the refs in its repository, and the manifest.
-            await checkpoints.forgetSession(sessionId).catch(() => 0);
-
             let removed;
-            try { removed = index.remove(sessionId); }
-            catch (err) { return send(res, 500, { error: `could not delete: ${err.message}` }); }
+            try {
+                // A temporary chat takes its directory with it: bridge/temp-chats.js.
+                removed = tempChats && tempChats.has(sessionId)
+                    ? await tempChats.remove(sessionId) : await deleteSession(sessionId);
+            } catch (err) { return send(res, 500, { error: `could not delete: ${err.message}` }); }
             if (!removed) return send(res, 404, { error: 'session not found' });
-
-            // Nothing left to deliver them to. The same rule the changes above
-            // follow: what was about this session goes when the session does.
-            if (later.forget(sessionId)) broadcast('later-changed', laterPayload());
-            if (standing) standing.forget(sessionId);
-            orchestration.forget(sessionId);
-            sessionNotes.forget(sessionId);
-
-            // Two events: one for windows showing this conversation, which have
-            // to leave it, and the ordinary list refresh for everybody else.
-            broadcast('session-deleted', { sessionId, title: summary.title });
-            broadcast('sessions-changed', { at: Date.now() });
             return send(res, 200, { ok: true, sessionId, ...removed });
         }
 
@@ -1202,6 +1180,11 @@ async function handle(req, res, url, pathname, seg, who) {
             }
             const summary = index.summary(sessionId);
             if (!summary) return send(res, 404, { error: 'session not found' });
+            // A temporary chat has nowhere to be filed: it is in its own section
+            // until it goes. Un-doing one of these is harmless and allowed.
+            if (summary.temp && (body.pinned === true || body.archived === true || body.snooze || body.autoSettle)) {
+                return send(res, 400, { error: 'a temporary chat cannot be pinned, archived or snoozed', code: 'temp-chat' });
+            }
             // Snooze: `{until: ms|null}` puts it aside, `null` wakes it. Checked
             // before anything is written, so a bad one changes nothing.
             const snoozeAsked = body.snooze !== undefined;

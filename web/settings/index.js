@@ -119,7 +119,8 @@ export function settingsProject() {
     const s = state.settings;
     if (s.project) return s.project;
     const cur = state.current;
-    if (cur && (cur.projectCwd || cur.cwd)) return cur.projectCwd || cur.cwd;
+    // A temporary chat is in no project, so it has no project file to offer.
+    if (cur && !cur.temp && (cur.projectCwd || cur.cwd)) return cur.projectCwd || cur.cwd;
     return (s.projects[0] && s.projects[0].cwd) || '';
 }
 

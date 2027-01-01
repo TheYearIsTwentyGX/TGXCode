@@ -66,11 +66,12 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const { CACHE_DIR } = require('./config');
+const { CACHE_DIR, TEMP_CHATS_DIR } = require('./config');
 const { costOf, tokensOf, normalizeModel } = require('./pricing');
 const codex = require('./runtimes/codex/transcript');
 const runtimes = require('./runtimes');
 const { projectName, isTemp } = require('./sessions');
+const { isTempChatPath } = require('./temp-chats');
 const { keyOf, closedDays } = require('./spend-history');
 
 const CACHE_FILE = path.join(CACHE_DIR, 'spend.json');
@@ -456,6 +457,12 @@ async function updateFile(file, state) {
     }
 }
 
+/** The project a session's spend is under: one for all temporary chats, which outlive their directories here. */
+function spendProject(m) {
+    const cwd = m.projectCwd || m.cwd || null;
+    return isTempChatPath(cwd) ? TEMP_CHATS_DIR : cwd;
+}
+
 class SpendIndex {
     /**
      * @param {object} [opts]
@@ -569,7 +576,7 @@ class SpendIndex {
             const meta = isTemp(m.projectCwd) || isTemp(m.cwd) ? null : {
                 root: this.history.rootFor(runtime),
                 sessionId: id,
-                projectCwd: m.projectCwd || m.cwd || null,
+                projectCwd: spendProject(m),
                 runtime,
                 test: !!(index.flags && index.flags.isTest(id)),
             };
@@ -685,7 +692,7 @@ class SpendIndex {
             const m = rec.meta;
             if (isTemp(m.projectCwd) || isTemp(m.cwd)) continue;
             if (!includeTest && index.flags && index.flags.isTest(id)) continue;
-            const cwd = m.projectCwd || m.cwd || null;
+            const cwd = spendProject(m);
             out.push({ sessionId: id, projectCwd: cwd, projectName: projectName(cwd),
                 runtime: m.runtime || 'claude', buckets: this._bucketsOf(files) });
         }

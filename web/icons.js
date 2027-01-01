@@ -32,6 +32,9 @@ export const ICON = {
         + '<path d="M12 9v4l2.6 1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
         + 'stroke-linejoin="round"/><path d="M5 4.5 3 6.5M19 4.5l2 2" stroke="currentColor" '
         + 'stroke-width="1.8" stroke-linecap="round"/>',
+    // A temporary chat: an hourglass, since the clock is snooze's.
+    hourglass: '<path d="M6 3.5h12M6 20.5h12M7.5 3.5v3.3L12 12l4.5-5.2V3.5M7.5 20.5v-3.3L12 12l4.5 5.2v3.3" '
+        + 'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     pencil: '<path d="M4.5 19.5 5.3 15.6 15.6 5.3a1.9 1.9 0 0 1 2.7 0l.4.4a1.9 1.9 0 0 1 0 2.7'
         + 'L8.4 18.7l-3.9.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
         + '<path d="m13.8 7.1 3.1 3.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',

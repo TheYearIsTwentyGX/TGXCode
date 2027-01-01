@@ -17,6 +17,8 @@ import { projectColor } from '../app.js';
 import { showBarMore } from '../settings/toolbar.js';
 import { loadProjects, openNew } from './dialog.js';
 import { isUp, present } from '../motion.js';
+import { icon } from '../icons.js';
+import { openTempChat, tempChatsOn } from '../temp-chat.js';
 
 // ── the recent-directories menu ──────────────────────────────────────────
 
@@ -43,14 +45,21 @@ export function showNewMenu(on, { focusFirst = false } = {}) {
  */
 async function fillNewMenu({ focusFirst = false } = {}) {
     const seq = ++newMenuSeq;
-    dom.newMenu.replaceChildren(el('div', { class: 'menu-note' }, 'Reading…'));
+    // First, and drawn before the directories are read: it needs none of them.
+    const temp = tempChatsOn() ? [el('button', {
+        class: 'picker-row', type: 'button', role: 'menuitem', tabindex: 0,
+        onclick: () => { showNewMenu(false); openTempChat(); },
+        onkeydown: (e) => onNewMenuKey(e, 0),
+    }, icon('hourglass', 13), el('span', {}, 'Temporary chat…')), el('div', { class: 'sep' })] : [];
+    dom.newMenu.replaceChildren(...temp, el('div', { class: 'menu-note' }, 'Reading…'));
+    const before = temp.length ? 1 : 0;
 
     let projects;
     try {
         projects = await loadProjects();
     } catch (err) {
         if (seq === newMenuSeq) {
-            dom.newMenu.replaceChildren(
+            dom.newMenu.replaceChildren(...temp,
                 el('div', { class: 'menu-note' }, `Could not list projects: ${err.message}`));
         }
         return;
@@ -66,7 +75,7 @@ async function fillNewMenu({ focusFirst = false } = {}) {
         'data-tinted': projectColor(p.cwd) ? '1' : null,
         style: projectColor(p.cwd) ? `--proj-accent: ${projectColor(p.cwd)}` : null,
         onclick: () => { showNewMenu(false); openNew({ cwd: p.cwd }); },
-        onkeydown: (e) => onNewMenuKey(e, i),
+        onkeydown: (e) => onNewMenuKey(e, i + before),
     },
         el('span', { class: 'pdot' }, ''),
         el('span', {}, clip(p.name, 26)),
@@ -85,11 +94,12 @@ async function fillNewMenu({ focusFirst = false } = {}) {
     const browse = el('button', {
         class: 'picker-row', type: 'button', role: 'menuitem', tabindex: -1,
         onclick: () => { showNewMenu(false); openNew({ tab: 'browse' }); },
-        onkeydown: (e) => onNewMenuKey(e, rows.length),
+        onkeydown: (e) => onNewMenuKey(e, rows.length + before),
     }, el('span', {}, 'Another directory…'));
 
     // Flat, so every menuitem is a direct child of the menu.
     dom.newMenu.replaceChildren(
+        ...temp,
         ...(rows.length ? rows : [el('div', { class: 'menu-note' }, 'No directories yet.')]),
         el('div', { class: 'sep' }),
         browse,

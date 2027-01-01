@@ -498,6 +498,23 @@ class NotificationLog {
         return n;
     }
 
+    /**
+     * Drop a session's rows, for one that leaves nothing behind (a temporary
+     * chat): a finished turn's row quotes the reply. Read back from the file first,
+     * so the rewrite keeps what the other bridge has appended.
+     */
+    forget(sessionId) {
+        if (!this.rows.some(r => r.sessionId === sessionId)) return 0;
+        this.rows = [];
+        this.lastTurn = new Map();
+        this.load();
+        const before = this.rows.length;
+        this.rows = this.rows.filter(r => r.sessionId !== sessionId);
+        this.lastTurn.delete(sessionId);
+        this._compact();
+        return before - this.rows.length;
+    }
+
     clear() {
         this.rows = [];
         this.lastTurn = new Map();

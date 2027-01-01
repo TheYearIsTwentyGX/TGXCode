@@ -569,6 +569,8 @@
     font-size: var(--fs-xs);
 }
 
+/* When a temporary chat goes. Never cut short: it is what the row is for. */
+.tag-temp { flex: none; align-self: center; display: inline-flex; align-items: center; line-height: inherit; gap: var(--sp-1); color: var(--text-2); }
 /* Messages waiting on a clock rather than on a turn. The same badge in the amber
    of a schedule, because the two facts are different in the one way that matters:
    a queued message goes as soon as the turn ends, and this one goes at 2am. */

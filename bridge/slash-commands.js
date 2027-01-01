@@ -60,6 +60,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { CACHE_DIR, CLAUDE_CONFIG_HOME } = require('./config');
+const { isTempChatPath } = require('./temp-chats');
 
 const SLASH_CACHE_FILE = path.join(CACHE_DIR, 'slash-commands.json');
 const VERSION = 1;
@@ -122,6 +123,11 @@ class SlashCommandCache {
             return null;
         }
 
+        // One entry between all temporary chats: each has a directory of its own,
+        // never seen again, and they would push every real project out of the cap.
+        if (isTempChatPath(cwd)) {
+            for (const k of this.entries.keys()) if (isTempChatPath(k)) this.entries.delete(k);
+        }
         const entry = { cwd, commands, at: Date.now(), source: 'runner', disk };
         this.entries.set(cwd, entry);
         this._evict();

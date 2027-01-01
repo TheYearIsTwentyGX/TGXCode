@@ -412,7 +412,7 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
 /* Only the parts a breadcrumb has room for. The model, turns, context, spend
    and path are in the session's ⋯ and the status line; a PR and its chips, an
    attempt, an old binary or a read-only session are worth the room. */
-.app[data-layout="activity"] .conv-sub > :not(:first-child, .crumb-sep, .crumb-title, .branch, .pr, .prr-chip, .ap-chip, .try-sub, .cv-old, .runtime-chip) {
+.app[data-layout="activity"] .conv-sub > :not(:first-child, .crumb-sep, .crumb-title, .temp-chip, .branch, .pr, .prr-chip, .ap-chip, .try-sub, .cv-old, .runtime-chip) {
     display: none;
 }
 .app[data-layout="activity"] .conv-sub > :first-child { color: var(--text-3); flex: none; }
@@ -424,6 +424,13 @@ html[data-titlebar="custom"][data-platform="darwin"] .app[data-layout="activity"
     text-overflow: ellipsis;
     font: var(--fw-strong) var(--fs-base)/var(--lh-base) var(--sans);
     color: var(--text);
+}
+/* When a temporary chat goes: the one thing about it that is worth the room. */
+.app[data-layout="activity"] .conv-sub > .temp-chip {
+    flex: none;
+    margin-left: var(--sp-2);
+    font-size: var(--fs-sm);
+    color: var(--text-3);
 }
 .app[data-layout="activity"] .conv-sub > .branch {
     flex: 0 1 auto;
